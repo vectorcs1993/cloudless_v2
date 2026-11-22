@@ -23,17 +23,13 @@
                   <q-btn-toggle dark="isDarkTheme" v-model="currentTool" toggle-color="primary" class="q-mb-sm"
                     :options="[
                       { label: 'Выделение', value: 'select', icon: 'pan_tool' },
-                      { label: 'Рисование', value: 'trace', icon: 'show_chart' },
-                      { label: 'Трансформация', value: 'transform', icon: 'transform' }
+                      { label: 'Рисование', value: 'trace', icon: 'show_chart' }
                     ]" />
                   <div v-if="currentTool === 'select'" class="text-caption text-grey q-mt-sm">
                     Перетащите элементы на холст
                   </div>
                   <div v-if="currentTool === 'trace'" class="text-caption text-grey q-mt-sm">
                     Нарисуйте схему используя провода
-                  </div>
-                  <div v-if="currentTool === 'transform'" class="text-caption text-grey q-mt-sm">
-                    Перетащите порт элемента, чтобы изменить его длину и угол
                   </div>
                   <div class="q-mt-md" v-if="currentTool === 'select'">
                     <div class="text-subtitle2 q-mb-sm">Библиотека элементов</div>
@@ -48,20 +44,8 @@
                       </div>
                     </div>
                   </div>
-                  <div class="q-mt-md" v-if="currentTool === 'trace' || currentTool === 'transform'">
+                  <div class="q-mt-md" v-if="currentTool === 'trace'">
                     <div class="text-subtitle2 q-mb-sm">Параметры</div>
-                    <label>Шаг длины:</label>
-                    <div>
-                      <q-input :dark="isDarkTheme" type="number" v-model.number="snapLengthMm" step="10" min="10"
-                        max="200" dense outlined class="inline-input" @update:model-value="onSnapLengthChange" />
-                      <span class="hint-text">мм</span>
-                    </div>
-                    <label>Шаг угла:</label>
-                    <div>
-                      <q-input :dark="isDarkTheme" type="number" v-model.number="snapAngleDeg" step="5" min="5" max="90"
-                        dense outlined class="inline-input" @update:model-value="onSnapAngleChange" />
-                      <span class="hint-text">°</span>
-                    </div>
                   </div>
                 </q-tab-panel>
                 <q-tab-panel name="settings_editor">
@@ -482,7 +466,7 @@ import { TableManager } from './TableManager.js';
 import { ElementOperationsManager } from './ElementOperationsManager.js';
 import { DragDropManager } from './DragDropManager.js';
 import { TraceManager } from './TraceManager.js';
-import { TransformManager } from './TransformManager.js';
+
 import { BaseElement } from './Elements.js';
 import { dragItems } from './dragItems.js';
 import { Wire } from './Wire.js';
@@ -510,8 +494,6 @@ const showColors = ref(true);
 const showElementAxes = ref(false);
 const snapToPorts = ref(true);
 const gridStepM = ref(50);
-const snapLengthMm = ref(50);  // Шаг длины в миллиметрах
-const snapAngleDeg = ref(45);  // Шаг угла в градусах
 const autoUpdateConnections = ref(true);
 const snapDistance = ref(10);
 // ========== НАСТРОЙКИ ПРОЕКТА ==========
@@ -859,13 +841,6 @@ const onCanvasMouseLeave = (e) => {
       scheduleRender();
     }
 
-    if (interactionManager?.transformActive && transformManager?.isTransforming()) {
-      transformManager.cancelTransform();
-      interactionManager.transformActive = false;
-      renderer?.setTransformGhostPoints([]);
-      scheduleRender();
-    }
-
     if (interactionManager?.dragCallout) {
       interactionManager.dragCallout = null;
       interactionManager.dragStartPositions = [];
@@ -882,8 +857,8 @@ const onWindowMouseLeave = (e) => {
 };
 const onWheel = (e) => { interactionManager?.onWheel(e); scheduleRender(); };
 const onGridStepChange = (val) => { gridStepM.value = Math.min(500, Math.max(50, parseInt(val) || 50)); scheduleRender(); };
-const onSnapLengthChange = (val) => { snapLengthMm.value = Math.max(10, Math.min(200, val)); };
-const onSnapAngleChange = (val) => { snapAngleDeg.value = Math.max(5, Math.min(90, val)); };
+
+
 const getElementTypeName = (el) => el?.getTypeName?.() || BaseElement.getAvailableTypes()[el?.type] || el?.type || 'Неизвестно';
 const getElementParameters = (el) => el?.getParameters?.() || [];
 
@@ -896,10 +871,6 @@ const handleKeyDown = (e) => {
     e.preventDefault();
     clearSelection();
     if (isTraceModeActive.value) traceManager?.cancelTrace();
-    if (transformManager?.isTransforming()) {
-      transformManager.cancelTransform();
-      scheduleRender();
-    }
   }
 };
 // Очистка логов
@@ -941,7 +912,6 @@ let interactionManager = null;
 let dragDropManager = null;
 let traceManager = null;
 let traceFormatter = null;
-let transformManager = null;
 
 let redrawTimeout = null;
 let isUpdatingSelection = false;
@@ -963,8 +933,6 @@ const renderOptions = {
   isDarkTheme: readonly(isDarkTheme),
   gridStepM: readonly(gridStepM),
   mmPerPx: readonly(mmPerPx),
-  snapLengthMm: readonly(snapLengthMm),
-  snapAngleDeg: readonly(snapAngleDeg),
   mouseWorldPos,
   traceMode: readonly(traceMode),
 };
@@ -1086,8 +1054,6 @@ onMounted(() => {
   interactionManager = new InteractionManager(mainCanvas.value, allElements, renderer, connectionManager, selectionManager, renderOptions, layerManager, currentTool);
   dragDropManager = new DragDropManager(renderer, layerManager, updateSelection, scheduleRender, showNotify);
   traceManager = new TraceManager(interactionManager, scheduleRender);
-  transformManager = new TransformManager(interactionManager, scheduleRender);
-  interactionManager.transformManager = transformManager;
   if (tableManager) tableManager.setRenderer?.(renderer);
   if (treeManager) treeManager.setRenderer?.(renderer);
   if (elementOpsManager) elementOpsManager.setRenderer?.(renderer);

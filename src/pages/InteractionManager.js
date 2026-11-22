@@ -38,10 +38,6 @@ export class InteractionManager {
 
     this.currentTool = currentTool; // ref
 
-    this.transformActive = false;
-    this.transformPort = null;
-    this.transformElement = null;
-
     // ========== ПЕРЕМЕЩЕНИЕ КОНЦОВ ПРОВОДА (механика КОМПАС) ==========
     this.isWirePortDragging = false;
     this.wireDragPort = null; // Порт, который двигаем
@@ -65,7 +61,7 @@ export class InteractionManager {
       return;
     }
 
-    // 1. Сначала ищем порт (приоритет)
+    // Ищем порт (приоритет)
     const port = this.findPortAt(worldPos.x, worldPos.y, 20);
     if (port && this.isInteractive(this.findElementById(port.elementId))) {
       this.currentSnapPoint = { x: port.worldX, y: port.worldY };
@@ -73,18 +69,7 @@ export class InteractionManager {
       return;
     }
 
-    // 2. Если порта нет и включена сетка - привязываем к сетке
-    if (this.options.showGrid?.value && this.options.gridStepM?.value) {
-      const gridStepWorld = this.options.gridStepM.value;
-      this.currentSnapPoint = {
-        x: Math.round(worldPos.x / gridStepWorld) * gridStepWorld,
-        y: Math.round(worldPos.y / gridStepWorld) * gridStepWorld
-      };
-      this.currentSnapType = 'grid';
-      return;
-    }
-
-    // 3. Нет привязки
+    // Нет привязки
     this.currentSnapPoint = null;
     this.currentSnapType = null;
   }
@@ -105,17 +90,7 @@ export class InteractionManager {
     this.traceStartPort = null;
     this.traceStartPoint = point;
 
-    // Привязываем начальную точку к сетке если она включена
-    let snappedPoint = { ...point };
-    if (this.options.showGrid?.value && this.options.gridStepM?.value) {
-      const gridStepWorld = this.options.gridStepM.value;
-      snappedPoint = {
-        x: Math.round(point.x / gridStepWorld) * gridStepWorld,
-        y: Math.round(point.y / gridStepWorld) * gridStepWorld
-      };
-    }
-
-    this.traceStartWorldPoint = { x: snappedPoint.x, y: snappedPoint.y };
+    this.traceStartWorldPoint = { ...point };
     this.canvas.style.cursor = 'crosshair';
     if (this.onTraceStart) this.onTraceStart(null);
   }
@@ -139,14 +114,6 @@ export class InteractionManager {
     if (this.onTraceCancel) this.onTraceCancel();
   }
 
-  snapLengthToGrid(distancePx, mmPerPx) {
-    const snapLengthMm = this.options.snapLengthMm?.value || 50;
-    const distanceMm = distancePx * mmPerPx;
-    const snappedMm = Math.round(distanceMm / snapLengthMm) * snapLengthMm;
-    const snappedPx = snappedMm / mmPerPx;
-    return Math.max(30 / mmPerPx, snappedPx);
-  }
-
   createWireFromPortToPoint(startPort, endPoint, endPort = null) {
     const activeLayer = this.layerManager?.getActiveLayer();
     if (!activeLayer || activeLayer.locked) {
@@ -164,37 +131,15 @@ export class InteractionManager {
     }
 
     const mmPerPx = this.options.mmPerPx?.value || 2;
-    const snapLengthMm = this.options.snapLengthMm?.value || 50;
-    const snapAngleDeg = this.options.snapAngleDeg?.value || 45;
 
-    // Привязка длины к шагу (в миллиметрах)
+    // Длина без привязки
     let distanceMm = distance * mmPerPx;
-    const snappedDistanceMm = Math.round(distanceMm / snapLengthMm) * snapLengthMm;
-    const finalDistance = Math.max(30, snappedDistanceMm) / mmPerPx;
+    const finalDistance = distance;
 
     // Вычисляем угол
     let angle = Math.atan2(dy, dx) * 180 / Math.PI;
     if (angle < 0) angle += 360;
-
-    // Привязка углов с заданным шагом
-    const snapAngles = [];
-    for (let a = 0; a < 360; a += snapAngleDeg) {
-      snapAngles.push(a);
-    }
-
-    let minDiff = 180;
-    let snappedAngle = angle;
-
-    for (const sa of snapAngles) {
-      let diff = Math.abs(angle - sa);
-      if (diff > 180) diff = 360 - diff;
-      if (diff < minDiff) {
-        minDiff = diff;
-        snappedAngle = sa;
-      }
-    }
-
-    const finalAngle = minDiff <= (snapAngleDeg / 2) ? snappedAngle : angle;
+    const finalAngle = angle;
 
     // Вычисляем конечную точку
     const rad = finalAngle * Math.PI / 180;
@@ -282,44 +227,22 @@ export class InteractionManager {
     }
 
     const mmPerPx = this.options.mmPerPx?.value || 2;
-    const snapLengthMm = this.options.snapLengthMm?.value || 50;
-    const snapAngleDeg = this.options.snapAngleDeg?.value || 45;
 
-    // Привязка длины
-    let distanceMm = distancePx * mmPerPx;
-    const snappedDistanceMm = Math.round(distanceMm / snapLengthMm) * snapLengthMm;
-    const finalDistancePx = Math.max(30, snappedDistanceMm) / mmPerPx;
+    // Длина без привязки
+    const distanceMm = distancePx * mmPerPx;
 
-    // Привязка угла
+    // Вычисляем угол
     let angle = Math.atan2(dy, dx) * 180 / Math.PI;
     if (angle < 0) angle += 360;
-
-    const snapAngles = [];
-    for (let a = 0; a < 360; a += snapAngleDeg) {
-      snapAngles.push(a);
-    }
-
-    let minDiff = 180;
-    let snappedAngle = angle;
-
-    for (const sa of snapAngles) {
-      let diff = Math.abs(angle - sa);
-      if (diff > 180) diff = 360 - diff;
-      if (diff < minDiff) {
-        minDiff = diff;
-        snappedAngle = sa;
-      }
-    }
-
-    const finalAngle = minDiff <= (snapAngleDeg / 2) ? snappedAngle : angle;
+    const finalAngle = angle;
     const rad = finalAngle * Math.PI / 180;
 
-    const halfLengthPx = finalDistancePx / 2;
+    const halfLengthPx = distancePx / 2;
     const centerX = startPoint.x + Math.cos(rad) * halfLengthPx;
     const centerY = startPoint.y + Math.sin(rad) * halfLengthPx;
 
     const params = {
-      length: Math.max(30, snappedDistanceMm),
+      length: Math.max(30, distanceMm),
       rotation: finalAngle
     };
 
@@ -386,45 +309,24 @@ export class InteractionManager {
       return null;
     }
 
-    const gridStepPx = this.options.gridStepM?.value || 50;
-    const snappedDistance = this.snapLengthToGrid(distancePx, gridStepPx);
+    const mmPerPx = this.options.mmPerPx?.value || 2;
+
+    // Длина без привязки
+    const distanceMm = distancePx * mmPerPx;
 
     let angle = Math.atan2(dy, dx) * 180 / Math.PI;
     if (angle < 0) angle += 360;
-
-    const snapAngles = [0, 45, 90, 135, 180, 225, 270, 315];
-    let minDiff = 180;
-    let snappedAngle = angle;
-
-    for (const sa of snapAngles) {
-      let diff = Math.abs(angle - sa);
-      if (diff > 180) diff = 360 - diff;
-      if (diff < minDiff) {
-        minDiff = diff;
-        snappedAngle = sa;
-      }
-    }
-
-    let finalDistance = snappedDistance;
-    let finalAngle = angle;
-
-    if (minDiff <= 30) {
-      finalAngle = snappedAngle;
-    }
-
+    const finalAngle = angle;
     const rad = finalAngle * Math.PI / 180;
-    const finalDx = Math.cos(rad) * finalDistance;
-    const finalDy = Math.sin(rad) * finalDistance;
-
-    const mmPerPx = this.options.mmPerPx?.value || 2;
-    const distanceMm = finalDistance * mmPerPx;
+    const finalDx = Math.cos(rad) * distancePx;
+    const finalDy = Math.sin(rad) * distancePx;
 
     if (distanceMm < 30) {
       if (this.onError) this.onError('Слишком короткий провод (мин. 30 мм)');
       return null;
     }
 
-    const halfLengthPx = finalDistance / 2;
+    const halfLengthPx = distancePx / 2;
     const centerX = startPoint.x + Math.cos(rad) * halfLengthPx;
     const centerY = startPoint.y + Math.sin(rad) * halfLengthPx;
 
@@ -483,45 +385,24 @@ export class InteractionManager {
       return null;
     }
 
-    const gridStepPx = this.options.gridStepM?.value || 50;
-    const snappedDistance = this.snapLengthToGrid(distance, gridStepPx);
+    const mmPerPx = this.options.mmPerPx?.value || 2;
+
+    // Длина без привязки
+    const distanceMm = distance * mmPerPx;
 
     let angle = Math.atan2(dy, dx) * 180 / Math.PI;
     if (angle < 0) angle += 360;
-
-    const snapAngles = [0, 45, 90, 135, 180, 225, 270, 315];
-    let minDiff = 180;
-    let snappedAngle = angle;
-
-    for (const sa of snapAngles) {
-      let diff = Math.abs(angle - sa);
-      if (diff > 180) diff = 360 - diff;
-      if (diff < minDiff) {
-        minDiff = diff;
-        snappedAngle = sa;
-      }
-    }
-
-    let finalDistance = snappedDistance;
-    let finalAngle = angle;
-
-    if (minDiff <= 30) {
-      finalAngle = snappedAngle;
-    }
-
+    const finalAngle = angle;
     const rad = finalAngle * Math.PI / 180;
-    const finalDx = Math.cos(rad) * finalDistance;
-    const finalDy = Math.sin(rad) * finalDistance;
-
-    const mmPerPx = this.options.mmPerPx?.value || 2;
-    const distanceMm = finalDistance * mmPerPx;
+    const finalDx = Math.cos(rad) * distance;
+    const finalDy = Math.sin(rad) * distance;
 
     if (distanceMm < 30) {
       if (this.onError) this.onError('Слишком короткий провод (мин. 30 мм)');
       return null;
     }
 
-    const halfLengthPx = finalDistance / 2;
+    const halfLengthPx = distance / 2;
     const centerX = startPoint.x + Math.cos(rad) * halfLengthPx;
     const centerY = startPoint.y + Math.sin(rad) * halfLengthPx;
 
@@ -641,82 +522,32 @@ export class InteractionManager {
 
     const startPoint = this.traceStartWorldPoint;
 
-    // Получаем привязанную точку
-    let endPoint;
+    // Получаем точку без привязки
     const port = this.findPortAt(worldPos.x, worldPos.y, 20);
-
-    if (port && this.isInteractive(this.findElementById(port.elementId))) {
-      // Привязка к порту
-      endPoint = { x: port.worldX, y: port.worldY };
-      this.currentSnapPoint = endPoint;
-      this.currentSnapType = 'port';
-    } else if (this.options.showGrid?.value && this.options.gridStepM?.value) {
-      // Привязка к сетке
-      const gridStepWorld = this.options.gridStepM.value;
-      endPoint = {
-        x: Math.round(worldPos.x / gridStepWorld) * gridStepWorld,
-        y: Math.round(worldPos.y / gridStepWorld) * gridStepWorld
-      };
-      this.currentSnapPoint = endPoint;
-      this.currentSnapType = 'grid';
-    } else {
-      endPoint = worldPos;
-      this.currentSnapPoint = null;
-      this.currentSnapType = null;
-    }
+    let endPoint = port && this.isInteractive(this.findElementById(port.elementId))
+      ? { x: port.worldX, y: port.worldY }
+      : worldPos;
 
     const dx = endPoint.x - startPoint.x;
     const dy = endPoint.y - startPoint.y;
     let distancePx = Math.hypot(dx, dy);
 
     const mmPerPx = this.options.mmPerPx?.value || 2;
-    const snapLengthMm = this.options.snapLengthMm?.value || 50;
-    const snapAngleDeg = this.options.snapAngleDeg?.value || 45;
 
-    // Привязка длины
-    let distanceMm = distancePx * mmPerPx;
-    const snappedDistanceMm = Math.round(distanceMm / snapLengthMm) * snapLengthMm;
-    const snappedDistancePx = snappedDistanceMm / mmPerPx;
+    // Длина без привязки
+    const distanceMm = distancePx * mmPerPx;
 
-    // Привязка угла
+    // Вычисляем угол
     let angle = Math.atan2(dy, dx) * 180 / Math.PI;
     if (angle < 0) angle += 360;
+    const rad = angle * Math.PI / 180;
 
-    const snapAngles = [];
-    for (let a = 0; a < 360; a += snapAngleDeg) {
-      snapAngles.push(a);
-    }
-
-    let minDiff = 180;
-    let snappedAngle = angle;
-
-    for (const sa of snapAngles) {
-      let diff = Math.abs(angle - sa);
-      if (diff > 180) diff = 360 - diff;
-      if (diff < minDiff) {
-        minDiff = diff;
-        snappedAngle = sa;
-      }
-    }
-
-    // Применяем привязку если угол близок
-    if (minDiff <= (snapAngleDeg / 2)) {
-      const rad = snappedAngle * Math.PI / 180;
-      endPoint = {
-        x: startPoint.x + Math.cos(rad) * snappedDistancePx,
-        y: startPoint.y + Math.sin(rad) * snappedDistancePx
-      };
-      // Обновляем snap point для отображения
-      this.currentSnapPoint = endPoint;
-    } else {
-      // Если угол не привязывается, просто привязываем длину
-      const rad = angle * Math.PI / 180;
-      endPoint = {
-        x: startPoint.x + Math.cos(rad) * snappedDistancePx,
-        y: startPoint.y + Math.sin(rad) * snappedDistancePx
-      };
-      this.currentSnapPoint = endPoint;
-    }
+    endPoint = {
+      x: startPoint.x + Math.cos(rad) * distancePx,
+      y: startPoint.y + Math.sin(rad) * distancePx
+    };
+    this.currentSnapPoint = null;
+    this.currentSnapType = null;
 
     this.traceGhostPoints = [startPoint, endPoint];
 
@@ -727,21 +558,6 @@ export class InteractionManager {
     this.renderer?.draw();
   }
 
-
-  setTransformActive(active, port = null, element = null) {
-    this.transformActive = active;
-    this.transformPort = port;
-    this.transformElement = element;
-    if (active) {
-      this.canvas.style.cursor = 'move';
-    } else {
-      this.canvas.style.cursor = '';
-    }
-  }
-
-  isTransformMode() {
-    return this.currentTool?.value === 'transform';
-  }
 
   // ========== ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ ==========
 
@@ -993,66 +809,75 @@ export class InteractionManager {
 
     const wire = this.wireDragWire;
     const mmPerPx = this.options.mmPerPx?.value || 2;
-    const snapLengthMm = this.options.snapLengthMm?.value || 50;
-    const snapAngleDeg = this.options.snapAngleDeg?.value || 45;
+    const snapDist = this.options.snapDistance?.value || 10;
 
     // Координаты приклеенного порта (НЕ двигается, используем сохранённые!)
     const pinnedX = this.wireDragPinnedStartX;
     const pinnedY = this.wireDragPinnedStartY;
 
-    // Привязка позиции движения к сетке
-    let snapX = worldPos.x;
-    let snapY = worldPos.y;
+    // Ищем ближайший порт для привязки
+    const allPorts = this.connectionManager?.getAllPorts() || [];
+    let snappedPort = null;
+    let minPortDist = snapDist;
 
-    if (this.options.showGrid?.value && this.options.gridStepM?.value) {
-      const gridStep = this.options.gridStepM.value;
-      snapX = Math.round(worldPos.x / gridStep) * gridStep;
-      snapY = Math.round(worldPos.y / gridStep) * gridStep;
-    }
-
-    // Вектор от приклеенного к движущемуся
-    const dx = snapX - pinnedX;
-    const dy = snapY - pinnedY;
-    let distancePx = Math.hypot(dx, dy);
-
-    // Минимальная длина
-    if (distancePx < 5) {
-      distancePx = 5;
-    }
-
-    // Привязка длины к шагу (в миллиметрах)
-    let distanceMm = distancePx * mmPerPx;
-    const snappedDistanceMm = Math.round(distanceMm / snapLengthMm) * snapLengthMm;
-    const finalDistanceMm = Math.max(30, snappedDistanceMm);
-    const finalDistancePx = finalDistanceMm / mmPerPx;
-
-    // Привязка угла
-    let angle = Math.atan2(dy, dx) * 180 / Math.PI;
-    if (angle < 0) angle += 360;
-
-    const snapAngles = [];
-    for (let a = 0; a < 360; a += snapAngleDeg) {
-      snapAngles.push(a);
-    }
-
-    let minDiff = 180;
-    let snappedAngle = angle;
-
-    for (const sa of snapAngles) {
-      let diff = Math.abs(angle - sa);
-      if (diff > 180) diff = 360 - diff;
-      if (diff < minDiff) {
-        minDiff = diff;
-        snappedAngle = sa;
+    for (const port of allPorts) {
+      // Пропускаем текущий провод и его порты
+      if (port.elementId === wire.id) continue;
+      const dist = Math.hypot(port.worldX - worldPos.x, port.worldY - worldPos.y);
+      if (dist < minPortDist) {
+        minPortDist = dist;
+        snappedPort = port;
       }
     }
 
-    const finalAngle = minDiff <= (snapAngleDeg / 2) ? snappedAngle : angle;
+    let finalX, finalY, finalDistancePx;
 
-    // Вычисляем конечную точку с привязкой угла и длины
+    if (snappedPort) {
+      // Привязка к порту
+      finalX = snappedPort.worldX;
+      finalY = snappedPort.worldY;
+      const dx = finalX - pinnedX;
+      const dy = finalY - pinnedY;
+      finalDistancePx = Math.hypot(dx, dy);
+
+      // Подключаем к порту если ещё не подключён
+      const outletPort = wire.ports?.find(p => p.direction === 'outlet' || p.direction === 'right');
+      if (outletPort && snappedPort.id !== outletPort.id) {
+        this.connectionManager?.connectPorts(snappedPort, outletPort);
+        wire._portB = snappedPort;
+        wire._elementBId = snappedPort.elementId;
+      }
+    } else {
+      // Свободное перемещение
+      const dx = worldPos.x - pinnedX;
+      const dy = worldPos.y - pinnedY;
+      let distancePx = Math.hypot(dx, dy);
+
+      if (distancePx < 5) {
+        distancePx = 5;
+      }
+
+      finalX = worldPos.x;
+      finalY = worldPos.y;
+      finalDistancePx = distancePx;
+    }
+
+    // Минимальная длина
+    if (finalDistancePx < 5) {
+      finalDistancePx = 5;
+    }
+
+    // Длина в миллиметрах
+    const distanceMm = finalDistancePx * mmPerPx;
+    const finalDistanceMm = Math.max(30, distanceMm);
+
+    // Вычисляем угол
+    const dx = finalX - pinnedX;
+    const dy = finalY - pinnedY;
+    let angle = Math.atan2(dy, dx) * 180 / Math.PI;
+    if (angle < 0) angle += 360;
+    const finalAngle = angle;
     const rad = finalAngle * Math.PI / 180;
-    const finalX = pinnedX + Math.cos(rad) * finalDistancePx;
-    const finalY = pinnedY + Math.sin(rad) * finalDistancePx;
 
     // Обновляем провод: центр, длина, угол
     wire.x = (pinnedX + finalX) / 2;
@@ -1084,6 +909,23 @@ export class InteractionManager {
     return true;
   }
 
+  findBestPortSnap(worldPos, excludeElementId, maxDist = 10) {
+    const allPorts = this.connectionManager?.getAllPorts() || [];
+    let bestPort = null;
+    let minDist = maxDist;
+
+    for (const port of allPorts) {
+      if (port.elementId === excludeElementId) continue;
+      const dist = Math.hypot(port.worldX - worldPos.x, port.worldY - worldPos.y);
+      if (dist < minDist) {
+        minDist = dist;
+        bestPort = port;
+      }
+    }
+
+    return bestPort;
+  }
+
   findWirePortAt(worldX, worldY, radius = 10) {
     // Ищем провод и определяем, какой его порт ближе к точке
     const element = this.findElementAt(worldX, worldY);
@@ -1111,23 +953,17 @@ export class InteractionManager {
     const rect = this.canvas.getBoundingClientRect();
     const screen = { x: e.clientX - rect.left, y: e.clientY - rect.top };
 
-    // ========== ТРАНСФОРМАЦИЯ ==========
-    if (this.transformActive && this.transformManager?.isTransforming()) {
-      this.transformManager.updateTransform(
-        world,
-        this.options.gridStepM?.value || 50,
-        this.options.mmPerPx?.value || 2,
-        this.options.snapLengthMm?.value || 50,
-        this.options.snapAngleDeg?.value || 45
-      );
-      this.renderer.setTransformGhostPoints(this.transformManager.getGhostPoints());
-      this.renderer.draw();
-      return;
-    }
-
     // ========== ПЕРЕМЕЩЕНИЕ КОНЦОВ ПРОВОДА (механика КОМПАС) ==========
     if (this.isWirePortDragging) {
       this.updateWirePortDrag(world);
+      // Показываем индикатор привязки к порту
+      const snapDist = this.options.snapDistance?.value || 10;
+      const snappedPort = this.findBestPortSnap(world, this.wireDragWire?.id, snapDist);
+      if (snappedPort) {
+        this.renderer?.setSnapPoint({ x: snappedPort.worldX, y: snappedPort.worldY }, 'port');
+      } else {
+        this.renderer?.setSnapPoint(null, null);
+      }
       this.renderer.draw();
       return;
     }
@@ -1209,20 +1045,6 @@ export class InteractionManager {
         this.canvas.style.cursor = element ? 'pointer' : 'default';
       } else if (this.currentTool?.value === 'trace') {
         this.canvas.style.cursor = 'crosshair';
-      } else if (this.currentTool?.value === 'transform') {
-        // Показываем курсор move если наведены на порт воздуховода И порт не имеет подключений
-        const port = this.findPortAt(world.x, world.y, 15);
-        const el = this.findElementAt(world.x, world.y);
-        if (port && el && el.type === 'wire') {
-          // Проверяем есть ли подключения у порта
-          if (port.isConnected && port.isConnected()) {
-            this.canvas.style.cursor = 'not-allowed'; // Запрещающий курсор
-          } else {
-            this.canvas.style.cursor = 'move';
-          }
-        } else {
-          this.canvas.style.cursor = 'default';
-        }
       } else {
         this.canvas.style.cursor = element ? 'pointer' : 'default';
       }
@@ -1258,39 +1080,12 @@ export class InteractionManager {
             // ВАЖНО: передаем сам порт, а не координаты мыши
             this.startTrace(port);
           } else {
-            // Привязываем начальную точку к сетке перед стартом
-            let startPoint = world;
-            if (this.options.showGrid?.value && this.options.gridStepM?.value) {
-              const gridStepWorld = this.options.gridStepM.value;
-              startPoint = {
-                x: Math.round(world.x / gridStepWorld) * gridStepWorld,
-                y: Math.round(world.y / gridStepWorld) * gridStepWorld
-              };
-            }
-            this.startTraceFromPoint(startPoint);
+            this.startTraceFromPoint(world);
           }
           this.renderer.draw();
           return;
         } else {
           this.handleTraceClick(world);
-          this.renderer.draw();
-          return;
-        }
-      }
-
-      if (this.currentTool?.value === 'transform') {
-        // Сначала ищем порт (с большим радиусом)
-        const port = this.findPortAt(world.x, world.y, 15);
-        const element = this.findElementAt(world.x, world.y);
-
-        if (port && element && this.transformManager?.canTransformPort(port, element)) {
-          // Дополнительная проверка на наличие подключений
-          if (port.isConnected && port.isConnected()) {
-            this.onError?.('Нельзя трансформировать воздуховод с подключениями. Сначала отключите связи.');
-            return;
-          }
-          this.transformManager?.startTransform(port, element);
-          this.transformActive = true;
           this.renderer.draw();
           return;
         }
@@ -1392,24 +1187,10 @@ export class InteractionManager {
       this.renderer.draw();
     }
 
-    if (this.transformActive && this.transformManager?.isTransforming()) {
-      this.transformManager.endTransform(() => {
-        if (this.autoUpdateConnections) {
-          this.connectionManager?.updateAllPortsAndConnections(
-            this.options.snapDistance?.value || 10,
-            this.layerManager
-          );
-        }
-      });
-      this.transformActive = false;
-      this.renderer.setTransformGhostPoints([]);
-      this.renderer.draw();
-      return;
-    }
-
     // ========== ЗАВЕРШЕНИЕ ПЕРЕМЕЩЕНИЯ КОНЦА ПРОВОДА ==========
     if (this.isWirePortDragging) {
       this.endWirePortDrag();
+      this.renderer?.setSnapPoint(null, null);
       if (this.autoUpdateConnections) {
         setTimeout(() => {
           this.connectionManager?.updateAllPortsAndConnections(
@@ -1489,14 +1270,6 @@ export class InteractionManager {
     // Завершаем рисование
     if (this.traceActive) {
       this.cancelTrace();
-    }
-
-    // Завершаем трансформацию
-    if (this.transformActive && this.transformManager?.isTransforming()) {
-      this.transformManager.cancelTransform();
-      this.transformActive = false;
-      this.renderer?.setTransformGhostPoints([]);
-      this.renderer?.draw();
     }
 
     // Завершаем выделение
