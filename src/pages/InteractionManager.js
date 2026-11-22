@@ -137,7 +137,7 @@ export class InteractionManager {
     return Math.max(30 / mmPerPx, snappedPx);
   }
 
-  createDuctFromPortToPoint(startPort, endPoint, endPort = null) {
+  createWireFromPortToPoint(startPort, endPoint, endPort = null) {
     const activeLayer = this.layerManager?.getActiveLayer();
     if (!activeLayer || activeLayer.locked) {
       if (this.onError) this.onError('Слой заблокирован');
@@ -149,7 +149,7 @@ export class InteractionManager {
     let distance = Math.hypot(dx, dy);
 
     if (distance < 5) {
-      if (this.onError) this.onError('Слишком короткий воздуховод');
+      if (this.onError) this.onError('Слишком короткий провод');
       return null;
     }
 
@@ -194,7 +194,7 @@ export class InteractionManager {
     const distanceMmFinal = finalDistance * mmPerPx;
 
     if (distanceMmFinal < 30) {
-      if (this.onError) this.onError('Слишком короткий воздуховод (мин. 30 мм)');
+      if (this.onError) this.onError('Слишком короткий провод (мин. 30 мм)');
       return null;
     }
 
@@ -202,24 +202,11 @@ export class InteractionManager {
     const centerX = startPort.worldX + Math.cos(rad) * halfLengthPx;
     const centerY = startPort.worldY + Math.sin(rad) * halfLengthPx;
 
-    let elementType = 'duct';
+    let elementType = 'wire';
     let params = {
-      b: Math.max(30, distanceMmFinal),
-      a: 125,
-      sectionType: 'round',
+      length: Math.max(30, distanceMmFinal),
       rotation: finalAngle
     };
-
-    const sourceElement = this.findElementById(startPort.elementId);
-    if (sourceElement && sourceElement.a) params.a = sourceElement.a;
-
-    if (endPort) {
-      const targetElement = this.findElementById(endPort.elementId);
-      if (targetElement && targetElement.a && targetElement.a !== params.a) {
-        elementType = 'transition';
-        params.a2 = targetElement.a;
-      }
-    }
 
     const newId = this.layerManager?.getNextElementId();
     if (!newId) {
@@ -260,7 +247,7 @@ export class InteractionManager {
     return newElement;
   }
 
-  createDuctFromPointToPoint(startPoint, endPoint) {
+  createWireFromPointToPoint(startPoint, endPoint) {
     const activeLayer = this.layerManager?.getActiveLayer();
     if (!activeLayer || activeLayer.locked) {
       if (this.onError) this.onError('Слой заблокирован');
@@ -272,7 +259,7 @@ export class InteractionManager {
     let distancePx = Math.hypot(dx, dy);
 
     if (distancePx < 5) {
-      if (this.onError) this.onError('Слишком короткий воздуховод');
+      if (this.onError) this.onError('Слишком короткий провод');
       return null;
     }
 
@@ -314,9 +301,7 @@ export class InteractionManager {
     const centerY = startPoint.y + Math.sin(rad) * halfLengthPx;
 
     const params = {
-      b: Math.max(30, snappedDistanceMm),
-      a: 125,
-      sectionType: 'round',
+      length: Math.max(30, snappedDistanceMm),
       rotation: finalAngle
     };
 
@@ -326,7 +311,7 @@ export class InteractionManager {
       return null;
     }
 
-    const newElement = ElementFactory.createElement('duct', newId, centerX, centerY, params);
+    const newElement = ElementFactory.createElement('wire', newId, centerX, centerY, params);
     if (!newElement) return null;
 
     if (newElement.ports) {
@@ -349,7 +334,7 @@ export class InteractionManager {
     return newElement;
   }
 
-  createDuctFromPointToPort(startPoint, endPort) {
+  createWireFromPointToPort(startPoint, endPort) {
     const activeLayer = this.layerManager?.getActiveLayer();
     if (!activeLayer || activeLayer.locked) {
       if (this.onError) this.onError('Слой заблокирован');
@@ -361,7 +346,7 @@ export class InteractionManager {
     let distance = Math.hypot(dx, dy);
 
     if (distance < 5) {
-      if (this.onError) this.onError('Слишком короткий воздуховод');
+      if (this.onError) this.onError('Слишком короткий провод');
       return null;
     }
 
@@ -399,7 +384,7 @@ export class InteractionManager {
     const distanceMm = finalDistance * mmPerPx;
 
     if (distanceMm < 30) {
-      if (this.onError) this.onError('Слишком короткий воздуховод (мин. 30 мм)');
+      if (this.onError) this.onError('Слишком короткий провод (мин. 30 мм)');
       return null;
     }
 
@@ -407,19 +392,11 @@ export class InteractionManager {
     const centerX = startPoint.x + Math.cos(rad) * halfLengthPx;
     const centerY = startPoint.y + Math.sin(rad) * halfLengthPx;
 
-    let elementType = 'duct';
+    let elementType = 'wire';
     let params = {
-      b: Math.max(30, distanceMm),
-      a: 125,
-      sectionType: 'round',
+      length: Math.max(30, distanceMm),
       rotation: finalAngle
     };
-
-    const targetElement = this.findElementById(endPort.elementId);
-    if (targetElement && targetElement.a && targetElement.a !== params.a) {
-      elementType = 'transition';
-      params.a2 = targetElement.a;
-    }
 
     const newId = this.layerManager?.getNextElementId();
     if (!newId) {
@@ -473,20 +450,20 @@ export class InteractionManager {
     if (startPort) {
       // Рисование от порта - используем мир.координаты порта
       if (targetPort && targetPort !== startPort) {
-        newElement = this.createDuctFromPortToPoint(
+        newElement = this.createWireFromPortToPoint(
           startPort,
           { x: targetPort.worldX, y: targetPort.worldY },
           targetPort
         );
       } else {
-        newElement = this.createDuctFromPortToPoint(startPort, worldPos, null);
+        newElement = this.createWireFromPortToPoint(startPort, worldPos, null);
       }
     } else if (startPoint) {
       // Рисование от точки на холсте
       if (targetPort) {
-        newElement = this.createDuctFromPointToPort(startWorldPoint, targetPort);
+        newElement = this.createWireFromPointToPort(startWorldPoint, targetPort);
       } else {
-        newElement = this.createDuctFromPointToPoint(startWorldPoint, worldPos);
+        newElement = this.createWireFromPointToPoint(startWorldPoint, worldPos);
       }
     }
 
@@ -949,7 +926,7 @@ export class InteractionManager {
         // Показываем курсор move если наведены на порт воздуховода И порт не имеет подключений
         const port = this.findPortAt(world.x, world.y, 15);
         const el = this.findElementAt(world.x, world.y);
-        if (port && el && el.type === 'duct') {
+        if (port && el && el.type === 'wire') {
           // Проверяем есть ли подключения у порта
           if (port.isConnected && port.isConnected()) {
             this.canvas.style.cursor = 'not-allowed'; // Запрещающий курсор

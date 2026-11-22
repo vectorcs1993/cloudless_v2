@@ -6,7 +6,7 @@
           <template v-slot:before>
             <q-card :dark="isDarkTheme" square flat class="layer-panel-container">
               <q-card-section>
-                <div class="text-h6">Расчёт воздуховодов онлайн</div>
+                <div class="text-h6">Редактор электрических схем</div>
               </q-card-section>
               <q-card-section class="save-controls">
                 <q-btn @click="saveToLocalStorage" color="primary" icon="save" label="Сохранить" dense />
@@ -30,7 +30,7 @@
                     Перетащите элементы на холст
                   </div>
                   <div v-if="currentTool === 'trace'" class="text-caption text-grey q-mt-sm">
-                    Нарисуйте схему воздуховодов используя линии
+                    Нарисуйте схему используя провода
                   </div>
                   <div v-if="currentTool === 'transform'" class="text-caption text-grey q-mt-sm">
                     Перетащите порт элемента, чтобы изменить его длину и угол
@@ -101,26 +101,6 @@
                       <q-input :dark="isDarkTheme" type="number" v-model.number="mmPerPx" step="0.5" min="0.5" max="10"
                         dense outlined class="inline-input" debounce="500" />
                       <span class="hint-text q-pa-sm">(1px = {{ mmPerPx }} мм)</span>
-                    </div>
-                    <label>Общий расход воздуховодов (м3/ч):</label>
-                    <div>
-                      <q-input :dark="isDarkTheme" type="number" v-model.number="totalAirFlow" step="1" min="100"
-                        max="99999" dense outlined class="inline-input" debounce="500" />
-                    </div>
-                    <label>Температура воздуха (°C):</label>
-                    <div>
-                      <q-input :dark="isDarkTheme" type="number" v-model.number="temperature" step="1" min="-60"
-                        max="120" dense outlined class="inline-input" debounce="500" />
-                    </div>
-                    <label>Атмосферное давление (Па):</label>
-                    <div>
-                      <q-input :dark="isDarkTheme" type="number" v-model.number="atmosphericPressure" step="1"
-                        min="-999999" max="999999" dense outlined class="inline-input" debounce="500" />
-                    </div>
-                    <label>Шероховатость стенок (мм):</label>
-                    <div>
-                      <q-input :dark="isDarkTheme" type="number" v-model.number="roughness" step="0.1" min="0" max="5"
-                        dense outlined class="inline-input" debounce="500" />
                     </div>
                   </div>
                 </q-tab-panel>
@@ -505,13 +485,13 @@ import { TraceManager } from './TraceManager.js';
 import { TransformManager } from './TransformManager.js';
 import { BaseElement } from './Elements.js';
 import { dragItems } from './dragItems.js';
-import { DuctDirect } from './DuctDirect.js';
-import { Fitting } from './Fitting.js';
+import { Wire } from './Wire.js';
+import { Switch } from './Switch.js';
 import { ElementFactory } from './ElementFactory.js';
 import { globalScale } from './GlobalScale.js';
 import { Logger } from './Logger.js';
 
-document.title = 'Редактор воздуховодов онлайн';
+document.title = 'Редактор электрических схем';
 const showNotify = (options) => Notify.create({ ...options, position: 'top' });
 
 // ========== РЕАКТИВНЫЕ ПЕРЕМЕННЫЕ ==========
@@ -536,10 +516,6 @@ const autoUpdateConnections = ref(true);
 const snapDistance = ref(10);
 // ========== НАСТРОЙКИ ПРОЕКТА ==========
 const mmPerPx = ref(2);
-const totalAirFlow = ref(3000); // общий расход воздуха
-const temperature = ref(20); // температура воздуха
-const atmosphericPressure = ref(101300); // атмосферное давление
-const roughness = ref(0.1);  // шероховатость стенок
 const tabEditor = ref('tools');
 const tabLayer = ref('elements');
 const tabElement = ref('parameters');
@@ -700,7 +676,6 @@ const saveProjectToLocalStorage = () => {
     panY: renderOptions.panY.value,
     scale: renderOptions.scale.value,
     mmPerPx: mmPerPx.value,
-    totalAirFlow: totalAirFlow.value,
   });
   showNotify({ type: 'positive', message: 'Проект сохранён!', timeout: 1000 });
 };
@@ -754,7 +729,6 @@ const loadProjectFromLocalStorage = () => {
     renderOptions.scale.value = data.scale || 1;
 
     mmPerPx.value = data.mmPerPx || 2;
-    totalAirFlow.value = data.totalAirFlow || 3000;
 
     const allEls = allElements.value;
     const maxElementId = Math.max(0, ...allEls.map(el => el.id || 0), data.nextElementId || 100);
@@ -830,8 +804,8 @@ const deleteSelected = () => {
 const onDrop = (e) => {
   if (!dragDropManager) return;
   const creatorsMap = {
-    duct: (id, x, y) => new DuctDirect(id, x, y),
-    fitting: (id, x, y) => new Fitting(id, x, y, 'elbow')
+    wire: (id, x, y) => new Wire(id, x, y),
+    switch: (id, x, y) => new Switch(id, x, y)
   };
   dragDropManager.onDrop(e, creatorsMap);
 };
@@ -1007,10 +981,10 @@ const formatTrace = async () => {
 
     traceFormatter.format();
 
-    // Принудительно обновляем порты у всех фитингов
+    // Принудительно обновляем порты у всех элементов
     for (const layer of layers.value) {
       for (const el of layer.elements) {
-        if (el.type === 'fitting' && el.updatePorts) {
+        if (el.updatePorts) {
           el.updatePorts();
         }
       }

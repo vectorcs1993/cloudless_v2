@@ -18,14 +18,14 @@ export class TransformManager {
 
     if (!port || !element) return false;
 
-    // Только для прямого воздуховода
-    if (element.type !== 'duct') {
+    // Только для провода
+    if (element.type !== 'wire') {
       return false;
     }
 
     // ========== НОВАЯ ПРОВЕРКА: запрещаем трансформацию если порт имеет подключения ==========
     if (port.isConnected && port.isConnected()) {
-      this.interactionManager?.onError?.('Нельзя трансформировать воздуховод, у которого есть подключения. Сначала отключите связи.');
+      this.interactionManager?.onError?.('Нельзя трансформировать провод, у которого есть подключения. Сначала отключите связи.');
       return false;
     }
 
@@ -52,7 +52,7 @@ export class TransformManager {
 
     // Сохраняем оригинальные параметры
     this.originalParameters = {
-      b: element.b,
+      length: element._length,
       x: element.x,
       y: element.y,
       rotation: element.rotation
@@ -124,7 +124,7 @@ export class TransformManager {
     // Применяем трансформацию
     element.x = (fixedPoint.x + newPortPosition.x) / 2;
     element.y = (fixedPoint.y + newPortPosition.y) / 2;
-    element.b = finalDistanceMm;
+    element._length = finalDistanceMm;
     element.rotation = finalAngle;
 
     // Обновляем порты и выноску
@@ -164,7 +164,7 @@ export class TransformManager {
     const element = this.transformStartElement;
     const orig = this.originalParameters;
 
-    element.b = orig.b;
+    element._length = orig.length;
     element.x = orig.x;
     element.y = orig.y;
     element.rotation = orig.rotation;
@@ -177,8 +177,8 @@ export class TransformManager {
   }
 
   canTransformPort(port, element) {
-    // Проверяем что это воздуховод
-    if (!port || !element || element.type !== 'duct') {
+    // Проверяем что это провод
+    if (!port || !element || element.type !== 'wire') {
       return false;
     }
 

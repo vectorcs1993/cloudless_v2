@@ -566,7 +566,7 @@ drawPorts(ctx) {
     const visibleElements = this.getVisibleElements();
 
     for (const element of visibleElements) {
-      // Убираем проверку element.type !== 'fitting'
+      // Рисуем порты для всех элементов
       if (this.isElementVisible(element) && element.ports?.length) {
         allPorts.push(...element.ports);
       }

@@ -1,5 +1,5 @@
-import { DuctDirect } from './DuctDirect.js';
-import { Fitting } from './Fitting.js';
+import { Wire } from './Wire.js';
+import { Switch } from './Switch.js';
 import { Port } from './Port.js';
 import { Callout } from './Callout.js';
 
@@ -8,23 +8,25 @@ export class ElementFactory {
   static createElement(type, id, x, y, params = {}) {
 
     switch (type) {
-      case 'duct':
-        const duct = new DuctDirect(id, x, y, params.materialType, params.sectionType, params.a, params.b, params.c);
-        if (params.rotation !== undefined) duct.rotation = params.rotation;
-        if (params.name) duct.name = params.name;
-        if (params.color) duct.color = params.color;
-        if (params.lineWidth !== undefined) duct.lineWidth = params.lineWidth;
-        duct.showCallout = params.showCallout !== undefined ? params.showCallout : true;
-        return duct;
+      case 'wire':
+        const wire = new Wire(id, x, y);
+        if (params.rotation !== undefined) wire.rotation = params.rotation;
+        if (params.name) wire.name = params.name;
+        if (params.color) wire.color = params.color;
+        if (params.lineWidth !== undefined) wire.lineWidth = params.lineWidth;
+        if (params.length !== undefined) wire._length = params.length;
+        wire.showCallout = params.showCallout !== undefined ? params.showCallout : true;
+        return wire;
 
-      case 'fitting':
-        const fitting = new Fitting(id, x, y, params.fittingType);
-        if (params.rotation !== undefined) fitting.rotation = params.rotation;
-        if (params.name) fitting.name = params.name;
-        if (params.color) fitting.color = params.color;
-        if (params.lineWidth !== undefined) fitting.lineWidth = params.lineWidth;
-        fitting.showCallout = params.showCallout !== undefined ? params.showCallout : true;
-        return fitting;
+      case 'switch':
+        const switchComp = new Switch(id, x, y);
+        if (params.rotation !== undefined) switchComp.rotation = params.rotation;
+        if (params.name) switchComp.name = params.name;
+        if (params.color) switchComp.color = params.color;
+        if (params.closed !== undefined) switchComp._closed = params.closed;
+        if (params.prefix !== undefined) switchComp._prefix = params.prefix;
+        switchComp.showCallout = params.showCallout !== undefined ? params.showCallout : true;
+        return switchComp;
       default:
         throw new Error(`Unknown element type: ${type}`);
     }
@@ -37,27 +39,14 @@ export class ElementFactory {
       jsonData.x,
       jsonData.y,
       {
-        sectionType: jsonData.sectionType,
-        sectionType2: jsonData.sectionType2,
-        materialType: jsonData.materialType,
-        a: jsonData.a,
-        b: jsonData.b,
-        c: jsonData.c,
-        fittingType: jsonData.fittingType,
-        l1: jsonData.l1,
-        l2: jsonData.l2,
-        l3: jsonData.l3,
-        anglel2: jsonData.anglel2,
-        showCallout: jsonData.showCallout !== undefined ? jsonData.showCallout : true,
-        r: jsonData.r,
-        direction: jsonData.direction,
-        length_mm: jsonData.length_mm,
-        flow: jsonData.flow,
-        pressure: jsonData.pressure,
         rotation: jsonData.rotation,
         name: jsonData.name,
         color: jsonData.color,
         lineWidth: jsonData.lineWidth,
+        showCallout: jsonData.showCallout !== undefined ? jsonData.showCallout : true,
+        length: jsonData.length,
+        closed: jsonData.closed,
+        prefix: jsonData.prefix,
       }
     );
 
@@ -99,8 +88,8 @@ export class ElementFactory {
 
   static createGhostElement(type, x, y) {
     const creators = {
-      duct: () => new DuctDirect(-1, x, y),
-      fitting: () => new Fitting(-1, x, y, 'elbow'),
+      wire: () => new Wire(-1, x, y),
+      switch: () => new Switch(-1, x, y),
     };
     const creator = creators[type];
     return creator ? creator() : null;
