@@ -72,6 +72,10 @@ export class InteractionManager {
     // Нет привязки
     this.currentSnapPoint = null;
     this.currentSnapType = null;
+
+    // Подсветка порта провода при наведении
+    this.hoverWirePort = null;
+    this.hoverWireElement = null;
   }
 
   startTrace(port) {
@@ -926,7 +930,7 @@ export class InteractionManager {
     return bestPort;
   }
 
-  findWirePortAt(worldX, worldY, radius = 10) {
+  findWirePortAt(worldX, worldY, radius = 20) {
     // Ищем провод и определяем, какой его порт ближе к точке
     const element = this.findElementAt(worldX, worldY);
     if (!element || element.type !== 'wire') return null;
@@ -934,12 +938,72 @@ export class InteractionManager {
     const ports = element.ports || [];
     let closestPort = null;
     let closestDist = radius;
+    const scale = this.options.scale?.value || 1;
+    const mmPerPx = this.options.mmPerPx?.value || 2;
 
     for (const port of ports) {
       const dist = Math.hypot(port.worldX - worldX, port.worldY - worldY);
       if (dist < closestDist) {
         closestDist = dist;
         closestPort = port;
+      }
+    }
+
+    return closestPort;
+  }
+
+  canDragWirePort(wirePort, wire) {
+    // Проверяем, можно ли перемещать этот порт провода
+    // Можно, только если на порту нет других подключений
+    if (!wirePort || !wire) return false;
+    
+    // Если connections пустой - порт свободен для перемещения
+    return wirePort.connections.length === 0;
+  }
+
+  findWirePortAtExact(worldX, worldY) {
+    // Точная проверка попадания в порт провода по реальному радиусу отрисовки
+    // БЕЗ findElementAt — чистая проверка расстояния до каждого порта провода
+    const elements = this.getInteractiveElements();
+    const scale = this.options.scale?.value || 1;
+    const mmPerPx = this.options.mmPerPx?.value || 2;
+    let closestPort = null;
+    let closestDist = Infinity;
+
+    for (const el of elements) {
+      if (el.type !== 'wire') continue;
+      const ports = el.ports || [];
+      for (const port of ports) {
+        const dist = Math.hypot(port.worldX - worldX, port.worldY - worldY);
+        // Берём точный радиус как в draw() — без isHighlighted
+        const portRadius = port.getRadius(scale, mmPerPx, false);
+        if (dist <= portRadius && dist < closestDist) {
+          closestDist = dist;
+          closestPort = port;
+        }
+      }
+    }
+
+    return closestPort;
+  }
+
+  findAnyPortAtExact(worldX, worldY) {
+    // Точная проверка попадания в ЛЮБОЙ порт (не только провода) по реальному радиусу
+    const elements = this.getInteractiveElements();
+    const scale = this.options.scale?.value || 1;
+    const mmPerPx = this.options.mmPerPx?.value || 2;
+    let closestPort = null;
+    let closestDist = Infinity;
+
+    for (const el of elements) {
+      const ports = el.ports || [];
+      for (const port of ports) {
+        const dist = Math.hypot(port.worldX - worldX, port.worldY - worldY);
+        const portRadius = port.getRadius(scale, mmPerPx, false);
+        if (dist <= portRadius && dist < closestDist) {
+          closestDist = dist;
+          closestPort = port;
+        }
       }
     }
 
@@ -1039,18 +1103,50 @@ export class InteractionManager {
       const element = this.findElementAt(world.x, world.y);
       this.renderer.setHighlightedElements(element ? [element] : []);
 
-      if (this.options.showPorts?.value && this.currentTool?.value === 'select') {
-        const port = this.findPortAt(world.x, world.y);
-        this.renderer.setHighlightedPort(port);
-        this.canvas.style.cursor = element ? 'pointer' : 'default';
-      } else if (this.currentTool?.value === 'trace') {
+      if (this.currentTool?.value === 'trace') {
         this.canvas.style.cursor = 'crosshair';
+      } else if (this.currentTool?.value === 'select') {
+        // Точная проверка попадания в порт провода по реальному радиусу отрисовки
+        const wirePort = this.findWirePortAtExact(world.x, world.y);
+        if (wirePort) {
+          const wire = this.findElementById(wirePort.elementId);
+          if (wire && wire.type === 'wire' && wire.ports && wire.ports.length === 2) {
+            this.hoverWirePort = wirePort;
+            this.hoverWireElement = wire;
+            this.renderer.setHoverWirePort(this.hoverWirePort, this.hoverWireElement);
+            if (this.canDragWirePort(wirePort, wire)) {
+              this.canvas.style.cursor = 'move';
+            } else {
+              this.canvas.style.cursor = 'not-allowed';
+            }
+          } else {
+            this.hoverWirePort = null;
+            this.hoverWireElement = null;
+            this.renderer.setHoverWirePort(null, null);
+            const port = this.findAnyPortAtExact(world.x, world.y);
+            this.renderer.setHighlightedPort(port);
+            this.canvas.style.cursor = element ? 'pointer' : 'default';
+          }
+        } else {
+          this.hoverWirePort = null;
+          this.hoverWireElement = null;
+          this.renderer.setHoverWirePort(null, null);
+          const port = this.findAnyPortAtExact(world.x, world.y);
+          this.renderer.setHighlightedPort(port);
+          this.canvas.style.cursor = element ? 'pointer' : 'default';
+        }
       } else {
+        this.hoverWirePort = null;
+        this.hoverWireElement = null;
+        this.renderer.setHoverWirePort(null, null);
         this.canvas.style.cursor = element ? 'pointer' : 'default';
       }
     } else {
       this.renderer.setHighlightedElements([]);
       this.renderer.setHighlightedPort(null);
+      this.hoverWirePort = null;
+      this.hoverWireElement = null;
+      this.renderer.setHoverWirePort(null, null);
       this.canvas.style.cursor = 'default';
     }
     this.renderer.draw();
@@ -1099,22 +1195,27 @@ export class InteractionManager {
 
       // ========== ПРОВЕРКА: КЛИК ПО КОНЦУ ПРОВОДА ==========
       if (this.currentTool?.value === 'select') {
-        const wirePort = this.findWirePortAt(world.x, world.y, 12);
+        const wirePort = this.findWirePortAtExact(world.x, world.y);
         if (wirePort) {
           const wire = this.findElementById(wirePort.elementId);
           if (wire && wire.type === 'wire' && wire.ports && wire.ports.length === 2) {
-            // Находим второй порт (приклеенный)
-            const otherPort = wire.ports.find(p => p.id !== wirePort.id);
-            if (otherPort) {
-              // Сохраняем world координаты мыши для startWirePortDrag
-              this._wireDragMouseX = world.x;
-              this._wireDragMouseY = world.y;
-              
-              this.startWirePortDrag(wire, wirePort, otherPort, world);
-              this.canvas.style.cursor = 'grabbing';
-              this.renderer.draw();
-              return;
+            // Проверяем, можно ли перемещать этот порт
+            if (this.canDragWirePort(wirePort, wire)) {
+              // Находим второй порт (приклеенный)
+              const otherPort = wire.ports.find(p => p.id !== wirePort.id);
+              if (otherPort) {
+                // Сохраняем world координаты мыши для startWirePortDrag
+                this._wireDragMouseX = world.x;
+                this._wireDragMouseY = world.y;
+                
+                this.startWirePortDrag(wire, wirePort, otherPort, world);
+                this.canvas.style.cursor = 'grabbing';
+                this.renderer.draw();
+                return;
+              }
             }
+            // Порт провода найден, но перемещать нельзя — выходим
+            return;
           }
         }
       }
@@ -1191,6 +1292,8 @@ export class InteractionManager {
     if (this.isWirePortDragging) {
       this.endWirePortDrag();
       this.renderer?.setSnapPoint(null, null);
+      this.hoverWirePort = null;
+      this.hoverWireElement = null;
       if (this.autoUpdateConnections) {
         setTimeout(() => {
           this.connectionManager?.updateAllPortsAndConnections(
@@ -1266,6 +1369,12 @@ export class InteractionManager {
       this.dragStartPositions = [];
       this.renderer?.draw();
     }
+
+    // Очищаем подсветку порта провода
+    this.hoverWirePort = null;
+    this.hoverWireElement = null;
+    this.renderer?.setHoverWirePort(null, null);
+    this.renderer?.draw();
 
     // Завершаем рисование
     if (this.traceActive) {

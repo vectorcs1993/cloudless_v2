@@ -11,8 +11,6 @@ export class TableManager {
       { name: 'id', label: 'ID', field: 'id', sortable: true, align: 'left' },
       { name: 'type', label: 'Тип элемента', field: (row) => this.getElementTypeName(row), sortable: true, align: 'left' },
       { name: 'name', label: 'Наименование', field: 'name', sortable: true, align: 'left' },
-      { name: 'length', label: 'Длина, мм', field: (row) => this.getElementLength(row), sortable: true, align: 'left' },
-      { name: 'state', label: 'Состояние', field: (row) => this.getElementState(row), sortable: true, align: 'left' },
     ]);
 
     this.pagination = ref({ rowsPerPage: 0 });
@@ -21,21 +19,6 @@ export class TableManager {
 
   getElementTypeName(el) {
     return el?.getTypeName?.() || el?.type || 'Неизвестно';
-  }
-  getElementLength(el) {
-    if (el._length !== undefined && el._length !== null) {
-      return el._length;
-    }
-    if (el._b !== undefined && el._b !== null) {
-      return el._b;
-    }
-    return '-';
-  }
-  getElementState(el) {
-    if (el.type === 'switch') {
-      return el._closed ? 'Замкнут' : 'Разомкнут';
-    }
-    return '-';
   }
   onTableSelectionChange(selectedRows, updateSelectionCallback) {
     if (selectedRows.length === 0) {

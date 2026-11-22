@@ -251,6 +251,17 @@
                                 @update:model-value="val => onParameterChange(val, 'lineWidth')" />
                             </q-item-section>
                           </q-item>
+                          <q-item class="row" v-if="selectedElement.type === 'wire'">
+                            <q-item-section class="col-4">
+                              Длина (мм):
+                            </q-item-section>
+                            <q-item-section class="col">
+                              <q-input :dark="isDarkTheme" type="number" v-model.number="selectedElement._length"
+                                step="10" :min="20" dense outlined :disable="isElementLocked(selectedElement)"
+                                @update:model-value="val => onParameterChange(val, '_length')" />
+                              <span class="hint-text">мм</span>
+                            </q-item-section>
+                          </q-item>
                           <q-item class="row">
                             <q-item-section class="col-4">
                               Цвет:

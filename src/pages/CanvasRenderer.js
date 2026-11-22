@@ -26,11 +26,68 @@ export class CanvasRenderer {
 
     this.snapPoint = null;
     this.snapType = null;
+
+    // Подсветка порта провода при наведении
+    this.hoverWirePort = null;
+    this.hoverWireElement = null;
   }
 
   setSnapPoint(point, type) {
     this.snapPoint = point;
     this.snapType = type;
+  }
+
+  setHoverWirePort(port, element = null) {
+    this.hoverWirePort = port;
+    this.hoverWireElement = element;
+  }
+
+  drawHoverWirePort(ctx) {
+    if (!this.hoverWirePort || !this.hoverWireElement) return;
+
+    const port = this.hoverWirePort;
+    const scale = this.scale.value;
+    const mmPerPx = this.options.mmPerPx?.value || 2;
+
+    const radius = port.getRadius(scale, mmPerPx, true);
+
+    ctx.save();
+
+    // Внешнее пульсирующее кольцо
+    const pulseRadius = radius + 6 / scale;
+    ctx.beginPath();
+    ctx.arc(port.worldX, port.worldY, pulseRadius, 0, 2 * Math.PI);
+    ctx.strokeStyle = '#00ffff';
+    ctx.lineWidth = 2.5 / scale;
+    ctx.setLineDash([5 / scale, 4 / scale]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Иконка перетаскивания (две стрелки вверх-вниз)
+    const iconSize = 8 / scale;
+    const centerX = port.worldX;
+    const centerY = port.worldY;
+
+    ctx.strokeStyle = '#00ffff';
+    ctx.lineWidth = 1.5 / scale;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Стрелка вверх
+    ctx.beginPath();
+    ctx.moveTo(centerX - iconSize, centerY + iconSize * 0.3);
+    ctx.lineTo(centerX, centerY - iconSize);
+    ctx.lineTo(centerX + iconSize, centerY + iconSize * 0.3);
+    ctx.stroke();
+
+    // Стрелка вниз
+    ctx.beginPath();
+    ctx.moveTo(centerX - iconSize, centerY - iconSize * 0.3);
+    ctx.lineTo(centerX, centerY + iconSize);
+    ctx.lineTo(centerX + iconSize, centerY - iconSize * 0.3);
+    ctx.stroke();
+
+    ctx.restore();
   }
 
   setGhostElement(element) {
@@ -148,6 +205,9 @@ export class CanvasRenderer {
     if (this.options.showPorts.value) {
       this.drawPorts(ctx);
     }
+
+    // Рисуем подсветку порта провода при наведении
+    this.drawHoverWirePort(ctx);
 
     // Рисуем выноски только для видимых элементов
     if (this.options.showCallouts.value) {

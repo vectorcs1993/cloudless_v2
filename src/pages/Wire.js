@@ -170,7 +170,6 @@ export class Wire extends BaseElement {
   getParameters() {
     return [
       { name: 'name', label: 'Имя', type: 'text', value: this.name },
-      { name: 'length', label: 'Длина', type: 'number', step: 10, min: 20, value: this._length, unit: 'мм' },
     ];
   }
 

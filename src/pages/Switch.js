@@ -4,8 +4,7 @@ import { Port } from './Port.js';
 export class Switch extends BaseElement {
   constructor(id, x, y) {
     super(id, 'switch', x, y, `Рубильник ${id}`);
-    this._closed = false; // Состояние: false = разомкнут, true = замкнут
-    this._prefix = 'QS'; // Префикс обозначения
+    this._closed = false;
     this._lineWidth = 2;
     this.color = '#0f172a';
   }
@@ -21,13 +20,7 @@ export class Switch extends BaseElement {
   }
 
   getCalloutText() {
-    let text = `${this.name}\n${this._prefix}`;
-    if (this._closed) {
-      text += '\nЗамкнут';
-    } else {
-      text += '\nРазомкнут';
-    }
-    return text;
+    return this.name;
   }
 
   createPath(ctx) {
@@ -36,11 +29,7 @@ export class Switch extends BaseElement {
   }
 
   hitTest(worldX, worldY, ctx) {
-    // Для рубильника используем bounding box
-    const halfW = this.getWidth() / 2;
-    const halfH = this.getHeight() / 2;
-    
-    // Проверяем попадание в bounding box с учётом поворота
+    // Проверяем попадание в поворотную систему координат
     const angleRad = (this.rotation || 0) * Math.PI / 180;
     const dx = worldX - this.x;
     const dy = worldY - this.y;
@@ -49,7 +38,37 @@ export class Switch extends BaseElement {
     const localX = dx * cos - dy * sin;
     const localY = dx * sin + dy * cos;
     
-    return Math.abs(localX) <= halfW + 5 && Math.abs(localY) <= halfH + 5;
+    const halfW = this.getWidth() / 2; // 30
+    const hitRadius = 4; // радиус зоны клика вокруг визуальных элементов
+
+    // Левый провод: от -30 до -14 по Y=0
+    if (Math.abs(localY) <= hitRadius && localX >= -halfW && localX <= -14) return true;
+    
+    // Правый провод: от 14 до 30 по Y=0
+    if (Math.abs(localY) <= hitRadius && localX >= 14 && localX <= halfW) return true;
+    
+    // Кружки контактов (радиус 3 + запас 1px)
+    if (Math.hypot(localX + 14, localY) <= 4) return true; // левый
+    if (Math.hypot(localX - 14, localY) <= 4) return true; // правый
+    
+    // Переключатель
+    if (this._closed) {
+      // Замкнут - горизонтальная линия от -14 до 14
+      if (Math.abs(localY) <= hitRadius && localX >= -14 && localX <= 14) return true;
+    } else {
+      // Разомкнут - наклонная от (-14, -2) до (12, -12)
+      const x1 = -14, y1 = -2, x2 = 12, y2 = -12;
+      const segLen = Math.hypot(x2 - x1, y2 - y1);
+      if (segLen > 0) {
+        let t = ((localX - x1) * (x2 - x1) + (localY - y1) * (y2 - y1)) / (segLen * segLen);
+        t = Math.max(0, Math.min(1, t));
+        const closestX = x1 + t * (x2 - x1);
+        const closestY = y1 + t * (y2 - y1);
+        if (Math.hypot(localX - closestX, localY - closestY) <= hitRadius) return true;
+      }
+    }
+    
+    return false;
   }
 
   draw(ctx, scale, isSelected, isHighlighted, isDarkTheme, showPorts, showColors, showElementAxes) {
@@ -62,10 +81,10 @@ export class Switch extends BaseElement {
     const halfW = this.getWidth() / 2;
     const halfH = this.getHeight() / 2;
 
-    // Цвет линии
+    // Цвет линии — жёлтый при выделении, голубой при подсветке
     let strokeColor = this.color;
-    if (isSelected) strokeColor = '#2563eb';
-    else if (isHighlighted) strokeColor = '#3b82f6';
+    if (isSelected) strokeColor = '#e5ff00';
+    else if (isHighlighted) strokeColor = '#00c8ff';
 
     ctx.strokeStyle = strokeColor;
     ctx.lineWidth = this._lineWidth;
@@ -95,6 +114,7 @@ export class Switch extends BaseElement {
     ctx.arc(this.x + 14, this.y, 3, 0, Math.PI * 2);
     ctx.fill();
 
+    // Рисуем контакт в зависимости от состояния
     if (this._closed) {
       // Замкнут - горизонтальная линия
       ctx.beginPath();
@@ -139,8 +159,6 @@ export class Switch extends BaseElement {
   getParameters() {
     return [
       { name: 'name', label: 'Имя', type: 'text', value: this.name },
-      { name: 'prefix', label: 'Префикс', type: 'text', value: this._prefix },
-      { name: 'closed', label: 'Замкнут', type: 'boolean', value: this._closed },
     ];
   }
 
@@ -154,14 +172,12 @@ export class Switch extends BaseElement {
 
   toggle() {
     this._closed = !this._closed;
-    this.updateCalloutText();
   }
 
   toJSON() {
     return {
       ...super.toJSON(),
       closed: this._closed,
-      prefix: this._prefix,
     };
   }
 }
