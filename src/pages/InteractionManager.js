@@ -42,6 +42,16 @@ export class InteractionManager {
     this.transformPort = null;
     this.transformElement = null;
 
+    // ========== ПЕРЕМЕЩЕНИЕ КОНЦОВ ПРОВОДА (механика КОМПАС) ==========
+    this.isWirePortDragging = false;
+    this.wireDragPort = null; // Порт, который двигаем
+    this.wireDragPinnedPort = null; // Порт, который приклеен
+    this.wireDragWire = null; // Перемещаемый провод
+    this.wireDragStartWorld = null; // Начальная позиция мыши
+    this.wireDragPinnedStartX = null; // Начальная X приклеенного порта
+    this.wireDragPinnedStartY = null; // Начальная Y приклеенного порта
+    this.wireDragPortRef = null; // Ссылка на порт для обновления worldX/Y
+
     this.currentSnapPoint = null;
     this.currentSnapType = null; // 'port' или 'grid'
   }
@@ -233,15 +243,23 @@ export class InteractionManager {
 
     activeLayer.elements.push(newElement);
 
+    // Подключаем провод к портам элементов (механика КОМПАС)
     const inletPort = newElement.ports.find(p => p.direction === 'inlet' || p.direction === 'left');
     const outletPort = newElement.ports.find(p => p.direction === 'outlet' || p.direction === 'right');
 
     if (startPort && inletPort) {
       this.connectionManager?.connectPorts(startPort, inletPort);
+      newElement._portA = startPort;
+      newElement._elementAId = startPort.elementId;
     }
     if (endPort && outletPort) {
       this.connectionManager?.connectPorts(endPort, outletPort);
+      newElement._portB = endPort;
+      newElement._elementBId = endPort.elementId;
     }
+
+    // Обновляем координаты провода на основе подключённых портов
+    newElement.updateFromPorts();
 
     if (this.onElementCreated) this.onElementCreated(newElement);
     return newElement;
@@ -329,6 +347,121 @@ export class InteractionManager {
     newElement.showCallout = true;
 
     activeLayer.elements.push(newElement);
+
+    // Подключаем провод к портам
+    const inletPort = newElement.ports.find(p => p.direction === 'inlet' || p.direction === 'left');
+    const outletPort = newElement.ports.find(p => p.direction === 'outlet' || p.direction === 'right');
+
+    if (startPort && inletPort) {
+      this.connectionManager?.connectPorts(startPort, inletPort);
+      newElement._portA = startPort;
+      newElement._elementAId = startPort.elementId;
+    }
+    if (endPort && outletPort) {
+      this.connectionManager?.connectPorts(endPort, outletPort);
+      newElement._portB = endPort;
+      newElement._elementBId = endPort.elementId;
+    }
+
+    // Обновляем координаты провода на основе подключённых портов
+    newElement.updateFromPorts();
+
+    if (this.onElementCreated) this.onElementCreated(newElement);
+    return newElement;
+  }
+
+  createWireFromPointToPoint(startPoint, endPoint) {
+    const activeLayer = this.layerManager?.getActiveLayer();
+    if (!activeLayer || activeLayer.locked) {
+      if (this.onError) this.onError('Слой заблокирован');
+      return null;
+    }
+
+    let dx = endPoint.x - startPoint.x;
+    let dy = endPoint.y - startPoint.y;
+    let distancePx = Math.hypot(dx, dy);
+
+    if (distancePx < 5) {
+      if (this.onError) this.onError('Слишком короткий провод');
+      return null;
+    }
+
+    const gridStepPx = this.options.gridStepM?.value || 50;
+    const snappedDistance = this.snapLengthToGrid(distancePx, gridStepPx);
+
+    let angle = Math.atan2(dy, dx) * 180 / Math.PI;
+    if (angle < 0) angle += 360;
+
+    const snapAngles = [0, 45, 90, 135, 180, 225, 270, 315];
+    let minDiff = 180;
+    let snappedAngle = angle;
+
+    for (const sa of snapAngles) {
+      let diff = Math.abs(angle - sa);
+      if (diff > 180) diff = 360 - diff;
+      if (diff < minDiff) {
+        minDiff = diff;
+        snappedAngle = sa;
+      }
+    }
+
+    let finalDistance = snappedDistance;
+    let finalAngle = angle;
+
+    if (minDiff <= 30) {
+      finalAngle = snappedAngle;
+    }
+
+    const rad = finalAngle * Math.PI / 180;
+    const finalDx = Math.cos(rad) * finalDistance;
+    const finalDy = Math.sin(rad) * finalDistance;
+
+    const mmPerPx = this.options.mmPerPx?.value || 2;
+    const distanceMm = finalDistance * mmPerPx;
+
+    if (distanceMm < 30) {
+      if (this.onError) this.onError('Слишком короткий провод (мин. 30 мм)');
+      return null;
+    }
+
+    const halfLengthPx = finalDistance / 2;
+    const centerX = startPoint.x + Math.cos(rad) * halfLengthPx;
+    const centerY = startPoint.y + Math.sin(rad) * halfLengthPx;
+
+    let elementType = 'wire';
+    let params = {
+      length: Math.max(30, distanceMm),
+      rotation: finalAngle
+    };
+
+    const newId = this.layerManager?.getNextElementId();
+    if (!newId) {
+      if (this.onError) this.onError('Ошибка получения ID элемента');
+      return null;
+    }
+
+    const newElement = ElementFactory.createElement(elementType, newId, centerX, centerY, params);
+    if (!newElement) return null;
+
+    if (newElement.ports) {
+      for (const port of newElement.ports) {
+        const newPortId = this.layerManager?.getNextPortId();
+        if (newPortId) port.id = newPortId;
+      }
+    }
+
+    newElement.updatePorts();
+
+    const topLeft = newElement.getTopLeft();
+    newElement.addCallout(newElement.x, topLeft.y - 50);
+    newElement.updateCalloutText();
+    newElement.showCallout = true;
+
+    activeLayer.elements.push(newElement);
+
+    // Для point-to-port нет подключений к портам
+    // Обновляем координаты провода на основе подключённых портов
+    newElement.updateFromPorts();
 
     if (this.onElementCreated) this.onElementCreated(newElement);
     return newElement;
@@ -423,10 +556,18 @@ export class InteractionManager {
 
     activeLayer.elements.push(newElement);
 
+    // Подключаем провод к портам
+    const inletPort = newElement.ports.find(p => p.direction === 'inlet' || p.direction === 'left');
     const outletPort = newElement.ports.find(p => p.direction === 'outlet' || p.direction === 'right');
+
     if (endPort && outletPort) {
       this.connectionManager?.connectPorts(endPort, outletPort);
+      newElement._portB = endPort;
+      newElement._elementBId = endPort.elementId;
     }
+
+    // Обновляем координаты провода на основе подключённых портов
+    newElement.updateFromPorts();
 
     if (this.onElementCreated) this.onElementCreated(newElement);
     return newElement;
@@ -824,6 +965,145 @@ export class InteractionManager {
 
   clearSnapCache() { this.snapCache.clear(); }
 
+  // ========== ПЕРЕМЕЩЕНИЕ КОНЦОВ ПРОВОДА (механика КОМПАС) ==========
+
+  startWirePortDrag(wire, port, otherPort, startWorldPos) {
+    if (!wire || !port || !otherPort) return false;
+
+    this.isWirePortDragging = true;
+    this.wireDragWire = wire;
+    this.wireDragPort = port; // Порт, который двигаем
+    this.wireDragPinnedPort = otherPort; // Порт, который приклеен
+    this.wireDragStartWorld = startWorldPos; // Начальная позиция мыши в мировых координатах
+    
+    // Сохраняем НАЧАЛЬНУЮ позицию приклеенного порта (он не двигается!)
+    this.wireDragPinnedStartX = otherPort.worldX;
+    this.wireDragPinnedStartY = otherPort.worldY;
+    
+    // Сохраняем ССЫЛКУ на объект порта, который двигаем (для обновления worldX/Y)
+    this.wireDragPortRef = port;
+
+    return true;
+  }
+
+  updateWirePortDrag(worldPos) {
+    if (!this.isWirePortDragging || !this.wireDragWire || !this.wireDragPinnedPort) {
+      return false;
+    }
+
+    const wire = this.wireDragWire;
+    const mmPerPx = this.options.mmPerPx?.value || 2;
+    const snapLengthMm = this.options.snapLengthMm?.value || 50;
+    const snapAngleDeg = this.options.snapAngleDeg?.value || 45;
+
+    // Координаты приклеенного порта (НЕ двигается, используем сохранённые!)
+    const pinnedX = this.wireDragPinnedStartX;
+    const pinnedY = this.wireDragPinnedStartY;
+
+    // Привязка позиции движения к сетке
+    let snapX = worldPos.x;
+    let snapY = worldPos.y;
+
+    if (this.options.showGrid?.value && this.options.gridStepM?.value) {
+      const gridStep = this.options.gridStepM.value;
+      snapX = Math.round(worldPos.x / gridStep) * gridStep;
+      snapY = Math.round(worldPos.y / gridStep) * gridStep;
+    }
+
+    // Вектор от приклеенного к движущемуся
+    const dx = snapX - pinnedX;
+    const dy = snapY - pinnedY;
+    let distancePx = Math.hypot(dx, dy);
+
+    // Минимальная длина
+    if (distancePx < 5) {
+      distancePx = 5;
+    }
+
+    // Привязка длины к шагу (в миллиметрах)
+    let distanceMm = distancePx * mmPerPx;
+    const snappedDistanceMm = Math.round(distanceMm / snapLengthMm) * snapLengthMm;
+    const finalDistanceMm = Math.max(30, snappedDistanceMm);
+    const finalDistancePx = finalDistanceMm / mmPerPx;
+
+    // Привязка угла
+    let angle = Math.atan2(dy, dx) * 180 / Math.PI;
+    if (angle < 0) angle += 360;
+
+    const snapAngles = [];
+    for (let a = 0; a < 360; a += snapAngleDeg) {
+      snapAngles.push(a);
+    }
+
+    let minDiff = 180;
+    let snappedAngle = angle;
+
+    for (const sa of snapAngles) {
+      let diff = Math.abs(angle - sa);
+      if (diff > 180) diff = 360 - diff;
+      if (diff < minDiff) {
+        minDiff = diff;
+        snappedAngle = sa;
+      }
+    }
+
+    const finalAngle = minDiff <= (snapAngleDeg / 2) ? snappedAngle : angle;
+
+    // Вычисляем конечную точку с привязкой угла и длины
+    const rad = finalAngle * Math.PI / 180;
+    const finalX = pinnedX + Math.cos(rad) * finalDistancePx;
+    const finalY = pinnedY + Math.sin(rad) * finalDistancePx;
+
+    // Обновляем провод: центр, длина, угол
+    wire.x = (pinnedX + finalX) / 2;
+    wire.y = (pinnedY + finalY) / 2;
+    wire._length = finalDistanceMm;
+    wire.rotation = finalAngle;
+
+    // === КРИТИЧНО: Обновляем координаты порта, который двигаем! ===
+    if (this.wireDragPortRef) {
+      this.wireDragPortRef.worldX = finalX;
+      this.wireDragPortRef.worldY = finalY;
+    }
+
+    return true;
+  }
+
+  endWirePortDrag() {
+    if (!this.isWirePortDragging) return false;
+
+    this.isWirePortDragging = false;
+    this.wireDragWire = null;
+    this.wireDragPort = null;
+    this.wireDragPinnedPort = null;
+    this.wireDragStartWorld = null;
+    this.wireDragPinnedStartX = null;
+    this.wireDragPinnedStartY = null;
+    this.wireDragPortRef = null;
+
+    return true;
+  }
+
+  findWirePortAt(worldX, worldY, radius = 10) {
+    // Ищем провод и определяем, какой его порт ближе к точке
+    const element = this.findElementAt(worldX, worldY);
+    if (!element || element.type !== 'wire') return null;
+
+    const ports = element.ports || [];
+    let closestPort = null;
+    let closestDist = radius;
+
+    for (const port of ports) {
+      const dist = Math.hypot(port.worldX - worldX, port.worldY - worldY);
+      if (dist < closestDist) {
+        closestDist = dist;
+        closestPort = port;
+      }
+    }
+
+    return closestPort;
+  }
+
   // ========== ОБРАБОТЧИКИ СОБЫТИЙ ==========
 
   onMouseMove(e) {
@@ -841,6 +1121,13 @@ export class InteractionManager {
         this.options.snapAngleDeg?.value || 45
       );
       this.renderer.setTransformGhostPoints(this.transformManager.getGhostPoints());
+      this.renderer.draw();
+      return;
+    }
+
+    // ========== ПЕРЕМЕЩЕНИЕ КОНЦОВ ПРОВОДА (механика КОМПАС) ==========
+    if (this.isWirePortDragging) {
+      this.updateWirePortDrag(world);
       this.renderer.draw();
       return;
     }
@@ -1015,6 +1302,28 @@ export class InteractionManager {
         this.renderer.draw();
       }
 
+      // ========== ПРОВЕРКА: КЛИК ПО КОНЦУ ПРОВОДА ==========
+      if (this.currentTool?.value === 'select') {
+        const wirePort = this.findWirePortAt(world.x, world.y, 12);
+        if (wirePort) {
+          const wire = this.findElementById(wirePort.elementId);
+          if (wire && wire.type === 'wire' && wire.ports && wire.ports.length === 2) {
+            // Находим второй порт (приклеенный)
+            const otherPort = wire.ports.find(p => p.id !== wirePort.id);
+            if (otherPort) {
+              // Сохраняем world координаты мыши для startWirePortDrag
+              this._wireDragMouseX = world.x;
+              this._wireDragMouseY = world.y;
+              
+              this.startWirePortDrag(wire, wirePort, otherPort, world);
+              this.canvas.style.cursor = 'grabbing';
+              this.renderer.draw();
+              return;
+            }
+          }
+        }
+      }
+
       const callout = this.findCalloutAt(world.x, world.y);
       if (callout && this.isInteractive(callout.element)) {
         this.dragCallout = callout;
@@ -1098,6 +1407,21 @@ export class InteractionManager {
       return;
     }
 
+    // ========== ЗАВЕРШЕНИЕ ПЕРЕМЕЩЕНИЯ КОНЦА ПРОВОДА ==========
+    if (this.isWirePortDragging) {
+      this.endWirePortDrag();
+      if (this.autoUpdateConnections) {
+        setTimeout(() => {
+          this.connectionManager?.updateAllPortsAndConnections(
+            this.options.snapDistance?.value || 10,
+            this.layerManager
+          );
+          this.renderer.draw();
+        }, 50);
+      }
+      return;
+    }
+
     if (this.isDragging && this.dragElements.length && this.autoUpdateConnections) {
       setTimeout(() => {
         this.connectionManager?.updateAllPortsAndConnections(this.options.snapDistance?.value || 10, this.layerManager);
@@ -1109,8 +1433,16 @@ export class InteractionManager {
 
     this.isDragging = false;
     this.isPanning = false;
+    this.isWirePortDragging = false;
     this.dragElements = [];
     this.dragCallout = null;
+    this.wireDragWire = null;
+    this.wireDragPort = null;
+    this.wireDragPinnedPort = null;
+    this.wireDragStartWorld = null;
+    this.wireDragPinnedStartX = null;
+    this.wireDragPinnedStartY = null;
+    this.wireDragPortRef = null;
     this.dragStartPositions = [];
 
     if (this._dragFrameRequest) {

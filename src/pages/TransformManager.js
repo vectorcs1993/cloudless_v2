@@ -1,97 +1,83 @@
-// TransformManager.js
+// TransformManager.js - механика КОМПАС для проводов
 
 export class TransformManager {
   constructor(interactionManager, scheduleRender) {
     this.interactionManager = interactionManager;
     this.scheduleRender = scheduleRender;
     this.isActive = false;
-    this.transformStartPort = null;
-    this.transformStartElement = null;
-    this.transformStartPoint = null;
-    this.fixedPort = null;
-    this.movingPort = null;
+    this.wireElement = null;
+    this.pinnedPort = null; // Порт, который НЕ двигается (приклеен)
+    this.movingPort = null; // Порт, который двигается
     this.originalParameters = null;
-    this.transformGhostPoints = [];
+    this.movingWorldPos = null; // Текущая позиция движения
   }
 
-  startTransform(port, element) {
-
-    if (!port || !element) return false;
-
-    // Только для провода
-    if (element.type !== 'wire') {
-      return false;
-    }
-
-    // ========== НОВАЯ ПРОВЕРКА: запрещаем трансформацию если порт имеет подключения ==========
-    if (port.isConnected && port.isConnected()) {
-      this.interactionManager?.onError?.('Нельзя трансформировать провод, у которого есть подключения. Сначала отключите связи.');
-      return false;
-    }
+  startTransform(wire, movingPort) {
+    if (!wire || !movingPort) return false;
+    if (wire.type !== 'wire') return false;
 
     this.isActive = true;
-    this.transformStartElement = element;
-    this.movingPort = port;
+    this.wireElement = wire;
+    this.movingPort = movingPort;
 
-    // Находим противоположный порт (статический)
-    const ports = element.ports || [];
+    // Находим противоположный порт (приклеенный)
+    const otherPort = movingPort.direction === 'inlet' || movingPort.direction === 'left'
+      ? wire.ports?.find(p => p.direction === 'outlet' || p.direction === 'right')
+      : wire.ports?.find(p => p.direction === 'inlet' || p.direction === 'left');
 
-    if (port.direction === 'inlet' || port.direction === 'left') {
-      this.fixedPort = ports.find(p => p.direction === 'outlet' || p.direction === 'right');
-    } else {
-      this.fixedPort = ports.find(p => p.direction === 'inlet' || p.direction === 'left');
-    }
-
-    if (!this.fixedPort) {
+    if (!otherPort) {
+      this.cancelTransform();
       return false;
     }
 
-
-    // Сохраняем стартовую точку
-    this.transformStartPoint = { x: port.worldX, y: port.worldY };
+    this.pinnedPort = otherPort;
 
     // Сохраняем оригинальные параметры
     this.originalParameters = {
-      length: element._length,
-      x: element.x,
-      y: element.y,
-      rotation: element.rotation
+      length: wire._length,
+      x: wire.x,
+      y: wire.y,
+      rotation: wire.rotation
     };
 
-    // Устанавливаем точки для отрисовки
-    this.transformGhostPoints = [this.fixedPort, { x: port.worldX, y: port.worldY }];
+    // Начальная позиция движения
+    this.movingWorldPos = { x: movingPort.worldX, y: movingPort.worldY };
 
-    this.interactionManager?.setTransformActive(true, port, element);
     return true;
   }
 
   updateTransform(worldPos, gridStepM, mmPerPx, snapLengthMm, snapAngleDeg) {
-    if (!this.isActive || !this.transformStartElement) {
+    if (!this.isActive || !this.wireElement || !this.pinnedPort) {
       return false;
     }
 
-    const element = this.transformStartElement;
-    if (!this.fixedPort) return false;
+    // Привязка позиции движения
+    let snapX = worldPos.x;
+    let snapY = worldPos.y;
 
-    const fixedPoint = { x: this.fixedPort.worldX, y: this.fixedPort.worldY };
-    const currentPoint = { x: worldPos.x, y: worldPos.y };
+    if (this.options?.showGrid?.value && this.options?.gridStepM?.value) {
+      snapX = Math.round(worldPos.x / gridStepM) * gridStepM;
+      snapY = Math.round(worldPos.y / gridStepM) * gridStepM;
+    }
 
-    // Вычисляем расстояние
-    let dx = currentPoint.x - fixedPoint.x;
-    let dy = currentPoint.y - fixedPoint.y;
+    const pinnedX = this.pinnedPort.worldX;
+    const pinnedY = this.pinnedPort.worldY;
+
+    // Вектор от приклеенного к движущемуся
+    const dx = snapX - pinnedX;
+    const dy = snapY - pinnedY;
     let distancePx = Math.hypot(dx, dy);
 
-    // Привязка длины к шагу (в миллиметрах)
+    // Привязка длины
     let distanceMm = distancePx * mmPerPx;
     const snappedDistanceMm = Math.round(distanceMm / snapLengthMm) * snapLengthMm;
     const finalDistanceMm = Math.max(30, snappedDistanceMm);
     const finalDistancePx = finalDistanceMm / mmPerPx;
 
-    // Вычисляем угол
+    // Привязка угла
     let angle = Math.atan2(dy, dx) * 180 / Math.PI;
     if (angle < 0) angle += 360;
 
-    // Привязка углов с заданным шагом
     const snapAngles = [];
     for (let a = 0; a < 360; a += snapAngleDeg) {
       snapAngles.push(a);
@@ -111,43 +97,29 @@ export class TransformManager {
 
     const finalAngle = minDiff <= (snapAngleDeg / 2) ? snappedAngle : angle;
 
-    // Вычисляем новую позицию порта
+    // Применяем трансформацию - меняем только координаты движущегося порта
     const rad = finalAngle * Math.PI / 180;
-    const newPortPosition = {
-      x: fixedPoint.x + Math.cos(rad) * finalDistancePx,
-      y: fixedPoint.y + Math.sin(rad) * finalDistancePx
-    };
+    const newMovingX = pinnedX + Math.cos(rad) * finalDistancePx;
+    const newMovingY = pinnedY + Math.sin(rad) * finalDistancePx;
 
-    // Обновляем точки для отрисовки
-    this.transformGhostPoints = [fixedPoint, newPortPosition];
+    // Обновляем провод с приклеенным портом
+    this.wireElement.moveWithPinnedPort(this.pinnedPort, newMovingX, newMovingY);
 
-    // Применяем трансформацию
-    element.x = (fixedPoint.x + newPortPosition.x) / 2;
-    element.y = (fixedPoint.y + newPortPosition.y) / 2;
-    element._length = finalDistanceMm;
-    element.rotation = finalAngle;
-
-    // Обновляем порты и выноску
-    element.updatePorts();
-    element.updateCalloutText();
+    // Сохраняем позицию для отрисовки
+    this.movingWorldPos = { x: newMovingX, y: newMovingY };
 
     return true;
   }
 
   endTransform(updateConnectionsCallback) {
-
     if (!this.isActive) return false;
 
     this.isActive = false;
-    this.transformStartPort = null;
-    this.transformStartElement = null;
-    this.transformStartPoint = null;
-    this.fixedPort = null;
+    this.wireElement = null;
+    this.pinnedPort = null;
     this.movingPort = null;
-    this.transformGhostPoints = [];
     this.originalParameters = null;
-
-    this.interactionManager?.setTransformActive(false);
+    this.movingWorldPos = null;
 
     if (updateConnectionsCallback) {
       setTimeout(() => updateConnectionsCallback(), 50);
@@ -158,35 +130,27 @@ export class TransformManager {
   }
 
   cancelTransform() {
+    if (!this.isActive || !this.wireElement || !this.originalParameters) return false;
 
-    if (!this.isActive || !this.transformStartElement || !this.originalParameters) return false;
-
-    const element = this.transformStartElement;
+    const wire = this.wireElement;
     const orig = this.originalParameters;
 
-    element._length = orig.length;
-    element.x = orig.x;
-    element.y = orig.y;
-    element.rotation = orig.rotation;
+    wire._length = orig.length;
+    wire.x = orig.x;
+    wire.y = orig.y;
+    wire.rotation = orig.rotation;
 
-    element.updatePorts();
-    element.updateCalloutText();
+    wire.updatePorts();
+    wire.updateCalloutText();
 
     this.endTransform();
     return true;
   }
 
   canTransformPort(port, element) {
-    // Проверяем что это провод
     if (!port || !element || element.type !== 'wire') {
       return false;
     }
-
-    // ========== НОВАЯ ПРОВЕРКА: запрещаем трансформацию если порт имеет подключения ==========
-    if (port.isConnected && port.isConnected()) {
-      return false;
-    }
-
     return true;
   }
 
@@ -195,6 +159,10 @@ export class TransformManager {
   }
 
   getGhostPoints() {
-    return this.transformGhostPoints;
+    if (!this.isActive || !this.pinnedPort || !this.movingWorldPos) return [];
+    return [
+      { x: this.pinnedPort.worldX, y: this.pinnedPort.worldY },
+      this.movingWorldPos
+    ];
   }
 }
