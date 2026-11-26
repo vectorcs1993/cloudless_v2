@@ -17,39 +17,57 @@
       @toggle-grid="toggleGrid" @toggle-snap="toggleSnap" @toggle-dark="toggleDark" @align="alignSelected" @distribute="distributeSelected"
       @group="groupSelected" @ungroup="ungroupSelected" @settings="settingsOpen = true" />
 
-    <aside class="area-left">
-      <q-tabs v-model="leftTab" dense align="left" no-caps class="left-tabs" :dark="isDarkTheme" active-color="primary" indicator-color="primary">
-        <q-tab name="components" label="Компоненты" />
-        <q-tab name="layers" label="Слои" />
-      </q-tabs>
-      <div class="left-content">
-        <ComponentPalette v-show="leftTab === 'components'" :dark="isDarkTheme" :version="libraryVersion" @place="startPlaceComponent"
-          @edit="openEditComponent" @delete="onDeleteComponent" @create="openCreateComponent" />
-        <LayerPanel v-show="leftTab === 'layers'" :layers="layers" :active-layer-id="activeLayerId" :dark="isDarkTheme" @select="selectLayer"
-          @toggle-visible="toggleLayerVisibility" @toggle-lock="toggleLayerLock" @add="addLayer" @remove="removeLayer" @rename="renameLayer" />
-      </div>
-    </aside>
+    <div class="workspace">
+      <q-splitter v-model="splitLeft" :limits="[12, 45]" :dark="isDarkTheme" class="workspace-splitter">
+        <template v-slot:before>
+          <aside class="area-left">
+            <q-tabs v-model="leftTab" dense align="left" no-caps class="left-tabs" :dark="isDarkTheme" active-color="primary"
+              indicator-color="primary">
+              <q-tab name="components" label="Компоненты" />
+              <q-tab name="layers" label="Слои" />
+            </q-tabs>
+            <div class="left-content">
+              <ComponentPalette v-show="leftTab === 'components'" :dark="isDarkTheme" :version="libraryVersion" @place="startPlaceComponent"
+                @edit="openEditComponent" @delete="onDeleteComponent" @create="openCreateComponent" />
+              <LayerPanel v-show="leftTab === 'layers'" :layers="layers" :groups="groups" :active-layer-id="activeLayerId"
+                :selected-ids="selectedShapes.map((s) => s.id)" :dark="isDarkTheme" @select-layer="selectLayer"
+                @toggle-visible="toggleLayerVisibility" @toggle-lock="toggleLayerLock" @add="addLayer" @remove="removeLayer" @rename="renameLayer"
+                @select-element="selectElementById" @select-group="selectGroupById" @delete-element="deleteElementById"
+                @toggle-element-visible="toggleElementVisibility" @toggle-element-lock="toggleElementLock" />
+            </div>
+          </aside>
+        </template>
 
-    <main class="area-canvas">
-      <canvas ref="mainCanvas" class="main-canvas" @mousedown="onCanvasMouseDown" @mousemove="onCanvasMouseMove" @mouseup="onCanvasMouseUp"
-        @mouseleave="onCanvasMouseLeave" @wheel.prevent="onWheel" @contextmenu.prevent @dblclick="onDoubleClick" @dragover="onDragOver" @drop="onDrop"
-        tabindex="0"></canvas>
-      <div v-if="!totalShapes" class="canvas-hint">
-        <q-icon name="architecture" size="36px" />
-        <div class="hint-title">Пустой холст</div>
-        <div class="hint-text">
-          Выберите компонент в палитре (двойной клик) и кликните на холсте.<br>
-          Провод: инструмент «Провод», клик — начало, второй клик — конец.<br>
-          Сегмент провода можно отодвинуть по X или Y; концы притягиваются к терминалам.
-        </div>
-      </div>
-    </main>
+        <template v-slot:after>
+          <q-splitter v-model="splitRight" :limits="[45, 88]" :dark="isDarkTheme" class="workspace-splitter">
+            <template v-slot:before>
+              <main class="area-canvas">
+                <canvas ref="mainCanvas" class="main-canvas" @mousedown="onCanvasMouseDown" @mousemove="onCanvasMouseMove" @mouseup="onCanvasMouseUp"
+                  @mouseleave="onCanvasMouseLeave" @wheel.prevent="onWheel" @contextmenu.prevent @dblclick="onDoubleClick" @dragover="onDragOver"
+                  @drop="onDrop" tabindex="0"></canvas>
+                <div v-if="!totalShapes" class="canvas-hint">
+                  <q-icon name="architecture" size="36px" />
+                  <div class="hint-title">Пустой холст</div>
+                  <div class="hint-text">
+                    Выберите компонент в палитре (двойной клик) и кликните на холсте.<br>
+                    Провод: инструмент «Провод», клик — начало, второй клик — конец.<br>
+                    Сегмент провода можно отодвинуть по X или Y; концы притягиваются к терминалам.
+                  </div>
+                </div>
+              </main>
+            </template>
 
-    <aside class="area-props">
-      <PropertiesPanel :shape="selectedShape" :dark="isDarkTheme" :selection-count="selectedShapes.length" @update="onShapeUpdate"
-        @delete="deleteSelected" @duplicate="duplicateSelected" @bring-front="bringToFront" @send-back="sendToBack"
-        @edit-symbol="openEditComponent" />
-    </aside>
+            <template v-slot:after>
+              <aside class="area-props">
+                <PropertiesPanel :shape="selectedShape" :dark="isDarkTheme" :selection-count="selectedShapes.length" @update="onShapeUpdate"
+                  @delete="deleteSelected" @duplicate="duplicateSelected" @bring-front="bringToFront" @send-back="sendToBack"
+                  @edit-symbol="openEditComponent" />
+              </aside>
+            </template>
+          </q-splitter>
+        </template>
+      </q-splitter>
+    </div>
 
     <StatusBar class="area-status" :dark="isDarkTheme" :cursor="cursorWorld" :tool="currentTool" :zoom="scale" :mm-per-px="mmPerPx"
       :grid-step="gridStep" :snap-step="snapStep" :selection-count="selectedShapes.length" :total-shapes="totalShapes" :snapped="snapInfo.snapped"
@@ -239,6 +257,24 @@ const textValue = ref('');
 const settingsOpen = ref(false);
 const helpOpen = ref(false);
 const aboutOpen = ref(false);
+
+// Подвижные панели (q-splitter), положение запоминается в localStorage
+const LAYOUT_KEY = 'cad_editor_layout_v1';
+const splitLeft = ref(18);
+const splitRight = ref(78);
+if (typeof window !== 'undefined') {
+  try {
+    const rawLayout = localStorage.getItem(LAYOUT_KEY);
+    if (rawLayout) {
+      const layout = JSON.parse(rawLayout);
+      const left = Number(layout.splitLeft);
+      const right = Number(layout.splitRight);
+      if (Number.isFinite(left)) splitLeft.value = Math.min(45, Math.max(12, left));
+      if (Number.isFinite(right)) splitRight.value = Math.min(88, Math.max(45, right));
+    }
+  } catch (e) { /* ignore */ }
+}
+
 let textTarget = null;
 
 const editorOpen = ref(false);
@@ -713,6 +749,52 @@ function selectLayer(layerId) {
   scheduleRender();
 }
 
+function selectElementById(shapeId) {
+  const shape = layerManager.getShapeById(shapeId);
+  if (!shape) return;
+  setSelection([shape]);
+}
+
+function selectGroupById(groupId) {
+  const group = groupManager.getGroupById(groupId);
+  if (!group) return;
+  const shapes = group.memberIds
+    .map((id) => layerManager.getShapeById(id))
+    .filter(Boolean);
+  setSelection(shapes);
+}
+
+function deleteElementById(shapeId) {
+  const shape = layerManager.getShapeById(shapeId);
+  if (!shape) return;
+  const wires = layerManager.getAllShapes().filter(
+    (s) => s.type === 'wire' && (s.a?.shapeId === shapeId || s.b?.shapeId === shapeId)
+  );
+  const removedIds = new Set([shapeId, ...wires.map((w) => w.id)]);
+  pushHistory();
+  layerManager.removeShapes([shape, ...wires]);
+  groupManager.removeShapesFromGroups(Array.from(removedIds));
+  selectedShapes.value = selectedShapes.value.filter((s) => !removedIds.has(s.id));
+  renderer?.setSelectedElements(selectedShapes.value);
+  scheduleRender();
+}
+
+function toggleElementVisibility(shapeId) {
+  const shape = layerManager.getShapeById(shapeId);
+  if (!shape) return;
+  pushHistory();
+  shape.visible = !shape.visible;
+  scheduleRender();
+}
+
+function toggleElementLock(shapeId) {
+  const shape = layerManager.getShapeById(shapeId);
+  if (!shape) return;
+  pushHistory();
+  shape.locked = !shape.locked;
+  scheduleRender();
+}
+
 // ===========================================================================
 // Библиотека компонентов
 // ===========================================================================
@@ -818,6 +900,7 @@ function buildProjectData() {
     settings: {
       gridStep: gridStep.value,
       snapStep: snapStep.value,
+      layout: { splitLeft: splitLeft.value, splitRight: splitRight.value },
       showGrid: showGrid.value,
       snapEnabled: snapEnabled.value,
       snapToGrid: snapToGrid.value,
@@ -859,6 +942,12 @@ function applyProjectData(rawData) {
   const settings = data.settings || {};
   if (settings.gridStep !== undefined) gridStep.value = Number(settings.gridStep) || 50;
   if (settings.snapStep !== undefined) snapStep.value = Number(settings.snapStep) || 10;
+  if (settings.layout) {
+    const left = Number(settings.layout.splitLeft);
+    const right = Number(settings.layout.splitRight);
+    if (Number.isFinite(left)) splitLeft.value = Math.min(45, Math.max(12, left));
+    if (Number.isFinite(right)) splitRight.value = Math.min(88, Math.max(45, right));
+  }
   if (settings.showGrid !== undefined) showGrid.value = !!settings.showGrid;
   if (settings.snapEnabled !== undefined) snapEnabled.value = !!settings.snapEnabled;
   if (settings.snapToGrid !== undefined) snapToGrid.value = !!settings.snapToGrid;
@@ -1275,6 +1364,20 @@ function onKeyDown(e) {
 // Наблюдатели
 // ===========================================================================
 watch([isDarkTheme, showGrid, gridStep, snapStep, snapEnabled], () => scheduleRender());
+
+let layoutSaveTimer = null;
+watch([splitLeft, splitRight], () => {
+  if (typeof window === 'undefined') return;
+  clearTimeout(layoutSaveTimer);
+  layoutSaveTimer = setTimeout(() => {
+    try {
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify({
+        splitLeft: splitLeft.value,
+        splitRight: splitRight.value,
+      }));
+    } catch (e) { /* ignore */ }
+  }, 200);
+});
 watch(mmPerPx, (value) => {
   globalScale.setMmPerPx(value);
   scheduleRender();
@@ -1326,6 +1429,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', beforeUnload);
   resizeObserver?.disconnect();
   if (autoSaveTimer) clearInterval(autoSaveTimer);
+  if (layoutSaveTimer) clearTimeout(layoutSaveTimer);
   if (renderFrame) cancelAnimationFrame(renderFrame);
   unsubscribeLibrary?.();
 });
@@ -1342,14 +1446,8 @@ body,
 
 <style scoped>
 .cad-app {
-  display: grid;
-  grid-template-columns: 232px 1fr 272px;
-  grid-template-rows: auto auto 1fr 24px;
-  grid-template-areas:
-    'menubar menubar menubar'
-    'toolbar toolbar toolbar'
-    'left canvas props'
-    'status status status';
+  display: flex;
+  flex-direction: column;
   height: 100vh;
   width: 100vw;
   overflow: hidden;
@@ -1363,19 +1461,39 @@ body,
 }
 
 .area-menubar {
-  grid-area: menubar;
+  flex-shrink: 0;
   min-width: 0;
 }
 
 .area-toolbar {
-  grid-area: toolbar;
+  flex-shrink: 0;
   min-width: 0;
 }
 
-.area-left {
-  grid-area: left;
-  min-width: 0;
+.workspace {
+  flex: 1;
   min-height: 0;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.workspace-splitter {
+  width: 100%;
+  height: 100%;
+}
+
+.workspace-splitter :deep(.q-splitter__before),
+.workspace-splitter :deep(.q-splitter__after),
+.workspace-splitter :deep(.q-splitter__panel) {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.area-left {
+  min-width: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
   border-right: 1px solid #e2e8f0;
@@ -1404,10 +1522,9 @@ body,
 }
 
 .area-canvas {
-  grid-area: canvas;
   position: relative;
   min-width: 0;
-  min-height: 0;
+  height: 100%;
   overflow: hidden;
   background: #ffffff;
 }
@@ -1425,9 +1542,8 @@ body,
 }
 
 .area-props {
-  grid-area: props;
   min-width: 0;
-  min-height: 0;
+  height: 100%;
   border-left: 1px solid #e2e8f0;
   background: #ffffff;
   overflow: hidden;
@@ -1439,7 +1555,7 @@ body,
 }
 
 .area-status {
-  grid-area: status;
+  flex-shrink: 0;
 }
 
 .canvas-hint {
