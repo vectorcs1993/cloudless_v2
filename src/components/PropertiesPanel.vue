@@ -2,7 +2,7 @@
   <div class="properties-panel" :class="{ 'theme-dark': dark }">
     <div class="props-head">
       <span class="title">Свойства</span>
-      <q-btn v-if="shape" dense flat icon="delete" color="negative" title="Удалить" @click="$emit('delete')" />
+      <q-btn v-if="shape" dense flat icon="delete" color="negative" :title="getPropsTooltip('delete')" @click="$emit('delete')" />
     </div>
 
     <div v-if="!shape" class="empty">
@@ -34,13 +34,15 @@
           <span class="label">Поворот</span>
           <div class="quick-row">
             <q-btn v-for="deg in [0, 90, 180, 270]" :key="deg" dense outline size="sm" :label="`${deg}°`"
-              :color="Math.round(shape.rotation) === deg ? 'primary' : undefined" @click="upd('rotation', deg)" />
+              :color="Math.round(shape.rotation) === deg ? 'primary' : undefined" :title="getPropsTooltip(`rotation${deg}`)"
+              @click="upd('rotation', deg)" />
           </div>
         </div>
         <q-toggle v-if="shape.componentType === 'switch'" :dark="dark" :model-value="shape.closed" label="Замкнут"
           @update:model-value="(v) => upd('closed', v)" />
-        <q-btn outline color="primary" icon="edit" label="Редактировать символ" class="full-btn" @click="$emit('edit-symbol', shape.componentType)" />
-        <div class="muted">
+        <q-btn outline color="primary" icon="edit" label="Редактировать символ" class="full-btn" :title="getPropsTooltip('edit')"
+          @click="$emit('edit-symbol', shape.componentType)" />
+        <div class="muted" :title="getPropsTooltip('componentHint')">
           Терминалов: {{ def?.terminals?.length || 0 }}. Соединяйте кликом по терминалам.
         </div>
       </template>
@@ -48,7 +50,7 @@
       <!-- Провод -->
       <template v-else-if="shape.type === 'wire'">
         <div class="info-tag">Провод</div>
-        <div class="muted">
+        <div class="muted" :title="getPropsTooltip('wireHint')">
           Тяните средний сегмент провода:<br>
           вертикальный — двигается по X,<br>
           горизонтальный — по Y.<br>
@@ -130,7 +132,8 @@
           <span class="label">Поворот</span>
           <div class="quick-row">
             <q-btn v-for="deg in [0, 90, 180, 270]" :key="deg" dense outline size="sm" :label="`${deg}°`"
-              :color="Math.round(shape.rotation) === deg ? 'primary' : undefined" @click="upd('rotation', deg)" />
+              :color="Math.round(shape.rotation) === deg ? 'primary' : undefined" :title="getPropsTooltip(`rotation${deg}`)"
+              @click="upd('rotation', deg)" />
           </div>
         </div>
 
@@ -146,16 +149,17 @@
           <div class="quick-row">
             <q-input :dark="dark" dense outlined type="color" class="fill-input" :model-value="shape.fill === 'none' ? '#ffffff' : shape.fill"
               @update:model-value="(v) => upd('fill', v)" />
-            <q-btn dense flat icon="format_color_reset" title="Без заливки" :color="shape.fill === 'none' ? 'primary' : undefined"
+            <q-btn dense flat icon="format_color_reset" :title="getPropsTooltip('noFill')" :color="shape.fill === 'none' ? 'primary' : undefined"
               @click="upd('fill', 'none')" />
           </div>
         </div>
       </template>
 
       <div class="props-actions">
-        <q-btn dense outline icon="content_copy" label="Дублировать" @click="$emit('duplicate')" />
-        <q-btn dense outline icon="vertical_align_top" label="На передний план" @click="$emit('bring-front')" />
-        <q-btn dense outline icon="vertical_align_bottom" label="На задний план" @click="$emit('send-back')" />
+        <q-btn dense outline icon="content_copy" label="Дублировать" :title="getPropsTooltip('duplicate')" @click="$emit('duplicate')" />
+        <q-btn dense outline icon="vertical_align_top" label="На передний план" :title="getPropsTooltip('bringFront')"
+          @click="$emit('bring-front')" />
+        <q-btn dense outline icon="vertical_align_bottom" label="На задний план" :title="getPropsTooltip('sendBack')" @click="$emit('send-back')" />
       </div>
     </div>
   </div>
@@ -165,6 +169,7 @@
 import { computed } from 'vue';
 import { SHAPE_TYPES } from '../pages/ShapeLibrary.js';
 import { getDefinition } from '../pages/ComponentLibrary.js';
+import { getPropsTooltip } from './Tooltips';
 
 const props = defineProps({
   shape: { type: Object, default: null },

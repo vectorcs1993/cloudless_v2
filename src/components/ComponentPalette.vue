@@ -1,12 +1,14 @@
 <template>
   <div class="component-palette" :class="{ 'theme-dark': dark }">
     <div class="palette-head">
-      <q-input :dark="dark" dense outlined placeholder="Поиск компонента" clearable v-model="search" class="search-input">
+      <q-input :dark="dark" dense outlined placeholder="Поиск компонента" clearable v-model="search" class="search-input"
+        :title="getPaletteTooltip('search')">
         <template #prepend>
           <q-icon name="search" size="16px" />
         </template>
       </q-input>
-      <q-btn dense outline color="primary" icon="add" label="Создать компонент" class="create-btn" @click="$emit('create')" />
+      <q-btn dense outline color="primary" icon="add" label="Создать компонент" class="create-btn" :title="getPaletteTooltip('create')"
+        @click="$emit('create')" />
     </div>
 
     <div class="category-filter">
@@ -18,12 +20,13 @@
 
     <div class="palette-grid">
       <div v-for="item in filteredItems" :key="item.type" class="palette-item" :class="{ overridden: item.overridden, custom: item.isCustom }"
-        draggable="true" :title="item.name" @dragstart="onDragStart($event, item.type)" @dblclick="$emit('place', item.type)">
+        :title="item.name + (item.isCustom ? ' (свой)' : '')" draggable="true" @dragstart="onDragStart($event, item.type)"
+        @dblclick="$emit('place', item.type)">
         <div class="item-actions">
-          <button class="action-btn edit" title="Редактировать символ" @click.stop="$emit('edit', item.type)">
+          <button class="action-btn edit" :title="getPaletteTooltip('edit')" @click.stop="$emit('edit', item.type)">
             ✎
           </button>
-          <button v-if="item.isCustom" class="action-btn delete" title="Удалить из библиотеки" @click.stop="$emit('delete', item.type)">
+          <button v-if="item.isCustom" class="action-btn delete" :title="getPaletteTooltip('deleteCustom')" @click.stop="$emit('delete', item.type)">
             ×
           </button>
         </div>
@@ -35,7 +38,7 @@
 
     <div v-if="!filteredItems.length" class="empty-hint">Ничего не найдено</div>
 
-    <div class="palette-help">
+    <div class="palette-help" :title="getPaletteTooltip('help')">
       <b>Двойной клик</b> — разместить компонент.<br>
       <b>Провод:</b> клик по холсту/терминалу — начало, второй клик — конец.<br>
       <b>Тяните сегмент провода</b> — сдвиг по X или Y без лишних точек.
@@ -46,6 +49,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { getAllDefinitions, getPreviewSVG, CATEGORIES } from '../pages/ComponentLibrary.js';
+import { getPaletteTooltip } from './Tooltips';
 
 const props = defineProps({
   dark: { type: Boolean, default: false },
@@ -59,7 +63,6 @@ const activeCat = ref('all');
 const categories = CATEGORIES;
 
 const items = computed(() => {
-  // Зависимость от version заставляет пересчитывать палитру после правок библиотеки
   void props.version;
   return getAllDefinitions().map((def) => ({
     type: def.type,

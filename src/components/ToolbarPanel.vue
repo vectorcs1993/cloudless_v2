@@ -2,17 +2,17 @@
   <div class="toolbar-panel" :class="{ 'theme-dark': dark }">
     <div class="toolbar-row">
       <q-btn-group flat class="tool-group">
-        <q-btn v-for="t in tools" :key="t.value" dense flat :icon="t.icon" :title="`${t.label} (${t.key})`"
+        <q-btn v-for="t in tools" :key="t.value" dense flat :icon="t.icon" :title="toolTooltips[t.value]"
           :color="tool === t.value ? 'primary' : undefined" @click="$emit('tool', t.value)" />
       </q-btn-group>
 
       <q-separator vertical inset />
 
-      <q-btn dense flat icon="undo" title="Отменить (Ctrl+Z)" :disable="!canUndo" @click="$emit('undo')" />
-      <q-btn dense flat icon="redo" title="Повторить (Ctrl+Shift+Z)" :disable="!canRedo" @click="$emit('redo')" />
-      <q-btn dense flat icon="rotate_right" title="Повернуть на 90° (R)" :disable="!selectionCount" @click="$emit('rotate')" />
-      <q-btn dense flat icon="content_copy" title="Дублировать (Ctrl+D)" :disable="!selectionCount" @click="$emit('duplicate')" />
-      <q-btn dense flat icon="delete" color="negative" title="Удалить (Delete)" :disable="!selectionCount" @click="$emit('delete')" />
+      <q-btn dense flat icon="undo" :title="toolTooltips.undo" :disable="!canUndo" @click="$emit('undo')" />
+      <q-btn dense flat icon="redo" :title="toolTooltips.redo" :disable="!canRedo" @click="$emit('redo')" />
+      <q-btn dense flat icon="rotate_right" :title="toolTooltips.rotate" :disable="!selectionCount" @click="$emit('rotate')" />
+      <q-btn dense flat icon="content_copy" :title="toolTooltips.duplicate" :disable="!selectionCount" @click="$emit('duplicate')" />
+      <q-btn dense flat icon="delete" color="negative" :title="toolTooltips.delete" :disable="!selectionCount" @click="$emit('delete')" />
 
       <q-separator vertical inset />
 
@@ -25,52 +25,55 @@
         <span class="ctrl-label">Заливка</span>
         <q-input :dark="dark" dense outlined type="color" class="color-input" :model-value="fill === 'none' ? '#ffffff' : fill"
           @update:model-value="(v) => $emit('update:fill', v)" />
-        <q-btn dense flat icon="format_color_reset" title="Без заливки" :color="fill === 'none' ? 'primary' : undefined"
+        <q-btn dense flat icon="format_color_reset" :title="toolTooltips.noFill" :color="fill === 'none' ? 'primary' : undefined"
           @click="$emit('update:fill', 'none')" />
       </div>
 
       <q-space />
 
-      <q-btn dense flat icon="zoom_in" title="Приблизить" @click="$emit('zoom-in')" />
+      <q-btn dense flat icon="zoom_in" :title="toolTooltips.zoomIn" @click="$emit('zoom-in')" />
       <span class="zoom-label">{{ zoom }}%</span>
-      <q-btn dense flat icon="zoom_out" title="Отдалить" @click="$emit('zoom-out')" />
-      <q-btn dense flat icon="fit_screen" title="Вписать всё" @click="$emit('zoom-fit')" />
+      <q-btn dense flat icon="zoom_out" :title="toolTooltips.zoomOut" @click="$emit('zoom-out')" />
+      <q-btn dense flat icon="fit_screen" :title="toolTooltips.zoomFit" @click="$emit('zoom-fit')" />
 
       <q-separator vertical inset />
 
-      <q-btn dense flat icon="grid_on" title="Сетка" :color="showGrid ? 'primary' : undefined" @click="$emit('toggle-grid')" />
-      <q-btn dense flat icon="control_point" title="Привязка" :color="snapEnabled ? 'primary' : undefined" @click="$emit('toggle-snap')" />
-      <q-btn dense flat icon="tune" title="Сетка и шаг привязки" @click="$emit('settings')" />
-      <q-btn dense flat :icon="dark ? 'light_mode' : 'dark_mode'" title="Тема" @click="$emit('toggle-dark')" />
+      <q-btn dense flat icon="grid_on" :title="toolTooltips.toggleGrid" :color="showGrid ? 'primary' : undefined" @click="$emit('toggle-grid')" />
+      <q-btn dense flat icon="control_point" :title="toolTooltips.toggleSnap" :color="snapEnabled ? 'primary' : undefined"
+        @click="$emit('toggle-snap')" />
+      <q-btn dense flat icon="tune" :title="toolTooltips.settings" @click="$emit('settings')" />
+      <q-btn dense flat :icon="dark ? 'light_mode' : 'dark_mode'" :title="toolTooltips.toggleDark" @click="$emit('toggle-dark')" />
     </div>
 
     <div class="toolbar-row secondary">
       <template v-if="selectionCount > 1">
         <span class="ctrl-label">Выравнивание</span>
-        <q-btn dense flat icon="align_horizontal_left" title="По левому краю" @click="$emit('align', 'left')" />
-        <q-btn dense flat icon="align_horizontal_center" title="По центру" @click="$emit('align', 'center')" />
-        <q-btn dense flat icon="align_horizontal_right" title="По правому краю" @click="$emit('align', 'right')" />
-        <q-btn dense flat icon="align_vertical_top" title="По верху" @click="$emit('align', 'top')" />
-        <q-btn dense flat icon="align_vertical_center" title="По середине" @click="$emit('align', 'middle')" />
-        <q-btn dense flat icon="align_vertical_bottom" title="По низу" @click="$emit('align', 'bottom')" />
+        <q-btn dense flat icon="align_horizontal_left" :title="toolTooltips.alignLeft" @click="$emit('align', 'left')" />
+        <q-btn dense flat icon="align_horizontal_center" :title="toolTooltips.alignCenter" @click="$emit('align', 'center')" />
+        <q-btn dense flat icon="align_horizontal_right" :title="toolTooltips.alignRight" @click="$emit('align', 'right')" />
+        <q-btn dense flat icon="align_vertical_top" :title="toolTooltips.alignTop" @click="$emit('align', 'top')" />
+        <q-btn dense flat icon="align_vertical_center" :title="toolTooltips.alignMiddle" @click="$emit('align', 'middle')" />
+        <q-btn dense flat icon="align_vertical_bottom" :title="toolTooltips.alignBottom" @click="$emit('align', 'bottom')" />
         <q-separator vertical inset />
-        <q-btn dense flat icon="horizontal_distribute" title="Распределить по горизонтали" @click="$emit('distribute', 'h')" />
-        <q-btn dense flat icon="vertical_distribute" title="Распределить по вертикали" @click="$emit('distribute', 'v')" />
+        <q-btn dense flat icon="horizontal_distribute" :title="toolTooltips.distributeH" @click="$emit('distribute', 'h')" />
+        <q-btn dense flat icon="vertical_distribute" :title="toolTooltips.distributeV" @click="$emit('distribute', 'v')" />
         <q-separator vertical inset />
-        <q-btn dense flat icon="workspaces" title="Группировать (Ctrl+G)" @click="$emit('group')" />
-        <q-btn dense flat icon="call_split" title="Разгруппировать (Ctrl+Shift+G)" @click="$emit('ungroup')" />
+        <q-btn dense flat icon="workspaces" :title="toolTooltips.group" @click="$emit('group')" />
+        <q-btn dense flat icon="call_split" :title="toolTooltips.ungroup" @click="$emit('ungroup')" />
         <q-separator vertical inset />
       </template>
 
       <q-space />
-      <span class="hint-text">Компонент: двойной клик в палитре, затем клик на холсте. Провод: клик — начало, второй клик — конец; тяните сегмент по
-        X/Y.</span>
+      <span class="hint-text">{{ workflowHint }}</span>
     </div>
   </div>
 </template>
 
 <script setup>
-defineProps({
+import { computed } from 'vue';
+import { getToolbarTooltip, WORKFLOW_HINT } from './Tooltips';
+
+const props = defineProps({
   tool: { type: String, default: 'select' },
   dark: { type: Boolean, default: false },
   stroke: { type: String, default: '#000000' },
@@ -103,6 +106,43 @@ const tools = [
   { value: 'freehand', label: 'Кривая', icon: 'gesture', key: 'F' },
   { value: 'wire', label: 'Провод', icon: 'cable', key: 'W' },
 ];
+
+const workflowHint = WORKFLOW_HINT;
+
+const toolTooltips = computed(() => ({
+  select: getToolbarTooltip('tool_select'),
+  line: getToolbarTooltip('tool_line'),
+  rect: getToolbarTooltip('tool_rect'),
+  circle: getToolbarTooltip('tool_circle'),
+  ellipse: getToolbarTooltip('tool_ellipse'),
+  text: getToolbarTooltip('tool_text'),
+  polyline: getToolbarTooltip('tool_polyline'),
+  freehand: getToolbarTooltip('tool_freehand'),
+  wire: getToolbarTooltip('tool_wire'),
+  undo: getToolbarTooltip('undo'),
+  redo: getToolbarTooltip('redo'),
+  rotate: getToolbarTooltip('rotate'),
+  duplicate: getToolbarTooltip('duplicate'),
+  delete: getToolbarTooltip('delete'),
+  zoomIn: getToolbarTooltip('zoomIn'),
+  zoomOut: getToolbarTooltip('zoomOut'),
+  zoomFit: getToolbarTooltip('zoomFit'),
+  toggleGrid: getToolbarTooltip('toggleGrid'),
+  toggleSnap: getToolbarTooltip('toggleSnap'),
+  settings: getToolbarTooltip('settings'),
+  toggleDark: getToolbarTooltip('toggleDark'),
+  alignLeft: getToolbarTooltip('alignLeft'),
+  alignCenter: getToolbarTooltip('alignCenter'),
+  alignRight: getToolbarTooltip('alignRight'),
+  alignTop: getToolbarTooltip('alignTop'),
+  alignMiddle: getToolbarTooltip('alignMiddle'),
+  alignBottom: getToolbarTooltip('alignBottom'),
+  distributeH: getToolbarTooltip('distributeH'),
+  distributeV: getToolbarTooltip('distributeV'),
+  group: getToolbarTooltip('group'),
+  ungroup: getToolbarTooltip('ungroup'),
+  noFill: getToolbarTooltip('noFill'),
+}));
 </script>
 
 <style scoped>

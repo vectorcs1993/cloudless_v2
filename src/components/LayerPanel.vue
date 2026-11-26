@@ -2,13 +2,13 @@
   <div class="layer-panel" :class="{ 'theme-dark': dark }">
     <div class="layer-head">
       <span class="title">Диспетчер элементов</span>
-      <q-btn dense flat icon="add" title="Добавить слой" @click="$emit('add')" />
-      <q-btn dense flat icon="unfold_more" title="Развернуть всё" @click="expandAll" />
-      <q-btn dense flat icon="unfold_less" title="Свернуть всё" @click="collapseAll" />
+      <q-btn dense flat icon="add" :title="getLayerTooltip('addLayer')" @click="$emit('add')" />
+      <q-btn dense flat icon="unfold_more" :title="getLayerTooltip('expandAll')" @click="expandAll" />
+      <q-btn dense flat icon="unfold_less" :title="getLayerTooltip('collapseAll')" @click="collapseAll" />
     </div>
 
     <div class="search-row">
-      <q-input :dark="dark" dense outlined clearable v-model="search" placeholder="Поиск элементов">
+      <q-input :dark="dark" dense outlined clearable v-model="search" placeholder="Поиск элементов" :title="getLayerTooltip('search')">
         <template #prepend><q-icon name="search" size="15px" /></template>
       </q-input>
     </div>
@@ -29,18 +29,24 @@
 
             <template v-if="prop.node.isLayer">
               <q-icon :name="prop.node.layerVisible ? 'visibility' : 'visibility_off'" size="15px" class="act"
-                :color="prop.node.layerVisible ? undefined : 'grey'" @click.stop="$emit('toggle-visible', prop.node.layerId)" />
+                :color="prop.node.layerVisible ? undefined : 'grey'" :title="getLayerTooltip('toggleLayerVisible')"
+                @click.stop="$emit('toggle-visible', prop.node.layerId)" />
               <q-icon :name="prop.node.layerLocked ? 'lock' : 'lock_open'" size="15px" class="act"
-                :color="prop.node.layerLocked ? 'negative' : 'positive'" @click.stop="$emit('toggle-lock', prop.node.layerId)" />
-              <q-icon name="delete" size="15px" class="act" color="negative" @click.stop="$emit('remove', prop.node.layerId)" />
+                :color="prop.node.layerLocked ? 'negative' : 'positive'" :title="getLayerTooltip('toggleLayerLocked')"
+                @click.stop="$emit('toggle-lock', prop.node.layerId)" />
+              <q-icon name="delete" size="15px" class="act" color="negative" :title="getLayerTooltip('removeLayer')"
+                @click.stop="$emit('remove', prop.node.layerId)" />
             </template>
 
             <template v-else-if="prop.node.shapeId">
               <q-icon :name="prop.node.shapeVisible ? 'visibility' : 'visibility_off'" size="14px" class="act"
-                :color="prop.node.shapeVisible ? undefined : 'grey'" @click.stop="$emit('toggle-element-visible', prop.node.shapeId)" />
+                :color="prop.node.shapeVisible ? undefined : 'grey'" :title="getLayerTooltip('toggleElementVisible')"
+                @click.stop="$emit('toggle-element-visible', prop.node.shapeId)" />
               <q-icon :name="prop.node.shapeLocked ? 'lock' : 'lock_open'" size="14px" class="act"
-                :color="prop.node.shapeLocked ? 'negative' : 'positive'" @click.stop="$emit('toggle-element-lock', prop.node.shapeId)" />
-              <q-icon name="delete" size="14px" class="act" color="negative" @click.stop="$emit('delete-element', prop.node.shapeId)" />
+                :color="prop.node.shapeLocked ? 'negative' : 'positive'" :title="getLayerTooltip('toggleElementLocked')"
+                @click.stop="$emit('toggle-element-lock', prop.node.shapeId)" />
+              <q-icon name="delete" size="14px" class="act" color="negative" :title="getLayerTooltip('deleteElement')"
+                @click.stop="$emit('delete-element', prop.node.shapeId)" />
             </template>
           </div>
         </template>
@@ -62,6 +68,7 @@
 import { computed, ref, watch } from 'vue';
 import { getDefinition } from '../pages/ComponentLibrary.js';
 import { SHAPE_TYPES } from '../pages/ShapeLibrary.js';
+import { getLayerTooltip } from './Tooltips';
 
 const props = defineProps({
   layers: { type: Array, default: () => [] },
