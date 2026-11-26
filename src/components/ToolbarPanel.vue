@@ -62,23 +62,6 @@
         <q-separator vertical inset />
       </template>
 
-      <q-btn dense flat icon="note_add" label="Новая" title="Новая схема" @click="$emit('new')" />
-      <q-btn dense flat icon="save" label="Сохранить" title="Сохранить (Ctrl+S)" @click="$emit('save')" />
-      <q-btn dense flat icon="upload_file" label="Открыть" title="Импорт JSON" @click="$emit('import')" />
-      <q-btn-dropdown dense flat icon="download" label="Экспорт">
-        <q-list dense>
-          <q-item clickable v-close-popup @click="$emit('export-json')">
-            <q-item-section>JSON (проект)</q-item-section>
-          </q-item>
-          <q-item clickable v-close-popup @click="$emit('export-svg')">
-            <q-item-section>SVG</q-item-section>
-          </q-item>
-          <q-item clickable v-close-popup @click="$emit('export-png')">
-            <q-item-section>PNG</q-item-section>
-          </q-item>
-        </q-list>
-      </q-btn-dropdown>
-
       <q-space />
       <span class="hint-text">Компонент: двойной клик в палитре, затем клик на холсте. Провод: клик — начало, второй клик — конец; тяните сегмент по
         X/Y.</span>
@@ -107,7 +90,6 @@ defineEmits([
   'zoom-in', 'zoom-out', 'zoom-fit',
   'toggle-grid', 'toggle-snap', 'toggle-dark', 'settings',
   'align', 'distribute', 'group', 'ungroup',
-  'new', 'save', 'import', 'export-json', 'export-svg', 'export-png',
 ]);
 
 const tools = [

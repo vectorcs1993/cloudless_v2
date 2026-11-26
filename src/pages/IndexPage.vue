@@ -1,13 +1,21 @@
 <template>
   <div class="cad-app" :class="{ 'theme-dark': isDarkTheme }">
+    <MenuBar class="area-menubar" :dark="isDarkTheme" :show-grid="showGrid" :snap-enabled="snapEnabled" :tool="currentTool"
+      :selection-count="selectedShapes.length" :can-undo="canUndo" :can-redo="canRedo" @new="newProject" @import="importFile" @save="saveProject()"
+      @export-json="exportJSON" @export-svg="exportSVG" @export-png="exportPNG" @undo="undo" @redo="redo" @copy="copySelected" @paste="pasteClipboard"
+      @duplicate="duplicateSelected" @select-all="selectAll" @delete="deleteSelected" @toggle-grid="toggleGrid" @toggle-snap="toggleSnap"
+      @toggle-dark="toggleDark" @zoom-in="zoomBy(1.2)" @zoom-out="zoomBy(1 / 1.2)" @zoom-fit="zoomFit" @show-components="showComponents"
+      @show-layers="showLayers" @tool="setTool" @rotate="rotateSelected" @group="groupSelected" @ungroup="ungroupSelected" @align="alignSelected"
+      @distribute="distributeSelected" @settings="settingsOpen = true" @create-component="openCreateComponent" @help="helpOpen = true"
+      @about="aboutOpen = true" />
+
     <ToolbarPanel class="area-toolbar" :tool="currentTool" :dark="isDarkTheme" :stroke="currentStroke" :stroke-width="currentStrokeWidth"
       :fill="currentFill" :can-undo="canUndo" :can-redo="canRedo" :selection-count="selectedShapes.length" :zoom="Math.round(scale * 100)"
       :show-grid="showGrid" :snap-enabled="snapEnabled" @tool="setTool" @update:stroke="currentStroke = $event"
       @update:strokeWidth="currentStrokeWidth = $event" @update:fill="currentFill = $event" @undo="undo" @redo="redo" @rotate="rotateSelected"
       @duplicate="duplicateSelected" @delete="deleteSelected" @zoom-in="zoomBy(1.2)" @zoom-out="zoomBy(1 / 1.2)" @zoom-fit="zoomFit"
       @toggle-grid="toggleGrid" @toggle-snap="toggleSnap" @toggle-dark="toggleDark" @align="alignSelected" @distribute="distributeSelected"
-      @group="groupSelected" @ungroup="ungroupSelected" @new="newProject" @save="saveProject()" @import="importFile" @export-json="exportJSON"
-      @export-svg="exportSVG" @export-png="exportPNG" @settings="settingsOpen = true" />
+      @group="groupSelected" @ungroup="ungroupSelected" @settings="settingsOpen = true" />
 
     <aside class="area-left">
       <q-tabs v-model="leftTab" dense align="left" no-caps class="left-tabs" :dark="isDarkTheme" active-color="primary" indicator-color="primary">
@@ -88,6 +96,54 @@
         </q-card-actions>
       </q-card>
     </q-dialog>
+
+    <q-dialog v-model="helpOpen">
+      <q-card :dark="isDarkTheme" style="min-width: 440px; max-width: 94vw">
+        <q-card-section>
+          <div class="text-h6">Горячие клавиши</div>
+        </q-card-section>
+        <q-card-section class="help-grid">
+          <span><b>V</b> — выделение</span>
+          <span><b>L</b> — линия</span>
+          <span><b>R</b> — прямоугольник</span>
+          <span><b>C</b> — круг</span>
+          <span><b>E</b> — эллипс</span>
+          <span><b>T</b> — текст</span>
+          <span><b>P</b> — ломаная</span>
+          <span><b>F</b> — кривая</span>
+          <span><b>W</b> — провод</span>
+          <span><b>Shift+R</b> — повернуть</span>
+          <span><b>Delete</b> — удалить</span>
+          <span><b>Esc</b> — отмена</span>
+          <span><b>Ctrl+Z</b> — отменить</span>
+          <span><b>Ctrl+Shift+Z</b> — повторить</span>
+          <span><b>Ctrl+C / V</b> — копировать/вставить</span>
+          <span><b>Ctrl+D</b> — дублировать</span>
+          <span><b>Ctrl+A</b> — выделить всё</span>
+          <span><b>Ctrl+G</b> — группировать</span>
+          <span><b>Ctrl+N / O / S</b> — новый/открыть/сохранить</span>
+          <span><b>Колесо</b> — масштаб</span>
+          <span><b>Средняя кнопка</b> — панорамирование</span>
+          <span><b>Shift</b> — фиксация по осям</span>
+          <span><b>Alt+перетаскивание</b> — копия</span>
+          <span><b>Двойной клик</b> в палитре — размещение</span>
+        </q-card-section>
+        <q-card-actions align="right"><q-btn flat label="Закрыть" v-close-popup /></q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <q-dialog v-model="aboutOpen">
+      <q-card :dark="isDarkTheme" style="min-width: 360px; max-width: 94vw">
+        <q-card-section>
+          <div class="text-h6">Редактор электрических схем</div>
+          <div class="text-caption text-grey q-mt-sm">
+            CAD-редактор с библиотекой электрических компонентов, созданием собственных символов,
+            ортогональными проводами, слоями, привязками и экспортом в SVG/PNG/JSON.
+          </div>
+        </q-card-section>
+        <q-card-actions align="right"><q-btn flat label="Закрыть" v-close-popup /></q-card-actions>
+      </q-card>
+    </q-dialog>
   </div>
 </template>
 
@@ -95,6 +151,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Notify } from 'quasar';
 
+import MenuBar from 'components/MenuBar.vue';
 import ToolbarPanel from 'components/ToolbarPanel.vue';
 import ComponentPalette from 'components/ComponentPalette.vue';
 import LayerPanel from 'components/LayerPanel.vue';
@@ -180,6 +237,8 @@ const canRedo = ref(false);
 const textDialog = ref(false);
 const textValue = ref('');
 const settingsOpen = ref(false);
+const helpOpen = ref(false);
+const aboutOpen = ref(false);
 let textTarget = null;
 
 const editorOpen = ref(false);
@@ -1014,6 +1073,14 @@ function startPlaceComponent(type) {
   leftTab.value = 'components';
 }
 
+function showComponents() {
+  leftTab.value = 'components';
+}
+
+function showLayers() {
+  leftTab.value = 'layers';
+}
+
 // ===========================================================================
 // События канваса
 // ===========================================================================
@@ -1124,6 +1191,16 @@ function onKeyDown(e) {
   if (ctrl && e.code === 'KeyS') {
     e.preventDefault();
     saveProject();
+    return;
+  }
+  if (ctrl && e.code === 'KeyN') {
+    e.preventDefault();
+    newProject();
+    return;
+  }
+  if (ctrl && e.code === 'KeyO') {
+    e.preventDefault();
+    importFile();
     return;
   }
   if (ctrl && e.code === 'KeyC') {
@@ -1267,8 +1344,9 @@ body,
 .cad-app {
   display: grid;
   grid-template-columns: 232px 1fr 272px;
-  grid-template-rows: auto 1fr 24px;
+  grid-template-rows: auto auto 1fr 24px;
   grid-template-areas:
+    'menubar menubar menubar'
     'toolbar toolbar toolbar'
     'left canvas props'
     'status status status';
@@ -1282,6 +1360,11 @@ body,
 .cad-app.theme-dark {
   background: #1e1e1e;
   color: #e5e7eb;
+}
+
+.area-menubar {
+  grid-area: menubar;
+  min-width: 0;
 }
 
 .area-toolbar {
@@ -1395,5 +1478,12 @@ body,
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px 10px;
+}
+
+.help-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 14px;
+  font-size: 12px;
 }
 </style>
