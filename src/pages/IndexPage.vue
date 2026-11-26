@@ -1,1118 +1,1399 @@
 <template>
-  <div class="app" :class="{ 'dark-theme': isDarkTheme }">
-    <q-splitter :dark="isDarkTheme" v-model="splitterModel1" :limits="[15, 80]" class="full-height-splitter">
-      <template v-slot:before>
-        <q-splitter horizontal :dark="isDarkTheme" v-model="splitterModel2">
-          <template v-slot:before>
-            <q-card :dark="isDarkTheme" square flat class="layer-panel-container">
-              <q-card-section>
-                <div class="text-h6">Редактор электрических схем</div>
-              </q-card-section>
-              <q-card-section class="save-controls">
-                <q-btn @click="saveToLocalStorage" color="primary" icon="save" label="Сохранить" dense />
-                <q-btn @click="onReset" color="warning" icon="refresh" label="Сброс" dense />
-              </q-card-section>
-              <q-tabs align="left" v-model="tabEditor" :dark="isDarkTheme" no-caps>
-                <q-tab name="tools" label="Инструменты" />
-                <q-tab name="settings_editor" label="Редактор" />
-                <q-tab name="settings_project" label="Проект" />
-              </q-tabs>
-              <q-separator />
-              <q-tab-panels v-model="tabEditor" :dark="isDarkTheme" class="layer-panels-scrollable">
-                <q-tab-panel name="tools">
-                  <q-btn-toggle dark="isDarkTheme" v-model="currentTool" toggle-color="primary" class="q-mb-sm"
-                    :options="[
-                      { label: 'Выделение', value: 'select', icon: 'pan_tool' },
-                      { label: 'Рисование', value: 'trace', icon: 'show_chart' }
-                    ]" />
-                  <div v-if="currentTool === 'select'" class="text-caption text-grey q-mt-sm">
-                    Перетащите элементы на холст
-                  </div>
-                  <div v-if="currentTool === 'trace'" class="text-caption text-grey q-mt-sm">
-                    Нарисуйте схему используя провода
-                  </div>
-                  <div class="q-mt-md" v-if="currentTool === 'select'">
-                    <div class="text-subtitle2 q-mb-sm">Библиотека элементов</div>
-                    <div class="drag-items">
-                      <div v-for="item in dragItems" :key="item.type" class="drag-item"
-                        :class="{ 'drag-item-disabled': currentTool !== 'select' }"
-                        :draggable="currentTool === 'select'"
-                        @dragstart="(e) => currentTool === 'select' && dragDropManager.onDragStart(e, item)"
-                        @dragend="() => dragDropManager.onDragEnd()">
-                        <div class="drag-item-preview" v-html="item.svg"></div>
-                        <span class="drag-item-label">{{ item.label }}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="q-mt-md" v-if="currentTool === 'trace'">
-                    <div class="text-subtitle2 q-mb-sm">Параметры</div>
-                  </div>
-                </q-tab-panel>
-                <q-tab-panel name="settings_editor">
-                  <div class="settings-grid">
-                    <label>Масштаб сетки:</label>
-                    <div>
-                      <q-input :dark="isDarkTheme" type="number" v-model.number="gridStepM" step="10" min="50" max="500"
-                        dense outlined class="inline-input" debounce="300" @update:model-value="onGridStepChange" />
-                      <span class="hint-text">px</span>
-                    </div>
-                    <label>Темная тема:</label>
-                    <div><q-toggle v-model="isDarkTheme" /></div>
-                    <label>Сетка:</label>
-                    <div><q-toggle v-model="showGrid" /></div>
-                    <label>Показать порты:</label>
-                    <div><q-toggle v-model="showPorts" /></div>
-                    <template v-if="showPorts">
-                      <label>Привязка к портам:</label>
-                      <div><q-toggle v-model="snapToPorts" /></div>
-                    </template>
-                    <template v-if="showPorts && snapToPorts">
-                      <label>Автообновление связей:</label>
-                      <div><q-toggle v-model="autoUpdateConnections" /></div>
-                    </template>
-                    <label>Показать выноски:</label>
-                    <div><q-toggle v-model="showCallouts" /></div>
-                    <label>Показывать цвета:</label>
-                    <div><q-toggle v-model="showColors" /></div>
-                    <label>Показывать оси элементов:</label>
-                    <div><q-toggle v-model="showElementAxes" /></div>
-                  </div>
-                </q-tab-panel>
-                <q-tab-panel name="settings_project">
-                  <div class="settings-grid">
-                    <label>Масштаб размеров (мм/px):</label>
-                    <div>
-                      <q-input :dark="isDarkTheme" type="number" v-model.number="mmPerPx" step="0.5" min="0.5" max="10"
-                        dense outlined class="inline-input" debounce="500" />
-                      <span class="hint-text q-pa-sm">(1px = {{ mmPerPx }} мм)</span>
-                    </div>
-                  </div>
-                </q-tab-panel>
-              </q-tab-panels>
-            </q-card>
-          </template>
-          <template v-slot:after>
-            <q-card :dark="isDarkTheme" class="fit" flat>
-              <q-card-section class="row items-center justify-between">
-                <div>Диспетчер проекта</div>
-                <div><q-btn icon="add" label="Слой" flat dense size="sm" @click="addNewLayer" /></div>
-              </q-card-section>
-              <q-card-actions class="q-pa-sm">
-                <q-btn @click="pasteElements" icon="content_paste" v-if="!clipboardManager?.isEmpty()" dense flat
-                  size="sm" />
-                <q-btn @click="expandAllTree" icon="unfold_more" dense flat size="sm" />
-                <q-btn @click="collapseAllTree" icon="unfold_less" dense flat size="sm" />
-              </q-card-actions>
-              <q-card-section class="q-pt-none">
-                <q-tree :dark="isDarkTheme" :nodes="treeManager.getProjectTree()"
-                  :expanded="treeManager.getExpandedTreeNodes()"
-                  @update:expanded="(val) => treeManager.setExpandedTreeNodes(val)" node-key="id" label-key="label"
-                  children-key="children" no-connectors
-                  @update:selected="(nodeId) => treeManager.onTreeSelect(nodeId, treeManager.getProjectTree())"
-                  :selected="treeManager.getSelectedTreeNode()" default-expand-all>
-                  <template v-slot:default-header="prop">
-                    <div :class="['tree-node', {
-                      'tree-node-selected': prop.node.id === treeManager.getSelectedTreeNode(),
-                      'tree-node-layer': prop.node.isLayer,
-                      'tree-node-layer-locked': prop.node.isLayer && prop.node.layerLocked,
-                      'tree-node-layer-hidden': prop.node.isLayer && !prop.node.layerVisible
-                    }]" @contextmenu.prevent="(e) => treeManager.onTreeNodeContextMenu(e, prop.node)">
-                      <q-icon :name="prop.node.icon" :color="prop.node.color" size="20px" class="q-mr-sm" />
-                      <span class="tree-node-label">{{ prop.node.label }}</span>
-                      <template v-if="prop.node.isLayer">
-                        <q-icon v-if="activeLayerId === prop.node.layerId" name="check_circle" size="14px"
-                          color="positive" class="q-ml-xs" title="Активный слой" />
-                        <q-icon :name="prop.node.layerLocked ? 'lock' : 'lock_open'" size="14px"
-                          :color="prop.node.layerLocked ? 'negative' : 'positive'" class="q-ml-xs cursor-pointer"
-                          @click.stop="toggleLayerLock(prop.node.layerId)"
-                          :title="prop.node.layerLocked ? 'Разблокировать слой' : 'Заблокировать слой'" />
-                        <q-icon :name="prop.node.layerVisible ? 'visibility' : 'visibility_off'" size="14px"
-                          :color="prop.node.layerVisible ? 'primary' : 'grey'" class="q-ml-xs cursor-pointer"
-                          @click.stop="toggleLayerVisibility(prop.node.layerId)"
-                          :title="prop.node.layerVisible ? 'Скрыть слой' : 'Показать слой'" />
-                        <q-icon name="delete" size="14px" color="negative" class="q-ml-xs cursor-pointer"
-                          @click.stop="removeLayerWithConfirm(prop.node.layerId)" title="Удалить слой" />
-                      </template>
-                      <template v-else>
-                        <q-icon v-if="prop.node.layerLocked" name="lock" size="12px" color="negative" class="q-ml-xs"
-                          :title="`Слой ${prop.node.layerName} заблокирован`" />
-                      </template>
-                      <span class="tree-node-info">{{ prop.node.info }}</span>
-                    </div>
-                  </template>
-                </q-tree>
-              </q-card-section>
-            </q-card>
-          </template>
-        </q-splitter>
-      </template>
-      <template v-slot:after>
-        <q-splitter horizontal :dark="isDarkTheme" v-model="splitterModel3">
-          <template v-slot:before>
-            <q-splitter vertical :dark="isDarkTheme" v-model="splitterModel4">
-              <template v-slot:before>
-                <div class="canvas-container">
-                  <canvas class="main-canvas" ref="mainCanvas" @mousedown="onCanvasMouseDown"
-                    @mousemove="onCanvasMouseMove" @mouseup="onCanvasMouseUp" @mouseleave="onCanvasMouseLeave"
-                    @wheel.prevent="onWheel" @contextmenu.prevent @dragover="(e) => dragDropManager.onDragOver(e)"
-                    @drop="(e) => onDrop(e)" tabindex="0"></canvas>
-                </div>
-              </template>
-              <template v-slot:after>
-                <q-card v-if="selectedElements.length > 0" :dark="isDarkTheme" square flat>
-                  <q-card-section class="row q-gutter-xs items-center justify-between">
-                    <div class="q-m-none">Выбрано элементов: {{ selectedElements.length }}</div>
-                    <q-space />
-                    <q-btn icon="content_copy" color="primary" dense @click="copySelected" />
-                    <q-btn icon="delete" color="negative" dense v-close-popup @click="deleteSelected" />
-                  </q-card-section>
-                  <div v-if="selectedElements.length === 1">
-                    <q-card-section class="row items-center justify-between">
-                      <q-list class="full-width" :dark="isDarkTheme" dense>
-                        <q-item><q-item-section caption>ID</q-item-section><q-item-section>{{ selectedElement?.id
-                            }}</q-item-section></q-item>
-                        <q-item><q-item-section caption>Тип</q-item-section><q-item-section>{{
-                          getElementTypeName(selectedElement) }}</q-item-section></q-item>
-                      </q-list>
-                    </q-card-section>
-                    <q-tabs align="left" v-model="tabElement" :dark="isDarkTheme" no-caps class="layer-tabs-fixed">
-                      <q-tab name="parameters" label="Параметры" />
-                      <q-tab name="element_settings" label="Отрисовка" />
-                      <q-tab name="callout" label="Выноска" />
-                      <q-tab name="links" label="Связи" />
-                    </q-tabs>
-                    <q-tab-panels v-model="tabElement" :dark="isDarkTheme">
-                      <q-tab-panel name="parameters">
-                        <q-list dense>
-                          <q-item v-for="param in getElementParameters(selectedElement)" :key="param.name" class="row">
-                            <q-item-section class="col-4"><q-item-label>{{ param.label
-                            }}:</q-item-label></q-item-section>
-                            <q-item-section class="col">
-                              <q-toggle v-if="param.type === 'boolean'" :dark="isDarkTheme"
-                                v-model="selectedElement[param.name]" :disable="isElementLocked(selectedElement)"
-                                @update:model-value="val => onParameterChange(val, selectedElement[param.name])" />
-                              <q-select :dark="isDarkTheme" v-else-if="param.type === 'select'"
-                                v-model="selectedElement[param.name]" :options="param.options" option-label="label"
-                                option-value="value" dense outlined emit-value map-options
-                                :disable="isElementLocked(selectedElement)"
-                                @update:model-value="val => onParameterChange(val, selectedElement[param.name])" />
-                              <q-input :dark="isDarkTheme" v-else :type="param.type"
-                                v-model.number="selectedElement[param.name]" :step="param.step" :min="param.min" dense
-                                outlined :disable="isElementLocked(selectedElement)"
-                                @update:model-value="val => onParameterChange(val, selectedElement[param.name])" />
-                            </q-item-section>
-                            <q-item-section side class="col-1"><span v-if="param.unit">{{ param.unit
-                            }}</span><span v-else>—</span></q-item-section>
-                          </q-item>
-                        </q-list>
-                        <div v-if="isElementLocked(selectedElement)" class="text-negative q-mt-sm text-center">
-                          <q-icon name="lock" size="14px" /> Элемент находится на заблокированном слое. Редактирование
-                          недоступно.
-                        </div>
-                      </q-tab-panel>
-                      <q-tab-panel name="element_settings">
-                        <q-list dense>
-                          <q-item class="row">
-                            <q-item-section class="col-4">
-                              X (px):
-                            </q-item-section>
-                            <q-item-section class="col">
-                              <q-input :dark="isDarkTheme" type="number" v-model.number="selectedElement.x" step="1"
-                                dense outlined :disable="isElementLocked(selectedElement)"
-                                @update:model-value="val => onParameterChange(val, 'x')" />
-                            </q-item-section>
-                          </q-item>
-                          <q-item class="row">
-                            <q-item-section class="col-4">
-                              Y (px):
-                            </q-item-section>
-                            <q-item-section class="col"><q-input :dark="isDarkTheme" type="number"
-                                v-model.number="selectedElement.y" step="1" dense outlined
-                                :disable="isElementLocked(selectedElement)"
-                                @update:model-value="val => onParameterChange(val, 'y')" />
-                            </q-item-section>
-                          </q-item>
-                          <q-item class="row" v-if="selectedElement.allowEditRotate()">
-                            <q-item-section class="col-4">Поворот (°):
-                            </q-item-section>
-                            <q-item-section class="col">
-                              <q-input :dark="isDarkTheme" type="number" v-model.number="selectedElement.rotation"
-                                step="1" dense outlined :disable="isElementLocked(selectedElement)"
-                                @update:model-value="val => onParameterChange(val, 'rotation')" />
-                            </q-item-section>
-                          </q-item>
-                          <q-item class="row" v-if="selectedElement.allowEditLineWidth()">
-                            <q-item-section class="col-4">
-                              Толщина линии (px):
-                            </q-item-section>
-                            <q-item-section class="col">
-                              <q-input :dark="isDarkTheme" type="number" v-model.number="selectedElement.lineWidth"
-                                step="2" dense outlined :disable="isElementLocked(selectedElement)"
-                                @update:model-value="val => onParameterChange(val, 'lineWidth')" />
-                            </q-item-section>
-                          </q-item>
-                          <q-item class="row" v-if="selectedElement.type === 'wire'">
-                            <q-item-section class="col-4">
-                              Длина (мм):
-                            </q-item-section>
-                            <q-item-section class="col">
-                              <q-input :dark="isDarkTheme" type="number" v-model.number="selectedElement._length"
-                                step="10" :min="20" dense outlined :disable="isElementLocked(selectedElement)"
-                                @update:model-value="val => onParameterChange(val, '_length')" />
-                              <span class="hint-text">мм</span>
-                            </q-item-section>
-                          </q-item>
-                          <q-item class="row">
-                            <q-item-section class="col-4">
-                              Цвет:
-                            </q-item-section>
-                            <q-item-section class="col">
-                              <q-input :dark="isDarkTheme" type="color" v-model.number="selectedElement.color" dense
-                                outlined :disable="isElementLocked(selectedElement)"
-                                @update:model-value="val => onParameterChange(val, 'color')" />
-                            </q-item-section>
-                          </q-item>
-                        </q-list>
-                        <div class="q-mt-md" v-if="selectedElement.allowEditRotate()">
-                          <div class="text-subtitle2 q-mb-sm">Поворот</div>
-                          <q-btn-group spread :dark="isDarkTheme">
-                            <q-btn :dark="isDarkTheme" label="↺ 45°" @click="rotateLeft45"
-                              :disable="isElementLocked(selectedElement)" />
-                            <q-btn :dark="isDarkTheme" label="↻ 45°" @click="rotateRight45"
-                              :disable="isElementLocked(selectedElement)" />
-                            <q-btn :dark="isDarkTheme" label="↺ 90°" @click="rotateLeft90"
-                              :disable="isElementLocked(selectedElement)" />
-                            <q-btn :dark="isDarkTheme" label="↻ 90°" @click="rotateRight90"
-                              :disable="isElementLocked(selectedElement)" />
-                            <q-btn :dark="isDarkTheme" label="↺ 180°" @click="rotateLeft180"
-                              :disable="isElementLocked(selectedElement)" />
-                            <q-btn :dark="isDarkTheme" label="↻ 180°" @click="rotateRight180"
-                              :disable="isElementLocked(selectedElement)" />
-                          </q-btn-group>
-                        </div>
-                        <div class="q-mt-md">
-                          <div class="text-subtitle2 q-mb-sm">Слои</div>
-                          <q-btn-group :dark="isDarkTheme">
-                            <q-btn :dark="isDarkTheme" icon="vertical_align_top" @click="moveToTop" label="Вверх"
-                              :disable="isElementLocked(selectedElement)" />
-                            <q-btn :dark="isDarkTheme" icon="arrow_upward" @click="moveUp" label="Выше"
-                              :disable="isElementLocked(selectedElement)" />
-                            <q-btn :dark="isDarkTheme" icon="arrow_downward" @click="moveDown" label="Ниже"
-                              :disable="isElementLocked(selectedElement)" />
-                            <q-btn :dark="isDarkTheme" icon="vertical_align_bottom" @click="moveToBottom" label="Вниз"
-                              :disable="isElementLocked(selectedElement)" />
-                          </q-btn-group>
-                        </div>
-                        <div v-if="isElementLocked(selectedElement)" class="text-negative q-mt-sm text-center"><q-icon
-                            name="lock" size="14px" />
-                          Элемент находится на заблокированном слое. Перемещение и
-                          поворот недоступны.</div>
-                      </q-tab-panel>
-                      <q-tab-panel name="callout">
-                        <q-list dense>
-                          <q-item><q-item-section class="param-label-col">Показывать
-                              выноску:</q-item-section><q-item-section><q-toggle :dark="isDarkTheme"
-                                v-model="selectedElement.showCallout" :disable="isElementLocked(selectedElement)"
-                                @update:model-value="val => onParameterChange(val, 'showCallout')" /></q-item-section></q-item>
-                        </q-list>
-                        <div v-if="isElementLocked(selectedElement)" class="text-negative q-mt-sm text-center"><q-icon
-                            name="lock" size="14px" />
-                          Элемент находится на заблокированном слое.</div>
-                      </q-tab-panel>
-                      <q-tab-panel name="links">
-                        <div v-if="selectedElement" class="connections-info">
-                          <template v-if="selectedElement.ports && selectedElement.ports.length">
-                            <div v-for="(port, portIdx) in selectedElement.ports" :key="port.id" class="q-mb-md">
-                              <div class="row items-center q-mb-sm">
-                                <q-icon :name="port.isConnected?.() ? 'link' : 'link_off'"
-                                  :color="port.isConnected?.() ? 'positive' : 'negative'" size="18px" />
-                                <span class="q-ml-sm text-weight-medium">
-                                  {{ port.getFullName?.() || port.direction }}
-                                </span>
-                                <span class="q-ml-sm text-caption text-grey" v-if="port.connections?.length">
-                                  ({{ port.connections.length }} подключений)
-                                </span>
-                              </div>
-                              <!-- Список подключений -->
-                              <div v-if="port.connections?.length" class="q-ml-md">
-                                <q-btn v-for="(conn, idx) in port.connections" :key="idx"
-                                  class="row items-center q-mb-sm q-pa-sm rounded-borders"
-                                  :class="isDarkTheme ? 'bg-grey-9' : 'bg-grey-3'"
-                                  @click="gotoConnectedElement(conn.connectedElementId)">
-                                  <q-icon name="subdirectory_arrow_right" size="14px" color="primary" />
-                                  <span class="q-ml-sm ">
-                                    <strong>{{ getElementById(conn.connectedElementId)?.name || `Элемент
-                                      ${conn.connectedElementId}` }}</strong>
-                                    <span class="text-caption text-grey"> ({{
-                                      getElementTypeName(getElementById(conn.connectedElementId)) }})</span>
-                                  </span>
-                                </q-btn>
-                              </div>
-                              <div v-else class="q-ml-md text-caption text-grey">
-                                └─ не подключен
-                              </div>
-                              <q-separator v-if="portIdx < selectedElement.ports.length - 1" class="q-mt-md q-mb-md" />
-                            </div>
-                          </template>
-                          <div v-else class="text-center q-pa-md text-grey">
-                            <q-icon name="info" size="32px" />
-                            <div class="q-mt-sm">Нет портов у элемента</div>
-                          </div>
-                        </div>
-                        <div v-else class="text-center q-pa-md text-grey">
-                          <q-icon name="help_outline" size="32px" />
-                          <div class="q-mt-sm">Выберите элемент для просмотра связей</div>
-                        </div>
-                      </q-tab-panel>
-                    </q-tab-panels>
-                  </div>
-                </q-card>
-                <q-card v-else :dark="isDarkTheme" square flat><q-card-section>Выберите
-                    элемент</q-card-section></q-card>
-              </template>
-            </q-splitter>
-          </template>
-          <template v-slot:after>
-            <q-card class="layer-panel-container" :dark="isDarkTheme" flat>
-              <q-tabs align="left" v-model="tabLayer" :dark="isDarkTheme" no-caps class="layer-tabs-fixed">
-                <q-tab name="elements" label="Элементы" />
-                <q-tab name="settings" label="Настройки" />
-                <q-tab name="console" label="Вывод данных" />
-                <q-space />
-                <q-card-actions>
+  <div class="cad-app" :class="{ 'theme-dark': isDarkTheme }">
+    <ToolbarPanel class="area-toolbar" :tool="currentTool" :dark="isDarkTheme" :stroke="currentStroke" :stroke-width="currentStrokeWidth"
+      :fill="currentFill" :can-undo="canUndo" :can-redo="canRedo" :selection-count="selectedShapes.length" :zoom="Math.round(scale * 100)"
+      :show-grid="showGrid" :snap-enabled="snapEnabled" @tool="setTool" @update:stroke="currentStroke = $event"
+      @update:strokeWidth="currentStrokeWidth = $event" @update:fill="currentFill = $event" @undo="undo" @redo="redo" @rotate="rotateSelected"
+      @duplicate="duplicateSelected" @delete="deleteSelected" @zoom-in="zoomBy(1.2)" @zoom-out="zoomBy(1 / 1.2)" @zoom-fit="zoomFit"
+      @toggle-grid="toggleGrid" @toggle-snap="toggleSnap" @toggle-dark="toggleDark" @align="alignSelected" @distribute="distributeSelected"
+      @group="groupSelected" @ungroup="ungroupSelected" @new="newProject" @save="saveProject()" @import="importFile" @export-json="exportJSON"
+      @export-svg="exportSVG" @export-png="exportPNG" @settings="settingsOpen = true" />
 
-                  <q-btn dense color="primary" icon="sync" label="Обновить связи" @click="updateAllPortsAndConnections"
-                    :loading="isFormattingTrace" :disable="isCalculating">
-                    <template v-slot:loading>
-                      <q-spinner-dots />
-                    </template>
-                  </q-btn>
+    <aside class="area-left">
+      <q-tabs v-model="leftTab" dense align="left" no-caps class="left-tabs" :dark="isDarkTheme" active-color="primary" indicator-color="primary">
+        <q-tab name="components" label="Компоненты" />
+        <q-tab name="layers" label="Слои" />
+      </q-tabs>
+      <div class="left-content">
+        <ComponentPalette v-show="leftTab === 'components'" :dark="isDarkTheme" :version="libraryVersion" @place="startPlaceComponent"
+          @edit="openEditComponent" @delete="onDeleteComponent" @create="openCreateComponent" />
+        <LayerPanel v-show="leftTab === 'layers'" :layers="layers" :active-layer-id="activeLayerId" :dark="isDarkTheme" @select="selectLayer"
+          @toggle-visible="toggleLayerVisibility" @toggle-lock="toggleLayerLock" @add="addLayer" @remove="removeLayer" @rename="renameLayer" />
+      </div>
+    </aside>
 
-                  <q-btn dense color="primary" icon="format_align_left" label="Формат трассы" @click="formatTrace"
-                    :loading="isFormattingTrace" :disable="isCalculating">
-                    <template v-slot:loading>
-                      <q-spinner-dots />
-                    </template>
-                  </q-btn>
+    <main class="area-canvas">
+      <canvas ref="mainCanvas" class="main-canvas" @mousedown="onCanvasMouseDown" @mousemove="onCanvasMouseMove" @mouseup="onCanvasMouseUp"
+        @mouseleave="onCanvasMouseLeave" @wheel.prevent="onWheel" @contextmenu.prevent @dblclick="onDoubleClick" @dragover="onDragOver" @drop="onDrop"
+        tabindex="0"></canvas>
+      <div v-if="!totalShapes" class="canvas-hint">
+        <q-icon name="architecture" size="36px" />
+        <div class="hint-title">Пустой холст</div>
+        <div class="hint-text">
+          Выберите компонент в палитре (двойной клик) и кликните на холсте.<br>
+          Провод: инструмент «Провод», клик — начало, второй клик — конец.<br>
+          Сегмент провода можно отодвинуть по X или Y; концы притягиваются к терминалам.
+        </div>
+      </div>
+    </main>
 
-                  <q-btn dense color="primary" icon="calculate" label="Рассчитать" @click="calculateSystem"
-                    :loading="isCalculating" :disable="isFormattingTrace">
-                    <template v-slot:loading>
-                      <q-spinner-dots />
-                    </template>
-                  </q-btn>
-                </q-card-actions>
-              </q-tabs>
-              <q-tab-panels v-model="tabLayer" :dark="isDarkTheme" class="layer-panels-scrollable">
-                <q-tab-panel :disable="false" name="elements" class="layer-panel-content">
-                  <div class="fit">
-                    <q-table flat dense :rows="activeLayer.elements" :columns="tableManager.getColumns().value"
-                      row-key="id" :dark="isDarkTheme" virtual-scroll
-                      v-model:pagination="tableManager.getPagination().value" :rows-per-page-options="[0]"
-                      selection="multiple" :selected="tableManager.getSelectedRows().value"
-                      @update:selected="(rows) => tableManager.onTableSelectionChange(rows, updateSelection)"
-                      @row-click="(evt, row) => tableManager.onTableRowClick(evt, row, updateSelection)"
-                      style="height: 100%;">
-                    </q-table>
-                  </div>
-                </q-tab-panel>
-                <q-tab-panel name="settings" class="layer-panel-content">
-                  <q-card-section class="q-pa-sm row full-width">
-                    <q-input :dark="isDarkTheme" type="text" v-model.text="activeLayer.name" dense outlined />
-                  </q-card-section>
-                </q-tab-panel>
-                <!-- Вкладка "Вывод данных" - обновленный шаблон с использованием Quasar компонентов -->
-                <q-tab-panel name="console" class="q-pa-0 console-panel">
-                  <div class="console-toolbar">
-                    <q-btn-group flat>
-                      <q-btn dense flat size="sm" icon="delete_sweep" @click="clearLogs" label="Очистить" />
-                      <q-btn dense flat size="sm" icon="content_copy" @click="copyLogs" label="Копировать" />
-                    </q-btn-group>
-                  </div>
-                  <q-separator />
-                  <div ref="consoleContentRef" class="console-content">
-                    <div v-if="logs.length === 0" class="text-center text-grey q-pa-md">
-                      <q-icon name="terminal" size="32px" />
-                      <div class="q-mt-sm">Здесь будут отображаться сообщения</div>
-                      <div class="text-caption">Нажмите "Формат трассы" или "Рассчитать"</div>
-                    </div>
+    <aside class="area-props">
+      <PropertiesPanel :shape="selectedShape" :dark="isDarkTheme" :selection-count="selectedShapes.length" @update="onShapeUpdate"
+        @delete="deleteSelected" @duplicate="duplicateSelected" @bring-front="bringToFront" @send-back="sendToBack"
+        @edit-symbol="openEditComponent" />
+    </aside>
 
-                    <q-list dense separator>
-                      <q-item v-for="(log, index) in logs" :key="index" class="console-line"
-                        :class="[`console-${log.type}`]">
-                        <q-item-section side class="console-timestamp">
-                          <span class="text-grey-7 text-weight-light">{{ log.timestamp }}</span>
-                        </q-item-section>
-                        <q-item-section>
-                          <q-item-label class="console-message">{{ log.message }}</q-item-label>
-                        </q-item-section>
-                      </q-item>
-                    </q-list>
-                  </div>
-                </q-tab-panel>
-              </q-tab-panels>
-            </q-card>
-          </template>
-        </q-splitter>
-      </template>
-    </q-splitter>
+    <StatusBar class="area-status" :dark="isDarkTheme" :cursor="cursorWorld" :tool="currentTool" :zoom="scale" :mm-per-px="mmPerPx"
+      :grid-step="gridStep" :snap-step="snapStep" :selection-count="selectedShapes.length" :total-shapes="totalShapes" :snapped="snapInfo.snapped"
+      :snap-type="snapInfo.type" :pending-wire="pendingWireActive" />
+
+    <ComponentEditorDialog v-model="editorOpen" :mode="editorMode" :component-data="editorData" :builtin-type="editorBuiltinType"
+      :can-reset="editorCanReset" :dark="isDarkTheme" @save="onEditorSave" @reset="onEditorReset" />
+
+    <q-dialog v-model="textDialog">
+      <q-card :dark="isDarkTheme" style="min-width: 340px">
+        <q-card-section>
+          <div class="text-h6">Ввод текста</div>
+        </q-card-section>
+        <q-card-section>
+          <q-input :dark="isDarkTheme" v-model="textValue" outlined autofocus type="textarea" label="Текст" @keyup.ctrl.enter="confirmText" />
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn flat label="Отмена" @click="textDialog = false" />
+          <q-btn color="primary" label="OK" @click="confirmText" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <q-dialog v-model="settingsOpen">
+      <q-card :dark="isDarkTheme" style="min-width: 380px; max-width: 94vw">
+        <q-card-section>
+          <div class="text-h6">Сетка и привязка</div>
+          <div class="text-caption text-grey">Настройки как в КОМПАС: отдельные шаги сетки и привязки</div>
+        </q-card-section>
+        <q-card-section class="settings-grid">
+          <q-input :dark="isDarkTheme" dense outlined type="number" min="2" step="5" label="Шаг сетки, px" v-model.number="gridStep" />
+          <q-input :dark="isDarkTheme" dense outlined type="number" min="1" step="1" label="Шаг привязки, px" v-model.number="snapStep" />
+          <q-input :dark="isDarkTheme" dense outlined type="number" min="1" step="1" label="Радиус привязки, px" v-model.number="snapDistance" />
+          <q-toggle :dark="isDarkTheme" v-model="showGrid" label="Показывать сетку" />
+          <q-toggle :dark="isDarkTheme" v-model="snapEnabled" label="Привязка включена" />
+          <q-toggle :dark="isDarkTheme" v-model="snapToGrid" label="К сетке" :disable="!snapEnabled" />
+          <q-toggle :dark="isDarkTheme" v-model="snapToEndpoints" label="К концам и терминалам" :disable="!snapEnabled" />
+          <q-toggle :dark="isDarkTheme" v-model="snapToCenter" label="К центрам" :disable="!snapEnabled" />
+          <q-toggle :dark="isDarkTheme" v-model="snapToMidpoint" label="К серединам" :disable="!snapEnabled" />
+          <q-toggle :dark="isDarkTheme" v-model="snapToIntersection" label="К пересечениям" :disable="!snapEnabled" />
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn flat label="Закрыть" v-close-popup />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, computed, watch, onBeforeUnmount, readonly, nextTick } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Notify } from 'quasar';
-import { CanvasRenderer } from './CanvasRenderer.js';
-import { ZIndexManager } from './ZIndexManager.js';
-import { ConnectionManager } from './ConnectionManager.js';
-import { InteractionManager } from './InteractionManager.js';
-import { StorageManager } from './StorageManager.js';
-import { TraceFormatter } from './TraceFormatter.js';
-import { Calc } from './Calc.js';
-import { ClipboardManager } from './ClipboardManager.js';
-import { SelectionManager } from './SelectionManager.js';
-import { LayerManager } from './LayerManager.js';
-import { TreeManager } from './TreeManager.js';
-import { TableManager } from './TableManager.js';
-import { ElementOperationsManager } from './ElementOperationsManager.js';
-import { DragDropManager } from './DragDropManager.js';
-import { TraceManager } from './TraceManager.js';
 
-import { BaseElement } from './Elements.js';
-import { dragItems } from './dragItems.js';
-import { Wire } from './Wire.js';
-import { Switch } from './Switch.js';
-import { ElementFactory } from './ElementFactory.js';
+import ToolbarPanel from 'components/ToolbarPanel.vue';
+import ComponentPalette from 'components/ComponentPalette.vue';
+import LayerPanel from 'components/LayerPanel.vue';
+import PropertiesPanel from 'components/PropertiesPanel.vue';
+import StatusBar from 'components/StatusBar.vue';
+import ComponentEditorDialog from 'components/ComponentEditorDialog.vue';
+
+import { CanvasRenderer } from './CanvasRenderer.js';
+import { InteractionManager } from './InteractionManager.js';
+import { LayerManager } from './LayerManager.js';
+import { EndpointSnapper } from './EndpointSnapper.js';
+import { GroupManager } from './GroupManager.js';
+import { AlignManager } from './AlignManager.js';
+import { ExportManager } from './ExportManager.js';
+import { HistoryManager } from './HistoryManager.js';
+import {
+  ComponentShape,
+  WireShape,
+  createShapeFromJSON,
+  resetShapeIdCounter,
+  setWireResolver,
+  closestPointOnPolyline,
+} from './ShapeLibrary.js';
+import {
+  initComponentLibrary,
+  getDefinition,
+  createCustomComponent,
+  updateCustomComponent,
+  deleteCustomComponent,
+  saveBuiltinOverride,
+  resetBuiltinOverride,
+  getLibrarySnapshot,
+  restoreLibrarySnapshot,
+  nextLabelFor,
+  subscribeLibrary,
+} from './ComponentLibrary.js';
 import { globalScale } from './GlobalScale.js';
-import { Logger } from './Logger.js';
 
 document.title = 'Редактор электрических схем';
-const showNotify = (options) => Notify.create({ ...options, position: 'top' });
 
-// ========== РЕАКТИВНЫЕ ПЕРЕМЕННЫЕ ==========
-const splitterModel1 = ref(15);
-const splitterModel2 = ref(60);
-const splitterModel3 = ref(70);
-const splitterModel4 = ref(80);
-const isCalculating = ref(false);
-const isFormattingTrace = ref(false);
-// ========== НАСТРОЙКИ РЕДАКТОРА ==========
+// ===========================================================================
+// Состояние
+// ===========================================================================
+const STORAGE_KEY = 'cad_editor_project_v2';
+
+const mainCanvas = ref(null);
 const isDarkTheme = ref(false);
 const showGrid = ref(true);
-const showPorts = ref(true);
-const showCallouts = ref(true);
-const showColors = ref(true);
-const showElementAxes = ref(false);
-const snapToPorts = ref(true);
-const gridStepM = ref(50);
-const autoUpdateConnections = ref(true);
+const snapEnabled = ref(true);
+const snapToGrid = ref(true);
+const snapToEndpoints = ref(true);
+const snapToMidpoint = ref(true);
+const snapToCenter = ref(true);
+const snapToIntersection = ref(true);
 const snapDistance = ref(10);
-// ========== НАСТРОЙКИ ПРОЕКТА ==========
+const gridStep = ref(50);
+const snapStep = ref(10);
 const mmPerPx = ref(2);
-const tabEditor = ref('tools');
-const tabLayer = ref('elements');
-const tabElement = ref('parameters');
-const mainCanvas = ref(null);
-const selectedElements = ref([]);
-const mouseWorldPos = ref(null);
-const layers = ref([
-  {
-    id: 'layer_default',
-    name: 'Слой 1',
-    visible: true,
-    locked: false,
-    elements: [],
-  }
-]);
-const activeLayerId = ref('layer_default');
-const traceMode = ref('8dir');
-const isTraceModeActive = ref(false);
+
+const currentStroke = ref('#0f172a');
+const currentFill = ref('none');
+const currentStrokeWidth = ref(2);
+const fontSize = ref(20);
 const currentTool = ref('select');
+const leftTab = ref('components');
 
+const scale = ref(1);
+const panX = ref(0);
+const panY = ref(0);
 
-// Логи
-const consoleContentRef = ref(null);
-const logs = ref([]);
-// Подписка на логи
-let unsubscribeLogger = null;
+const layers = ref([makeLayer('layer_1', 'Слой 1')]);
+const activeLayerId = ref('layer_1');
+const groups = ref([]);
+const selectedShapes = ref([]);
+const cursorWorld = ref({ x: 0, y: 0 });
+const snapInfo = ref({ snapped: false, type: null });
+const libraryVersion = ref(0);
+const pendingWireActive = ref(false);
 
+const canUndo = ref(false);
+const canRedo = ref(false);
 
-const activeLayer = computed(() => layers.value.find(l => l.id === activeLayerId.value));
-const selectedElement = computed(() => selectedElements.value.length === 1 ? selectedElements.value[0] : null);
-const allElements = computed(() => layers.value.flatMap(layer => layer.elements));
+const textDialog = ref(false);
+const textValue = ref('');
+const settingsOpen = ref(false);
+let textTarget = null;
 
-// ========== ФУНКЦИИ (будут использоваться в менеджерах) ==========
-// Заглушки, которые будут переопределены позже
-let scheduleRender = () => { };
-let updateSelection = (newSelection, skipRender = false) => { };
+const editorOpen = ref(false);
+const editorMode = ref('create');
+const editorData = ref(null);
+const editorBuiltinType = ref('');
+const editorCanReset = ref(false);
 
-// Реальные реализации (будут присвоены после создания renderer)
-let scheduleRenderReal = () => { };
-let updateSelectionReal = (newSelection, skipRender = false) => { };
+function makeLayer(id, name) {
+  return { id, name, visible: true, locked: false, color: '#3f51b5', elements: [] };
+}
 
-// Функции, не зависящие от менеджеров
-const clearSelection = () => updateSelection([], true);
+// ===========================================================================
+// Менеджеры
+// ===========================================================================
+initComponentLibrary();
 
-const setActiveLayer = (layerId) => {
-  clearSelection();
-  activeLayerId.value = layerId;
-};
-// Поиск элемента по ID во всех слоях
-const getElementById = (elementId) => {
-  for (const layer of layers.value) {
-    const found = layer.elements.find(el => el.id === elementId);
-    if (found) return found;
-  }
-  return null;
-};
-const isElementLocked = (element) => layerManager?.isLayerLocked(element) || false;
+const layerManager = new LayerManager(layers, activeLayerId);
+const groupManager = new GroupManager(groups);
+const history = new HistoryManager(150);
+const snapper = new EndpointSnapper(
+  () => layerManager.getAllShapes(),
+  () => ({
+    gridStep: snapStep.value,
+    snapDistance: snapDistance.value,
+    snapToGrid: snapEnabled.value && snapToGrid.value,
+    snapToEndpoints: snapEnabled.value && snapToEndpoints.value,
+    snapToMidpoint: snapEnabled.value && snapToMidpoint.value,
+    snapToCenter: snapEnabled.value && snapToCenter.value,
+    snapToIntersection: snapEnabled.value && snapToIntersection.value,
+  })
+);
+setWireResolver((shapeId) => layerManager.getShapeById(shapeId));
 
-const onParameterChange = (value, paramName) => {
-  if (!selectedElement.value || isElementLocked(selectedElement.value)) return;
-  selectedElement.value[paramName] = value;
-  selectedElement.value.updatePorts?.();
-  selectedElement.value.updateCalloutText?.();
-  if (connectionManager && autoUpdateConnections.value)
-    connectionManager.updateAllPortsAndConnections(snapDistance.value, layerManager);
-  scheduleRender();
-};
+let renderer = null;
+let interaction = null;
+let resizeObserver = null;
+let autoSaveTimer = null;
+let renderFrame = null;
+let unsubscribeLibrary = null;
 
-const gotoConnectedElement = (elementId) => {
-  const target = allElements.value.find(el => el.id === elementId);
-  if (!target) { showNotify({ type: 'warning', message: `Элемент с ID ${elementId} не найден`, timeout: 2000 }); return; }
-  updateSelection([target]);
-  renderer?.centerOnElement(target, renderer?.canvas.clientWidth, renderer?.canvas.clientHeight);
-};
+const selectedShape = computed(() => (selectedShapes.value.length === 1 ? selectedShapes.value[0] : null));
+const totalShapes = computed(() => layers.value.reduce((sum, layer) => sum + layer.elements.length, 0));
 
-// Управление слоями
-const addNewLayer = () => {
-  const newLayer = layerManager.addLayer();
-  activeLayerId.value = newLayer.id;
-  layers.value = [...layers.value];
-  showNotify({ type: 'positive', message: `Создан слой: ${newLayer.name}`, timeout: 2000 });
-  scheduleRender();
-};
-const expandAllTree = () => {
-  if (treeManager) {
-    const allIds = treeManager.expandAll(treeManager.getProjectTree());
-    treeManager.setExpandedTreeNodes(allIds);
-    scheduleRender();
-  }
-};
-
-// Свернуть всё дерево
-const collapseAllTree = () => {
-  if (treeManager) {
-    treeManager.collapseAll();
-    scheduleRender();
-  }
-};
-const removeLayerWithConfirm = (layerId) => {
-  if (confirm('Удалить слой?')) {
-    if (layers.value.length === 1) { showNotify({ type: 'warning', message: 'Нельзя удалить последний слой!', timeout: 2000 }); return; }
-    const layer = layers.value.find(l => l.id === layerId);
-    if (!layer) return;
-    if (layer.elements.length > 0) {
-      if (confirm(`Слой "${layer.name}" содержит ${layer.elements.length} элементов. Переместить их на первый слой?`)) {
-        layerManager.removeLayer(layerId, layers.value[0].id);
-        layers.value = [...layers.value];
-        showNotify({ type: 'positive', message: `Слой "${layer.name}" удалён, элементы перемещены`, timeout: 2000 });
-      } else return;
-    } else {
-      layerManager.removeLayer(layerId);
-      layers.value = [...layers.value];
-      showNotify({ type: 'positive', message: `Слой "${layer.name}" удалён`, timeout: 2000 });
-    }
-    scheduleRender();
-  }
+const renderOptions = {
+  scale,
+  panX,
+  panY,
+  showGrid,
+  gridStep,
+  darkTheme: isDarkTheme,
 };
 
-const toggleLayerLock = (layerId) => {
-  layerManager.toggleLayerLock(layerId);
-  layers.value = [...layers.value];
-  scheduleRender();
+const interactionOptions = {
+  ...renderOptions,
+  tool: currentTool,
+  snapStep,
+  snapDistance,
+  currentStroke,
+  currentFill,
+  currentStrokeWidth,
+  fontSize,
 };
 
-const toggleLayerVisibility = (layerId) => {
-  layerManager.toggleLayerVisibility(layerId);
-  layers.value = [...layers.value];
-  scheduleRender();
-};
+// ===========================================================================
+// Рендер и история
+// ===========================================================================
+function scheduleRender() {
+  pendingWireActive.value = !!interaction?.pendingWire;
+  if (renderFrame) return;
+  renderFrame = requestAnimationFrame(() => {
+    renderFrame = null;
+    renderer?.draw();
+  });
+}
 
-// Копирование/вставка
-const copySelected = () => {
-  if (selectedElements.value.length) clipboardManager?.copy(selectedElements.value);
-  showNotify({ type: 'positive', message: `Скопировано ${selectedElements.value.length} элементов`, timeout: 2000 });
-};
+function notify(message, type = 'info') {
+  Notify.create({ message, type, position: 'top', timeout: 1800 });
+}
 
-const pasteElements = () => {
-  const newElements = clipboardManager?.paste(50, 50) || [];
-  if (newElements.length) {
-    layers.value = [...layers.value];
-    updateSelection(newElements);
-    scheduleRender();
-    showNotify({ type: 'positive', message: `Вставлено ${newElements.length} элементов`, timeout: 2000 });
-  } else {
-    showNotify({ type: 'warning', message: 'Не удалось вставить элементы (возможно, слой заблокирован)', timeout: 2000 });
-  }
-};
+function serializeLayers() {
+  return layers.value.map((layer) => ({
+    id: layer.id,
+    name: layer.name,
+    visible: layer.visible,
+    locked: layer.locked,
+    color: layer.color,
+    elements: layer.elements.map((shape) => shape.toJSON()),
+  }));
+}
 
-// Сохранение проекта (без настроек)
-const saveProjectToLocalStorage = () => {
-  const counters = layerManager.getCounters();
-  storageManager.saveFullState({
-    layers: layers.value,
+function snapshot() {
+  return JSON.stringify({
+    layers: serializeLayers(),
+    groups: groupManager.toJSON(),
     activeLayerId: activeLayerId.value,
-    nextElementId: counters.nextElementId,
-    nextPortId: counters.nextPortId,
-    panX: renderOptions.panX.value,
-    panY: renderOptions.panY.value,
-    scale: renderOptions.scale.value,
-    mmPerPx: mmPerPx.value,
   });
-  showNotify({ type: 'positive', message: 'Проект сохранён!', timeout: 1000 });
-};
+}
 
-// Сохранение настроек редактора
-const saveSettingsToLocalStorage = () => {
-  storageManager.saveSettings({
-    showColors: showColors.value,
-    showElementAxes: showElementAxes.value,
-    isDarkTheme: isDarkTheme.value,
-    showGrid: showGrid.value,
-    showPorts: showPorts.value,
-    snapToPorts: snapToPorts.value,
-    autoUpdateConnections: autoUpdateConnections.value,
-    showCallouts: showCallouts.value,
-    gridStepM: gridStepM.value,
-  });
-};
-// Загрузка настроек редактора
-const loadSettingsFromLocalStorage = () => {
-  const settings = storageManager.loadSettings();
-  if (settings) {
-    showColors.value = settings.showColors ?? true;
-    showElementAxes.value = settings.showElementAxes ?? false;
-    isDarkTheme.value = settings.isDarkTheme ?? false;
-    showGrid.value = settings.showGrid ?? true;
-    showPorts.value = settings.showPorts ?? true;
-    snapToPorts.value = settings.snapToPorts ?? true;
-    autoUpdateConnections.value = settings.autoUpdateConnections ?? true;
-    showCallouts.value = settings.showCallouts ?? true;
-    gridStepM.value = settings.gridStepM ?? 50;
+function recomputeIds() {
+  let maxId = 0;
+  for (const layer of layers.value) {
+    for (const shape of layer.elements) maxId = Math.max(maxId, Number(shape.id) || 0);
   }
-};
-// Загрузка проекта
-const loadProjectFromLocalStorage = () => {
-  const data = storageManager.loadFullState();
-  if (!data) { resetToDefault(); return; }
-  try {
-    if (data.layers?.length) {
-      layers.value = data.layers.map(layer => ({
-        ...layer,
-        elements: (layer.elements || []).map(elJson => ElementFactory.createFromJSON(elJson))
-      }));
-    } else {
-      const oldElements = data.elements?.map(elJson => ElementFactory.createFromJSON(elJson)) || [];
-      layers.value = [{ id: 'layer_default', name: 'Слой 1', visible: true, locked: false, elements: oldElements }];
-    }
-    activeLayerId.value = data.activeLayerId || layers.value[0]?.id || 'layer_default';
-    renderOptions.panX.value = data.panX || 0;
-    renderOptions.panY.value = data.panY || 0;
-    renderOptions.scale.value = data.scale || 1;
+  resetShapeIdCounter(maxId);
+}
 
-    mmPerPx.value = data.mmPerPx || 2;
+function updateHistoryFlags() {
+  canUndo.value = history.canUndo();
+  canRedo.value = history.canRedo();
+}
 
-    const allEls = allElements.value;
-    const maxElementId = Math.max(0, ...allEls.map(el => el.id || 0), data.nextElementId || 100);
-    const maxPortId = Math.max(0, ...allEls.flatMap(el => el.ports?.map(p => p.id) || []), data.nextPortId || 1000);
-    layerManager?.setCounters(maxElementId, maxPortId);
-
-    for (const el of allElements.value) {
-      el.updatePorts?.();
-      el.updateCalloutText?.();
-    }
-
-    setTimeout(() => {
-      connectionManager?.updateAllPortsAndConnections?.(snapDistance.value, layerManager);
-      scheduleRender();
-    }, 100);
-
-    updateSelection([]);
-    scheduleRender();
-  } catch (error) {
-    console.error(error);
-    resetToDefault();
-  }
-};
-// Общее сохранение (и проект, и настройки)
-const saveToLocalStorage = () => {
-  saveProjectToLocalStorage();
-  saveSettingsToLocalStorage();
-  showNotify({ type: 'positive', message: 'Сохранено!', timeout: 1000 });
-};
-
-// Сброс всего
-const resetToDefault = () => {
-  layers.value = [{ id: 'layer_default', name: 'Слой 1', visible: true, locked: false, elements: [] }];
-  activeLayerId.value = 'layer_default';
-  layerManager?.setCounters(0, 1000);
-  updateSelection([]);
+function setSelection(shapes) {
+  selectedShapes.value = Array.isArray(shapes) ? shapes : [];
+  renderer?.setSelectedElements(selectedShapes.value);
   scheduleRender();
+}
+
+function applySnapshot(serialized) {
+  if (!serialized) return;
+  const data = JSON.parse(serialized);
+  layers.value = (data.layers || []).map((layer) => ({
+    id: layer.id,
+    name: layer.name,
+    visible: layer.visible !== false,
+    locked: layer.locked === true,
+    color: layer.color || '#3f51b5',
+    elements: (layer.elements || []).map(createShapeFromJSON).filter(Boolean),
+  }));
+  if (!layers.value.length) layers.value = [makeLayer('layer_1', 'Слой 1')];
+  groups.value = Array.isArray(data.groups) ? data.groups : [];
+  activeLayerId.value = data.activeLayerId || layers.value[0].id;
+  recomputeIds();
+  setSelection([]);
+  updateHistoryFlags();
+  scheduleRender();
+}
+
+function pushHistory() {
+  history.push(snapshot());
+  updateHistoryFlags();
+}
+
+function undo() {
+  const previous = history.undo(snapshot());
+  if (!previous) {
+    notify('Нечего отменять', 'warning');
+    return;
+  }
+  applySnapshot(previous);
+}
+
+function redo() {
+  const next = history.redo(snapshot());
+  if (!next) {
+    notify('Нечего повторять', 'warning');
+    return;
+  }
+  applySnapshot(next);
+}
+
+// ===========================================================================
+// Взаимодействие (deps)
+// ===========================================================================
+const interactionDeps = {
+  layerManager,
+  groupManager,
+  snapper,
+  onBeforeChange: () => pushHistory(),
+  onChange: () => scheduleRender(),
+  onSelectionChange: (shapes) => {
+    selectedShapes.value = Array.isArray(shapes) ? shapes : [];
+    scheduleRender();
+  },
+  onCursorMove: (world) => {
+    cursorWorld.value = world;
+  },
+  onSnap: (info) => {
+    snapInfo.value = info || { snapped: false, type: null };
+  },
+  notify,
+  requestText: (world, cb) => openTextDialog(cb),
+  placeComponent,
+  createWire,
+  toggleSwitch,
+  addJunctionOnWire,
+  addWaypointOnWire,
+  removeWaypoint,
+  editText,
 };
 
-const onReset = () => {
-  if (confirm('Сбросить все изменения?')) {
-    resetToDefault();
+// ===========================================================================
+// Компоненты
+// ===========================================================================
+function labelsForType(type) {
+  const def = getDefinition(type);
+  if (!def || !def.prefix) return [];
+  return layerManager
+    .getAllShapes()
+    .filter((s) => s.type === 'component' && s.componentType === type)
+    .map((s) => s.label)
+    .filter(Boolean);
+}
+
+function placeComponent(type, x, y) {
+  if (!getDefinition(type)) return;
+  pushHistory();
+  const label = nextLabelFor(type, labelsForType(type));
+  const shape = new ComponentShape({ componentType: type, x, y, label });
+  if (!layerManager.addShape(shape)) {
+    notify('Слой заблокирован', 'warning');
+    return;
+  }
+  setSelection([shape]);
+  scheduleRender();
+}
+
+function sameRef(a, b) {
+  if (!a || !b) return false;
+  if (a.shapeId !== undefined && b.shapeId !== undefined) {
+    return a.shapeId === b.shapeId && a.terminal === b.terminal;
+  }
+  if (a.x !== undefined && b.x !== undefined) {
+    return Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5;
+  }
+  return false;
+}
+
+function createWire(refA, refB) {
+  const exists = layerManager.getAllShapes().some(
+    (s) => s.type === 'wire' &&
+      ((sameRef(s.a, refA) && sameRef(s.b, refB)) || (sameRef(s.a, refB) && sameRef(s.b, refA)))
+  );
+  if (exists) {
+    notify('Провод уже существует', 'warning');
+    return;
+  }
+  pushHistory();
+  const wire = new WireShape({ a: refA, b: refB, stroke: currentStroke.value });
+  if (!layerManager.addShape(wire)) {
+    notify('Слой заблокирован', 'warning');
+    return;
+  }
+  setSelection([wire]);
+  scheduleRender();
+}
+
+function toggleSwitch(shape) {
+  if (!shape || shape.type !== 'component') return;
+  pushHistory();
+  shape.closed = !shape.closed;
+  scheduleRender();
+}
+
+function addJunctionOnWire(wire, world) {
+  if (!wire || wire.type !== 'wire') return;
+  const points = wire.getPoints();
+  if (points.length < 2) return;
+  const closest = closestPointOnPolyline(world, points);
+  const step = snapStep.value || 10;
+  const jx = Math.round(closest.point.x / step) * step;
+  const jy = Math.round(closest.point.y / step) * step;
+  const layer = layerManager.getLayerOfShape(wire);
+  if (!layer) return;
+
+  pushHistory();
+  const junction = new ComponentShape({ componentType: 'junction', x: jx, y: jy });
+  layerManager.addShapeToLayer(junction, layer.id);
+
+  const index = layer.elements.findIndex((s) => s.id === wire.id);
+  if (index !== -1) {
+    const a = wire.a;
+    const b = wire.b;
+    const w1 = new WireShape({ a, b: { shapeId: junction.id, terminal: 0 }, stroke: wire.stroke });
+    const w2 = new WireShape({ a: { shapeId: junction.id, terminal: 0 }, b, stroke: wire.stroke });
+    layer.elements.splice(index, 1, w1, w2);
+  }
+  setSelection([junction]);
+  scheduleRender();
+}
+
+function addWaypointOnWire(wire, world) {
+  if (!wire || wire.type !== 'wire') return;
+  const points = wire.getPoints();
+  if (points.length < 2) return;
+  const info = closestPointOnPolyline(world, points);
+  const step = snapStep.value || 10;
+  const wx = Math.round(info.point.x / step) * step;
+  const wy = Math.round(info.point.y / step) * step;
+  pushHistory();
+  const index = Math.min(Math.max(info.segIdx, 0), wire.waypoints.length);
+  wire.waypoints.splice(index, 0, { x: wx, y: wy });
+  setSelection([wire]);
+  scheduleRender();
+}
+
+function removeWaypoint(wire, index) {
+  if (!wire || wire.type !== 'wire' || !wire.waypoints?.[index]) return;
+  pushHistory();
+  wire.waypoints.splice(index, 1);
+  scheduleRender();
+}
+
+function editText(shape) {
+  if (!shape || shape.type !== 'text') return;
+  openTextDialog((text) => {
+    pushHistory();
+    shape.text = text;
+    scheduleRender();
+  }, shape.text);
+}
+
+// ===========================================================================
+// Операции с выделением
+// ===========================================================================
+function deleteSelected() {
+  const list = [...selectedShapes.value];
+  if (!list.length) return;
+  pushHistory();
+  const ids = new Set(list.map((s) => s.id));
+  const connectedWires = layerManager.getAllShapes().filter(
+    (s) => s.type === 'wire' && (ids.has(s.a?.shapeId) || ids.has(s.b?.shapeId))
+  );
+  const all = [...list, ...connectedWires];
+  layerManager.removeShapes(all);
+  groupManager.removeShapesFromGroups(all.map((s) => s.id));
+  setSelection([]);
+  scheduleRender();
+}
+
+function duplicateSelected() {
+  const list = [...selectedShapes.value];
+  if (!list.length) return;
+  pushHistory();
+  const idMap = new Map();
+  const clones = [];
+
+  for (const shape of list.filter((s) => s.type !== 'wire')) {
+    const json = shape.toJSON();
+    delete json.id;
+    const clone = createShapeFromJSON(json);
+    if (!clone) continue;
+    idMap.set(shape.id, clone.id);
+    clone.move(30, 30);
+    layerManager.addShapeToLayer(clone, shape.layerId || layerManager.getActiveLayerId());
+    clones.push(clone);
+  }
+
+  for (const shape of list.filter((s) => s.type === 'wire')) {
+    const json = shape.toJSON();
+    delete json.id;
+    if (json.a && idMap.has(json.a.shapeId)) json.a.shapeId = idMap.get(json.a.shapeId);
+    if (json.b && idMap.has(json.b.shapeId)) json.b.shapeId = idMap.get(json.b.shapeId);
+    const clone = createShapeFromJSON(json);
+    if (!clone) continue;
+    layerManager.addShapeToLayer(clone, shape.layerId || layerManager.getActiveLayerId());
+    clones.push(clone);
+  }
+
+  setSelection(clones);
+  scheduleRender();
+}
+
+function groupSelected() {
+  const ids = selectedShapes.value.map((s) => s.id);
+  if (ids.length < 2) {
+    notify('Для группировки выберите минимум 2 фигуры', 'warning');
+    return;
+  }
+  pushHistory();
+  groupManager.createGroup(ids);
+  scheduleRender();
+}
+
+function ungroupSelected() {
+  const ids = selectedShapes.value.map((s) => s.id);
+  if (!ids.length) return;
+  pushHistory();
+  groupManager.ungroupByShapeIds(ids);
+  scheduleRender();
+}
+
+function alignSelected(mode) {
+  const list = selectedShapes.value;
+  if (list.length < 2) return;
+  pushHistory();
+  AlignManager.align(list, mode);
+  scheduleRender();
+}
+
+function distributeSelected(axis) {
+  const list = selectedShapes.value;
+  if (list.length < 3) {
+    notify('Для распределения нужно минимум 3 фигуры', 'warning');
+    return;
+  }
+  pushHistory();
+  AlignManager.distribute(list, axis);
+  scheduleRender();
+}
+
+function rotateSelected() {
+  interaction?.rotateSelection(90);
+}
+
+function bringToFront() {
+  if (!selectedShapes.value.length) return;
+  pushHistory();
+  layerManager.bringToFront(selectedShapes.value);
+  scheduleRender();
+}
+
+function sendToBack() {
+  if (!selectedShapes.value.length) return;
+  pushHistory();
+  layerManager.sendToBack(selectedShapes.value);
+  scheduleRender();
+}
+
+function onShapeUpdate(patch) {
+  const shape = selectedShape.value;
+  if (!shape) return;
+  pushHistory();
+  Object.assign(shape, patch);
+  scheduleRender();
+}
+
+// ===========================================================================
+// Слои
+// ===========================================================================
+function addLayer() {
+  pushHistory();
+  const layer = layerManager.addLayer();
+  activeLayerId.value = layer.id;
+  leftTab.value = 'layers';
+  scheduleRender();
+}
+
+function removeLayer(layerId) {
+  if (layers.value.length === 1) {
+    notify('Нельзя удалить последний слой', 'warning');
+    return;
+  }
+  const layer = layers.value.find((l) => l.id === layerId);
+  if (!layer) return;
+  if (layer.elements.length) {
+    if (!window.confirm(`Слой «${layer.name}» содержит ${layer.elements.length} фигур. Переместить их на другой слой?`)) return;
+  }
+  const target = layers.value.find((l) => l.id !== layerId);
+  pushHistory();
+  layerManager.removeLayer(layerId, target?.id);
+  scheduleRender();
+}
+
+function toggleLayerVisibility(layerId) {
+  layerManager.toggleLayerVisibility(layerId);
+  scheduleRender();
+}
+
+function toggleLayerLock(layerId) {
+  layerManager.toggleLayerLock(layerId);
+  scheduleRender();
+}
+
+function renameLayer(layerId, name) {
+  layerManager.renameLayer(layerId, name);
+  scheduleRender();
+}
+
+function selectLayer(layerId) {
+  activeLayerId.value = layerId;
+  scheduleRender();
+}
+
+// ===========================================================================
+// Библиотека компонентов
+// ===========================================================================
+function openCreateComponent() {
+  editorMode.value = 'create';
+  editorData.value = null;
+  editorBuiltinType.value = '';
+  editorCanReset.value = false;
+  editorOpen.value = true;
+}
+
+function openEditComponent(type) {
+  const def = getDefinition(type);
+  if (!def) return;
+  editorMode.value = def.isCustom ? 'edit-custom' : 'edit-builtin';
+  editorData.value = {
+    name: def.name,
+    prefix: def.prefix,
+    cat: def.cat,
+    labelY: def.labelY,
+    elements: JSON.parse(JSON.stringify(def.elements || [])),
+    terminals: JSON.parse(JSON.stringify(def.terminals || [])),
+    vb: { ...def.vb },
+  };
+  editorBuiltinType.value = type;
+  editorCanReset.value = !!def.hasOverride;
+  editorOpen.value = true;
+}
+
+function onEditorSave(payload) {
+  const { mode, builtinType, data } = payload;
+  if (mode === 'create') {
+    createCustomComponent(data);
+    notify('Компонент добавлен в библиотеку', 'positive');
+  } else if (mode === 'edit-custom') {
+    const def = getDefinition(builtinType);
+    if (def?.customId) updateCustomComponent(def.customId, data);
+    notify('Компонент обновлён', 'positive');
+  } else if (mode === 'edit-builtin') {
+    saveBuiltinOverride(builtinType, data);
+    notify('Символ обновлён', 'positive');
+  }
+  editorOpen.value = false;
+  libraryVersion.value += 1;
+  scheduleRender();
+}
+
+function onEditorReset(type) {
+  if (!window.confirm('Сбросить символ к оригиналу?')) return;
+  resetBuiltinOverride(type);
+  editorOpen.value = false;
+  libraryVersion.value += 1;
+  scheduleRender();
+}
+
+function onDeleteComponent(type) {
+  const def = getDefinition(type);
+  if (!def?.isCustom) return;
+  const instances = layerManager.getAllShapes().filter(
+    (s) => s.type === 'component' && s.componentType === type
+  );
+  let message = `Удалить компонент «${def.name}» из библиотеки?`;
+  if (instances.length) message += `\n\nНа холсте используется экземпляров: ${instances.length}. Они тоже будут удалены.`;
+  if (!window.confirm(message)) return;
+
+  pushHistory();
+  const ids = new Set(instances.map((s) => s.id));
+  const wires = layerManager.getAllShapes().filter(
+    (s) => s.type === 'wire' && (ids.has(s.a?.shapeId) || ids.has(s.b?.shapeId))
+  );
+  layerManager.removeShapes([...instances, ...wires]);
+  groupManager.removeShapesFromGroups([...ids, ...wires.map((w) => w.id)]);
+  deleteCustomComponent(type);
+  setSelection([]);
+  libraryVersion.value += 1;
+  scheduleRender();
+}
+
+// ===========================================================================
+// Текст
+// ===========================================================================
+function openTextDialog(cb, initial = '') {
+  textTarget = cb;
+  textValue.value = initial || '';
+  textDialog.value = true;
+}
+
+function confirmText() {
+  const value = textValue.value;
+  const target = textTarget;
+  textTarget = null;
+  textDialog.value = false;
+  if (target && value) target(value);
+}
+
+// ===========================================================================
+// Проект: сохранение/загрузка
+// ===========================================================================
+function buildProjectData() {
+  return {
+    version: '2.0',
+    savedAt: new Date().toISOString(),
+    settings: {
+      gridStep: gridStep.value,
+      snapStep: snapStep.value,
+      showGrid: showGrid.value,
+      snapEnabled: snapEnabled.value,
+      snapToGrid: snapToGrid.value,
+      snapToEndpoints: snapToEndpoints.value,
+      snapToMidpoint: snapToMidpoint.value,
+      snapToCenter: snapToCenter.value,
+      snapToIntersection: snapToIntersection.value,
+      snapDistance: snapDistance.value,
+      mmPerPx: mmPerPx.value,
+      darkTheme: isDarkTheme.value,
+      currentStroke: currentStroke.value,
+      currentFill: currentFill.value,
+      currentStrokeWidth: currentStrokeWidth.value,
+      fontSize: fontSize.value,
+      units: 'mm',
+    },
+    layers: serializeLayers(),
+    groups: groupManager.toJSON(),
+    view: { panX: panX.value, panY: panY.value, scale: scale.value },
+    library: getLibrarySnapshot(),
+  };
+}
+
+function saveProject(silent = false) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(buildProjectData()));
+    if (!silent) notify('Проект сохранён', 'positive');
+  } catch (e) {
+    if (!silent) notify('Ошибка сохранения', 'negative');
   }
 }
 
-const updateAllPortsAndConnections = () => {
-  const restored = connectionManager?.updateAllPortsAndConnections?.(snapDistance.value) || { broken: 0, connected: 0 };
-  scheduleRender();
-  showNotify({ type: 'positive', message: `Восстановлено: ${restored.connected}, разорвано: ${restored.broken}`, timeout: 2000 });
-};
+function applyProjectData(rawData) {
+  const data = ExportManager.migrateLegacy(rawData);
+  if (!data) return false;
 
-// Операции с элементами (обертки)
-const rotateLeft45 = () => elementOpsManager?.rotateLeft45(selectedElement.value);
-const rotateRight45 = () => elementOpsManager?.rotateRight45(selectedElement.value);
-const rotateLeft90 = () => elementOpsManager?.rotateLeft90(selectedElement.value);
-const rotateRight90 = () => elementOpsManager?.rotateRight90(selectedElement.value);
-const rotateLeft180 = () => elementOpsManager?.rotateLeft180(selectedElement.value);
-const rotateRight180 = () => elementOpsManager?.rotateRight180(selectedElement.value);
-const moveToTop = () => elementOpsManager?.moveToTop(selectedElement.value);
-const moveToBottom = () => elementOpsManager?.moveToBottom(selectedElement.value);
-const moveUp = () => elementOpsManager?.moveUp(selectedElement.value);
-const moveDown = () => elementOpsManager?.moveDown(selectedElement.value);
-const deleteSelected = () => {
-  if (selectedElements.value.length > 0) {
-    if (confirm(selectedElements.value.length > 1 ? 'Удалить элементы?' : 'Удалить элемент?')) {
-      elementOpsManager?.deleteSelected(selectedElements.value);
-      updateSelection([]);
-    }
+  if (data.library) restoreLibrarySnapshot(data.library);
+
+  const settings = data.settings || {};
+  if (settings.gridStep !== undefined) gridStep.value = Number(settings.gridStep) || 50;
+  if (settings.snapStep !== undefined) snapStep.value = Number(settings.snapStep) || 10;
+  if (settings.showGrid !== undefined) showGrid.value = !!settings.showGrid;
+  if (settings.snapEnabled !== undefined) snapEnabled.value = !!settings.snapEnabled;
+  if (settings.snapToGrid !== undefined) snapToGrid.value = !!settings.snapToGrid;
+  if (settings.snapToEndpoints !== undefined) snapToEndpoints.value = !!settings.snapToEndpoints;
+  if (settings.snapToMidpoint !== undefined) snapToMidpoint.value = !!settings.snapToMidpoint;
+  if (settings.snapToCenter !== undefined) snapToCenter.value = !!settings.snapToCenter;
+  if (settings.snapToIntersection !== undefined) snapToIntersection.value = !!settings.snapToIntersection;
+  if (settings.snapDistance !== undefined) snapDistance.value = Number(settings.snapDistance) || 10;
+  if (settings.mmPerPx !== undefined) mmPerPx.value = Number(settings.mmPerPx) || 2;
+  if (settings.darkTheme !== undefined) isDarkTheme.value = !!settings.darkTheme;
+  if (settings.currentStroke) currentStroke.value = settings.currentStroke;
+  if (settings.currentFill) currentFill.value = settings.currentFill;
+  if (settings.currentStrokeWidth !== undefined) currentStrokeWidth.value = Number(settings.currentStrokeWidth) || 2;
+  if (settings.fontSize !== undefined) fontSize.value = Number(settings.fontSize) || 20;
+
+  const sourceLayers = Array.isArray(data.layers) && data.layers.length
+    ? data.layers
+    : [{ id: 'layer_1', name: 'Слой 1', visible: true, locked: false, elements: data.elements || [] }];
+
+  layers.value = sourceLayers.map((layer) => ({
+    id: layer.id || `layer_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name: layer.name || 'Слой',
+    visible: layer.visible !== false,
+    locked: layer.locked === true,
+    color: layer.color || '#3f51b5',
+    elements: (layer.elements || []).map(createShapeFromJSON).filter(Boolean),
+  }));
+  if (!layers.value.length) layers.value = [makeLayer('layer_1', 'Слой 1')];
+
+  groups.value = Array.isArray(data.groups)
+    ? data.groups.map((g) => ({
+      id: g.id,
+      name: g.name || 'Группа',
+      memberIds: Array.isArray(g.memberIds) ? [...g.memberIds] : [],
+    }))
+    : [];
+  activeLayerId.value = layers.value[0].id;
+
+  if (data.view) {
+    panX.value = Number(data.view.panX) || 0;
+    panY.value = Number(data.view.panY) || 0;
+    scale.value = Number(data.view.scale) || 1;
   }
-};
 
-// Drag & Drop обертка
-const onDrop = (e) => {
-  if (!dragDropManager) return;
-  const creatorsMap = {
-    wire: (id, x, y) => new Wire(id, x, y),
-    switch: (id, x, y) => new Switch(id, x, y)
+  recomputeIds();
+  setSelection([]);
+  history.reset(snapshot());
+  updateHistoryFlags();
+  libraryVersion.value += 1;
+  scheduleRender();
+  return true;
+}
+
+function loadProject() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+    return applyProjectData(JSON.parse(raw));
+  } catch (e) {
+    console.warn('Не удалось загрузить проект', e);
+    return false;
+  }
+}
+
+function seedDemo() {
+  const layer = layers.value[0];
+  const battery = new ComponentShape({ componentType: 'battery', x: 200, y: 300, label: 'GB1', value: '9 В' });
+  const breaker = new ComponentShape({ componentType: 'breaker', x: 400, y: 300, label: 'QF1', value: '10 A' });
+  const sw = new ComponentShape({ componentType: 'switch', x: 600, y: 300, label: 'SA1', closed: true });
+  const lamp = new ComponentShape({ componentType: 'lamp', x: 800, y: 300, label: 'HL1', value: '6 В' });
+  const ground = new ComponentShape({ componentType: 'ground', x: 200, y: 440, label: '' });
+  layer.elements.push(battery, breaker, sw, lamp, ground);
+  layer.elements.push(new WireShape({ a: { shapeId: battery.id, terminal: 1 }, b: { shapeId: breaker.id, terminal: 0 } }));
+  layer.elements.push(new WireShape({ a: { shapeId: breaker.id, terminal: 1 }, b: { shapeId: sw.id, terminal: 0 } }));
+  layer.elements.push(new WireShape({ a: { shapeId: sw.id, terminal: 1 }, b: { shapeId: lamp.id, terminal: 0 } }));
+  layer.elements.push(new WireShape({ a: { shapeId: lamp.id, terminal: 1 }, b: { shapeId: battery.id, terminal: 0 } }));
+  layer.elements.push(new WireShape({ a: { shapeId: battery.id, terminal: 0 }, b: { shapeId: ground.id, terminal: 0 } }));
+  history.reset(snapshot());
+}
+
+function newProject() {
+  if (!window.confirm('Создать новую схему? Текущая будет очищена.')) return;
+  pushHistory();
+  layers.value = [makeLayer('layer_1', 'Слой 1')];
+  activeLayerId.value = 'layer_1';
+  groups.value = [];
+  setSelection([]);
+  panX.value = 0;
+  panY.value = 0;
+  scale.value = 1;
+  scheduleRender();
+}
+
+// ===========================================================================
+// Импорт / экспорт
+// ===========================================================================
+function exportJSON() {
+  ExportManager.downloadJSON(buildProjectData(), 'schema.json');
+}
+
+function exportSVG() {
+  renderer?.draw();
+  ExportManager.exportSVG(layers.value, {
+    background: isDarkTheme.value ? '#1e1e1e' : '#ffffff',
+    padding: 24,
+  }, 'schema.svg');
+}
+
+function exportPNG() {
+  renderer?.draw();
+  ExportManager.exportPNG(mainCanvas.value, 'schema.png', isDarkTheme.value ? '#1e1e1e' : '#ffffff');
+}
+
+function importFile() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,application/json';
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const data = await ExportManager.readJSONFile(file);
+      if (applyProjectData(data)) {
+        saveProject(true);
+        notify('Схема загружена', 'positive');
+      }
+    } catch (e) {
+      notify('Не удалось прочитать файл', 'negative');
+    }
   };
-  dragDropManager.onDrop(e, creatorsMap);
-};
+  input.click();
+}
 
-// События канваса
-const onCanvasMouseDown = (e) => { if (dragDropManager?.dragType) return; interactionManager?.onMouseDown(e); updateSelection([...renderer?.selectedElements || []]); };
-const onCanvasMouseMove = (e) => {
-  const worldPos = renderer?.screenToWorld(e.clientX, e.clientY);
-  if (worldPos) mouseWorldPos.value = worldPos;
-  if (dragDropManager?.dragType && dragDropManager?.ghostElement) {
-    dragDropManager.ghostElement.x = worldPos.x;
-    dragDropManager.ghostElement.y = worldPos.y;
-    scheduleRender();
-  } else {
-    interactionManager?.onMouseMove(e);
-    if (renderer?.selectedElements && !isUpdatingSelection) {
-      const currentIds = selectedElements.value.map(el => el.id).sort();
-      const newIds = renderer.selectedElements.map(el => el.id).sort();
-      if (JSON.stringify(currentIds) !== JSON.stringify(newIds)) updateSelection([...renderer.selectedElements], true);
-    }
-  }
-};
-const onCanvasMouseUp = (e) => { if (dragDropManager?.dragType) return; interactionManager?.onMouseUp(e); updateSelection([...renderer?.selectedElements || []]); scheduleRender(); };
-const onCanvasMouseLeave = (e) => {
-  // Используем метод из InteractionManager если он есть
-  if (interactionManager?.onMouseLeave) {
-    interactionManager.onMouseLeave();
-  } else {
-    // Fallback логика
-    if (interactionManager?.isDragging) {
-      interactionManager.isDragging = false;
-      interactionManager.dragElements = [];
-      interactionManager.dragStartPositions = [];
-
-      if (interactionManager.autoUpdateConnections) {
-        setTimeout(() => {
-          connectionManager?.updateAllPortsAndConnections(
-            snapDistance.value,
-            layerManager
-          );
-          scheduleRender();
-        }, 50);
-      }
-
-      renderer?.setHighlightedPort(null);
-      scheduleRender();
-    }
-
-    if (interactionManager?.traceActive) {
-      interactionManager.cancelTrace();
-      scheduleRender();
-    }
-
-    if (interactionManager?.dragCallout) {
-      interactionManager.dragCallout = null;
-      interactionManager.dragStartPositions = [];
-      scheduleRender();
-    }
-
-    if (mainCanvas.value) {
-      mainCanvas.value.style.cursor = 'default';
-    }
-  }
-};
-const onWindowMouseLeave = (e) => {
-  onCanvasMouseLeave(e);
-};
-const onWheel = (e) => { interactionManager?.onWheel(e); scheduleRender(); };
-const onGridStepChange = (val) => { gridStepM.value = Math.min(500, Math.max(50, parseInt(val) || 50)); scheduleRender(); };
-
-
-const getElementTypeName = (el) => el?.getTypeName?.() || BaseElement.getAvailableTypes()[el?.type] || el?.type || 'Неизвестно';
-const getElementParameters = (el) => el?.getParameters?.() || [];
-
-// Обработчики клавиш
-const handleKeyDown = (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyC') { e.preventDefault(); copySelected(); }
-  else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyV') { e.preventDefault(); pasteElements(); }
-  else if (e.key === 'Delete' || e.key === 'Del') { e.preventDefault(); deleteSelected(); }
-  else if (e.key === 'Escape') {
-    e.preventDefault();
-    clearSelection();
-    if (isTraceModeActive.value) traceManager?.cancelTrace();
-  }
-};
-// Очистка логов
-const clearLogs = () => {
-  logs.value = [];
-  Logger.clear();
-};
-
-// Копирование логов
-const copyLogs = async () => {
-  const text = logs.value.map(l => `[${l.timestamp}] ${l.message}`).join('\n');
-  await navigator.clipboard.writeText(text);
-  showNotify({ type: 'positive', message: 'Логи скопированы', timeout: 1500 });
-};
-
-// ========== СОЗДАНИЕ МЕНЕДЖЕРОВ (после объявления всех функций) ==========
-let storageManager = new StorageManager('hvac_editor_data');
-loadSettingsFromLocalStorage();
-let layerManager = new LayerManager(layers, activeLayerId);
-let zIndexManager = new ZIndexManager(layers);
-let connectionManager = new ConnectionManager(allElements, layerManager);
-let clipboardManager = new ClipboardManager(layerManager, connectionManager);
-let calcManager = null;
-
-// Менеджеры, зависящие от колбэков (которые уже определены)
-let treeManager = new TreeManager(layers, activeLayerId, setActiveLayer, (element) => {
-  updateSelection([element]);
-  renderer?.centerOnElement(element, renderer?.canvas.clientWidth, renderer?.canvas.clientHeight);
-}, showNotify);
-
-let tableManager = new TableManager(layers, allElements, (element) => updateSelection([element]), (element) => renderer?.centerOnElement(element, renderer?.canvas.clientWidth, renderer?.canvas.clientHeight));
-
-let elementOpsManager = new ElementOperationsManager(connectionManager, layerManager, autoUpdateConnections, snapDistance, zIndexManager, scheduleRender, showNotify);
-
-// Менеджеры, зависящие от canvas (будут созданы в onMounted)
-let renderer = null;
-let selectionManager = null;
-let interactionManager = null;
-let dragDropManager = null;
-let traceManager = null;
-let traceFormatter = null;
-
-let redrawTimeout = null;
-let isUpdatingSelection = false;
-let renderFrameRequest = null;
-
-// Параметры рендерера
-const renderOptions = {
-  scale: ref(1),
-  panX: ref(0),
-  panY: ref(0),
-  showGrid: readonly(showGrid),
-  showPorts: readonly(showPorts),
-  showColors: readonly(showColors),
-  showCallouts: readonly(showCallouts),
-  snapToPorts: readonly(snapToPorts),
-  snapDistance: readonly(snapDistance),
-  autoUpdateConnections: readonly(autoUpdateConnections),
-  showElementAxes: readonly(showElementAxes),
-  isDarkTheme: readonly(isDarkTheme),
-  gridStepM: readonly(gridStepM),
-  mmPerPx: readonly(mmPerPx),
-  mouseWorldPos,
-  traceMode: readonly(traceMode),
-};
-
-const formatTrace = async () => {
-  if (isFormattingTrace.value) return;
-  isFormattingTrace.value = true;
-
-  try {
-
-    if (!traceFormatter) {
-      traceFormatter = new TraceFormatter(layerManager, connectionManager, showNotify);
-    }
-
-    traceFormatter.format();
-
-    // Принудительно обновляем порты у всех элементов
-    for (const layer of layers.value) {
-      for (const el of layer.elements) {
-        if (el.updatePorts) {
-          el.updatePorts();
-        }
-      }
-    }
-
-    layers.value = [...layers.value];
-    scheduleRender();
-
-    setTimeout(() => {
-      connectionManager.updateAllPortsAndConnections(snapDistance.value, layerManager);
-      scheduleRender();
-    }, 100);
-
-  } catch (error) {
-    Logger.error(`Ошибка: ${error.message}`);
-    showNotify({ type: 'negative', message: error.message, timeout: 3000 });
-  } finally {
-    isFormattingTrace.value = false;
-  }
-};
-
-const calculateSystem = async () => {
-  if (isCalculating.value) return;
-  isCalculating.value = true;
-
-  try {
-
-    calcManager = new Calc(layers, {
-      mmPerPx: mmPerPx.value,
-      totalAirFlow: totalAirFlow.value,
-      temperature: temperature.value,
-      atmosphericPressure: atmosphericPressure.value,
-      roughness: roughness.value
-    });
-
-    const results = await calcManager.calculate();
-
-    Logger.success(`Расчет завершен. Потери: ${results.totalLosses.toFixed(2)} Па`);
-
-    showNotify({
-      type: 'positive',
-      message: `Расчет завершен. Потери: ${results.totalLosses.toFixed(2)} Па`,
-      timeout: 5000
-    });
-  } catch (error) {
-    Logger.error(error.message);
-    showNotify({ type: 'negative', message: error.message, timeout: 3000 });
-  } finally {
-    isCalculating.value = false;
-  }
-};
-
-// Реальные реализации scheduleRender и updateSelection
-scheduleRenderReal = () => {
-  if (renderFrameRequest) return;
-  renderFrameRequest = requestAnimationFrame(() => {
-    renderer?.draw();
-    renderFrameRequest = null;
-  });
-};
-
-updateSelectionReal = (newSelection, skipRender = false) => {
-  if (isUpdatingSelection) return;
-  isUpdatingSelection = true;
-  try {
-    selectedElements.value = newSelection;
-    renderer?.setSelectedElements(newSelection);
-    treeManager?.setSelectedTreeNode(newSelection.length === 1 ? newSelection[0].id : null);
-    tableManager?.syncWithSelection(newSelection);
-    if (!skipRender) scheduleRenderReal();
-  } finally { isUpdatingSelection = false; }
-};
-
-// Переопределяем заглушки
-scheduleRender = scheduleRenderReal;
-updateSelection = updateSelectionReal;
-
-// Watchers
-watch([showColors, showElementAxes, isDarkTheme, showGrid, showPorts, snapToPorts, autoUpdateConnections, showCallouts, mmPerPx, gridStepM], () => {
-  saveSettingsToLocalStorage();
+// ===========================================================================
+// Вид
+// ===========================================================================
+function zoomBy(factor) {
+  const canvas = mainCanvas.value;
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  const cx = rect.width / 2;
+  const cy = rect.height / 2;
+  const wx = (cx - panX.value) / scale.value;
+  const wy = (cy - panY.value) / scale.value;
+  const next = Math.min(8, Math.max(0.1, scale.value * factor));
+  scale.value = next;
+  panX.value = cx - wx * next;
+  panY.value = cy - wy * next;
   scheduleRender();
-}, { deep: true });
-watch(mmPerPx, (val) => {
-  globalScale.setMmPerPx(val);
-  for (const el of allElements.value) { el.updatePorts?.(); el.updateCalloutText?.(); }
+}
+
+function zoomFit() {
+  const canvas = mainCanvas.value;
+  if (!canvas) return;
+  const shapes = layerManager.getVisibleShapes();
+  if (!shapes.length) {
+    scale.value = 1;
+    panX.value = 0;
+    panY.value = 0;
+    scheduleRender();
+    return;
+  }
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const shape of shapes) {
+    const b = shape.getAABB ? shape.getAABB() : shape.getBounds();
+    minX = Math.min(minX, b.x);
+    minY = Math.min(minY, b.y);
+    maxX = Math.max(maxX, b.x + b.width);
+    maxY = Math.max(maxY, b.y + b.height);
+  }
+  const rect = canvas.getBoundingClientRect();
+  const pad = 60;
+  const sx = (rect.width - pad * 2) / Math.max(1, maxX - minX);
+  const sy = (rect.height - pad * 2) / Math.max(1, maxY - minY);
+  const next = Math.min(4, Math.max(0.1, Math.min(sx, sy)));
+  scale.value = next;
+  panX.value = rect.width / 2 - ((minX + maxX) / 2) * next;
+  panY.value = rect.height / 2 - ((minY + maxY) / 2) * next;
+  scheduleRender();
+}
+
+function toggleGrid() {
+  showGrid.value = !showGrid.value;
+  scheduleRender();
+}
+
+function toggleSnap() {
+  snapEnabled.value = !snapEnabled.value;
+  scheduleRender();
+}
+
+function toggleDark() {
+  isDarkTheme.value = !isDarkTheme.value;
+  scheduleRender();
+}
+
+// ===========================================================================
+// Инструменты
+// ===========================================================================
+function setTool(tool) {
+  interaction?.cancel();
+  currentTool.value = tool;
+  scheduleRender();
+}
+
+function startPlaceComponent(type) {
+  if (!getDefinition(type)) return;
+  interaction?.startComponentPlacement(type);
+  leftTab.value = 'components';
+}
+
+// ===========================================================================
+// События канваса
+// ===========================================================================
+function onCanvasMouseDown(e) {
+  interaction?.onMouseDown(e);
+}
+
+function onCanvasMouseMove(e) {
+  interaction?.onMouseMove(e);
+}
+
+function onCanvasMouseUp(e) {
+  interaction?.onMouseUp(e);
+}
+
+function onCanvasMouseLeave() {
+  interaction?.onMouseLeave();
+}
+
+function onWheel(e) {
+  interaction?.onWheel(e);
+}
+
+function onDoubleClick(e) {
+  interaction?.onDoubleClick(e);
+}
+
+function onDragOver(e) {
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+}
+
+function onDrop(e) {
+  e.preventDefault();
+  const type = e.dataTransfer?.getData('text/plain');
+  if (!type || !getDefinition(type)) return;
+  const world = renderer.screenToWorld(e.clientX, e.clientY);
+  const step = snapStep.value || 10;
+  placeComponent(type, Math.round(world.x / step) * step, Math.round(world.y / step) * step);
+}
+
+// ===========================================================================
+// Клавиатура
+// ===========================================================================
+let clipboard = [];
+
+function isTypingTarget(target) {
+  if (!target) return false;
+  const tag = target.tagName;
+  return ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || target.isContentEditable;
+}
+
+function copySelected() {
+  clipboard = selectedShapes.value.map((shape) => shape.toJSON());
+  if (clipboard.length) notify(`Скопировано: ${clipboard.length}`, 'positive');
+}
+
+function pasteClipboard() {
+  if (!clipboard.length) return;
+  pushHistory();
+  const idMap = new Map();
+  const clones = [];
+  for (const original of clipboard.filter((j) => j.type !== 'wire')) {
+    const json = JSON.parse(JSON.stringify(original));
+    delete json.id;
+    const clone = createShapeFromJSON(json);
+    if (!clone) continue;
+    idMap.set(original.id, clone.id);
+    clone.move(40, 40);
+    layerManager.addShape(clone);
+    clones.push(clone);
+  }
+  for (const original of clipboard.filter((j) => j.type === 'wire')) {
+    const json = JSON.parse(JSON.stringify(original));
+    delete json.id;
+    if (json.a && idMap.has(json.a.shapeId)) json.a.shapeId = idMap.get(json.a.shapeId);
+    if (json.b && idMap.has(json.b.shapeId)) json.b.shapeId = idMap.get(json.b.shapeId);
+    const clone = createShapeFromJSON(json);
+    if (!clone) continue;
+    layerManager.addShape(clone);
+    clones.push(clone);
+  }
+  setSelection(clones);
+  scheduleRender();
+}
+
+function selectAll() {
+  setSelection(layerManager.getInteractiveShapes());
+}
+
+function onKeyDown(e) {
+  if (editorOpen.value || textDialog.value) return;
+  if (isTypingTarget(e.target)) return;
+
+  const ctrl = e.ctrlKey || e.metaKey;
+
+  if (ctrl && e.code === 'KeyZ') {
+    e.preventDefault();
+    if (e.shiftKey) redo();
+    else undo();
+    return;
+  }
+  if (ctrl && e.code === 'KeyY') {
+    e.preventDefault();
+    redo();
+    return;
+  }
+  if (ctrl && e.code === 'KeyS') {
+    e.preventDefault();
+    saveProject();
+    return;
+  }
+  if (ctrl && e.code === 'KeyC') {
+    e.preventDefault();
+    copySelected();
+    return;
+  }
+  if (ctrl && e.code === 'KeyV') {
+    e.preventDefault();
+    pasteClipboard();
+    return;
+  }
+  if (ctrl && e.code === 'KeyA') {
+    e.preventDefault();
+    selectAll();
+    return;
+  }
+  if (ctrl && e.code === 'KeyD') {
+    e.preventDefault();
+    duplicateSelected();
+    return;
+  }
+  if (ctrl && e.code === 'KeyG') {
+    e.preventDefault();
+    if (e.shiftKey) ungroupSelected();
+    else groupSelected();
+    return;
+  }
+
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault();
+    deleteSelected();
+    return;
+  }
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    interaction?.cancel();
+    setSelection([]);
+    currentTool.value = 'select';
+    scheduleRender();
+    return;
+  }
+  if (e.key === 'Enter') {
+    interaction?.finishPolyline(false);
+    return;
+  }
+
+  if (!ctrl && e.shiftKey && e.code === 'KeyR') {
+    e.preventDefault();
+    rotateSelected();
+    return;
+  }
+
+  const toolMap = {
+    KeyV: 'select',
+    KeyL: 'line',
+    KeyR: 'rect',
+    KeyC: 'circle',
+    KeyE: 'ellipse',
+    KeyT: 'text',
+    KeyP: 'polyline',
+    KeyF: 'freehand',
+    KeyW: 'wire',
+  };
+  if (!ctrl && toolMap[e.code]) {
+    e.preventDefault();
+    setTool(toolMap[e.code]);
+  }
+}
+
+// ===========================================================================
+// Наблюдатели
+// ===========================================================================
+watch([isDarkTheme, showGrid, gridStep, snapStep, snapEnabled], () => scheduleRender());
+watch(mmPerPx, (value) => {
+  globalScale.setMmPerPx(value);
   scheduleRender();
 });
-watch(selectedElements, () => { tableManager?.syncWithSelection(selectedElements.value); }, { deep: true });
 
+// ===========================================================================
+// Жизненный цикл
+// ===========================================================================
+function beforeUnload() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(buildProjectData()));
+  } catch (e) { /* ignore */ }
+}
 
-// ========== ИНИЦИАЛИЗАЦИЯ ==========
 onMounted(() => {
+  unsubscribeLibrary = subscribeLibrary(() => {
+    libraryVersion.value += 1;
+    scheduleRender();
+  });
+
   globalScale.setMmPerPx(mmPerPx.value);
-  if (localStorage.getItem('theme') === 'dark') isDarkTheme.value = true;
-  if (!mainCanvas.value) { console.error('Canvas element not found'); return; }
 
-  renderer = new CanvasRenderer(mainCanvas.value, layers, renderOptions);
-  selectionManager = new SelectionManager(allElements, renderer, layerManager);
-  interactionManager = new InteractionManager(mainCanvas.value, allElements, renderer, connectionManager, selectionManager, renderOptions, layerManager, currentTool);
-  dragDropManager = new DragDropManager(renderer, layerManager, updateSelection, scheduleRender, showNotify);
-  traceManager = new TraceManager(interactionManager, scheduleRender);
-  if (tableManager) tableManager.setRenderer?.(renderer);
-  if (treeManager) treeManager.setRenderer?.(renderer);
-  if (elementOpsManager) elementOpsManager.setRenderer?.(renderer);
+  const canvas = mainCanvas.value;
+  if (!canvas) return;
 
-  zIndexManager.setRenderer(renderer);
-  interactionManager.setOnElementMoveCallback?.((moving) => { if (!isUpdatingSelection) updateSelection(moving, true); });
-  interactionManager.setAutoUpdateConnections(autoUpdateConnections.value);
-  interactionManager.setOnElementCreated((element) => { layers.value = [...layers.value]; updateSelection([element]); scheduleRender(); });
-  interactionManager.setOnTraceStart(() => { traceManager.setActive(true); });
-  interactionManager.setOnError((message) => showNotify({ type: 'warning', message, timeout: 2000 }));
-  watch(autoUpdateConnections, (val) => interactionManager?.setAutoUpdateConnections(val));
+  renderer = new CanvasRenderer(canvas, layers, renderOptions);
+  interaction = new InteractionManager(canvas, renderer, interactionOptions, interactionDeps);
 
-  loadProjectFromLocalStorage();
+  if (!loadProject()) {
+    seedDemo();
+    history.reset(snapshot());
+  }
+  updateHistoryFlags();
+  libraryVersion.value += 1;
 
-  const resizeObserver = new ResizeObserver(() => scheduleRender());
-  resizeObserver.observe(mainCanvas.value);
-  window.addEventListener('keydown', handleKeyDown);
-  mainCanvas.value.setAttribute('tabindex', '0');
-  mainCanvas.value.focus();
+  resizeObserver = new ResizeObserver(() => scheduleRender());
+  resizeObserver.observe(canvas);
+
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('beforeunload', beforeUnload);
+  autoSaveTimer = setInterval(() => saveProject(true), 30000);
+
+  canvas.focus();
   scheduleRender();
+});
 
-  window.addEventListener('mouseleave', onWindowMouseLeave);
-  // Подписываемся на логи
-  unsubscribeLogger = Logger.subscribe((logEntry) => {
-    if (logEntry === null) {
-      logs.value = [];
-    } else {
-      logs.value.push(logEntry);
-      // Автоматическая прокрутка вниз при новых сообщениях
-      nextTick(() => {
-        if (consoleContentRef.value) {
-          const container = consoleContentRef.value.querySelector('.console-content') || consoleContentRef.value;
-          container.scrollTop = container.scrollHeight;
-        }
-      });
-    }
-  });
-
-  Logger.log('Редактор загружен', 'info');
-  onBeforeUnmount(() => {
-    window.removeEventListener('keydown', handleKeyDown);
-    resizeObserver.disconnect();
-    if (redrawTimeout) clearTimeout(redrawTimeout);
-    if (renderFrameRequest) cancelAnimationFrame(renderFrameRequest);
-    window.removeEventListener('mouseleave', onWindowMouseLeave);
-    if (unsubscribeLogger) {
-      unsubscribeLogger();
-    }
-  });
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeyDown);
+  window.removeEventListener('beforeunload', beforeUnload);
+  resizeObserver?.disconnect();
+  if (autoSaveTimer) clearInterval(autoSaveTimer);
+  if (renderFrame) cancelAnimationFrame(renderFrame);
+  unsubscribeLibrary?.();
 });
 </script>
+
+<style>
+html,
+body,
+#q-app {
+  height: 100%;
+  margin: 0;
+}
+</style>
+
+<style scoped>
+.cad-app {
+  display: grid;
+  grid-template-columns: 232px 1fr 272px;
+  grid-template-rows: auto 1fr 24px;
+  grid-template-areas:
+    'toolbar toolbar toolbar'
+    'left canvas props'
+    'status status status';
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.cad-app.theme-dark {
+  background: #1e1e1e;
+  color: #e5e7eb;
+}
+
+.area-toolbar {
+  grid-area: toolbar;
+  min-width: 0;
+}
+
+.area-left {
+  grid-area: left;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid #e2e8f0;
+  background: #ffffff;
+}
+
+.theme-dark .area-left {
+  background: #252526;
+  border-color: #3a3a3a;
+}
+
+.left-tabs {
+  flex-shrink: 0;
+}
+
+.left-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.left-content>* {
+  flex: 1;
+  min-height: 0;
+}
+
+.area-canvas {
+  grid-area: canvas;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.theme-dark .area-canvas {
+  background: #1e1e1e;
+}
+
+.main-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  touch-action: none;
+}
+
+.area-props {
+  grid-area: props;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid #e2e8f0;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.theme-dark .area-props {
+  background: #252526;
+  border-color: #3a3a3a;
+}
+
+.area-status {
+  grid-area: status;
+}
+
+.canvas-hint {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  color: #94a3b8;
+  pointer-events: none;
+  max-width: 420px;
+  background: rgba(255, 255, 255, 0.7);
+  border-radius: 12px;
+  padding: 16px 22px;
+}
+
+.theme-dark .canvas-hint {
+  background: rgba(30, 30, 30, 0.7);
+  color: #94a3b8;
+}
+
+.hint-title {
+  font-size: 15px;
+  font-weight: 700;
+  margin-top: 6px;
+  color: #64748b;
+}
+
+.hint-text {
+  font-size: 12px;
+  line-height: 1.6;
+  margin-top: 4px;
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 10px;
+}
+</style>

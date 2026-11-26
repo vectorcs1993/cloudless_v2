@@ -1,0 +1,345 @@
+<template>
+  <div class="properties-panel" :class="{ 'theme-dark': dark }">
+    <div class="props-head">
+      <span class="title">Свойства</span>
+      <q-btn v-if="shape" dense flat icon="delete" color="negative" title="Удалить" @click="$emit('delete')" />
+    </div>
+
+    <div v-if="!shape" class="empty">
+      <q-icon name="touch_app" size="28px" />
+      <div class="q-mt-sm">
+        {{ selectionCount > 1 ? `Выбрано фигур: ${selectionCount}` : 'Ничего не выбрано' }}
+      </div>
+      <div v-if="selectionCount > 1" class="text-caption">
+        Доступны выравнивание, группировка и удаление.
+      </div>
+    </div>
+
+    <div v-else class="props-body">
+      <div class="type-title">
+        {{ typeName }}
+        <span class="type-id">#{{ shape.id }}</span>
+      </div>
+
+      <!-- Компонент -->
+      <template v-if="shape.type === 'component'">
+        <div class="info-tag">
+          {{ def?.name || shape.componentType }}
+          <span v-if="def?.isCustom" class="badge">свой</span>
+          <span v-if="def?.hasOverride" class="badge warn">изменён</span>
+        </div>
+        <q-input :dark="dark" dense outlined label="Обозначение" :model-value="shape.label" @update:model-value="(v) => upd('label', v)" />
+        <q-input :dark="dark" dense outlined label="Номинал" :model-value="shape.value" @update:model-value="(v) => upd('value', v)" />
+        <div class="row-block">
+          <span class="label">Поворот</span>
+          <div class="quick-row">
+            <q-btn v-for="deg in [0, 90, 180, 270]" :key="deg" dense outline size="sm" :label="`${deg}°`"
+              :color="Math.round(shape.rotation) === deg ? 'primary' : undefined" @click="upd('rotation', deg)" />
+          </div>
+        </div>
+        <q-toggle v-if="shape.componentType === 'switch'" :dark="dark" :model-value="shape.closed" label="Замкнут"
+          @update:model-value="(v) => upd('closed', v)" />
+        <q-btn outline color="primary" icon="edit" label="Редактировать символ" class="full-btn" @click="$emit('edit-symbol', shape.componentType)" />
+        <div class="muted">
+          Терминалов: {{ def?.terminals?.length || 0 }}. Соединяйте кликом по терминалам.
+        </div>
+      </template>
+
+      <!-- Провод -->
+      <template v-else-if="shape.type === 'wire'">
+        <div class="info-tag">Провод</div>
+        <div class="muted">
+          Тяните средний сегмент провода:<br>
+          вертикальный — двигается по X,<br>
+          горизонтальный — по Y.<br>
+          Маршрут остаётся ортогональным.
+        </div>
+      </template>
+
+      <!-- Примитивы -->
+      <template v-else>
+        <q-input v-if="shape.type !== 'text'" :dark="dark" dense outlined label="Имя" :model-value="shape.name"
+          @update:model-value="(v) => upd('name', v)" />
+
+        <template v-if="shape.type === 'line'">
+          <div class="grid2">
+            <q-input :dark="dark" dense outlined type="number" label="X1" :model-value="round(shape.x1)"
+              @update:model-value="(v) => upd('x1', Number(v))" />
+            <q-input :dark="dark" dense outlined type="number" label="Y1" :model-value="round(shape.y1)"
+              @update:model-value="(v) => upd('y1', Number(v))" />
+            <q-input :dark="dark" dense outlined type="number" label="X2" :model-value="round(shape.x2)"
+              @update:model-value="(v) => upd('x2', Number(v))" />
+            <q-input :dark="dark" dense outlined type="number" label="Y2" :model-value="round(shape.y2)"
+              @update:model-value="(v) => upd('y2', Number(v))" />
+          </div>
+        </template>
+
+        <template v-else-if="shape.type === 'rectangle'">
+          <div class="grid2">
+            <q-input :dark="dark" dense outlined type="number" label="X" :model-value="round(shape.x)"
+              @update:model-value="(v) => upd('x', Number(v))" />
+            <q-input :dark="dark" dense outlined type="number" label="Y" :model-value="round(shape.y)"
+              @update:model-value="(v) => upd('y', Number(v))" />
+            <q-input :dark="dark" dense outlined type="number" label="Ширина" :model-value="round(shape.width)"
+              @update:model-value="(v) => upd('width', Math.max(0, Number(v)))" />
+            <q-input :dark="dark" dense outlined type="number" label="Высота" :model-value="round(shape.height)"
+              @update:model-value="(v) => upd('height', Math.max(0, Number(v)))" />
+          </div>
+        </template>
+
+        <template v-else-if="shape.type === 'circle'">
+          <div class="grid2">
+            <q-input :dark="dark" dense outlined type="number" label="X центра" :model-value="round(shape.x)"
+              @update:model-value="(v) => upd('x', Number(v))" />
+            <q-input :dark="dark" dense outlined type="number" label="Y центра" :model-value="round(shape.y)"
+              @update:model-value="(v) => upd('y', Number(v))" />
+            <q-input :dark="dark" dense outlined type="number" label="Радиус" :model-value="round(shape.radius)"
+              @update:model-value="(v) => upd('radius', Math.max(0, Number(v)))" />
+          </div>
+        </template>
+
+        <template v-else-if="shape.type === 'ellipse'">
+          <div class="grid2">
+            <q-input :dark="dark" dense outlined type="number" label="X центра" :model-value="round(shape.x)"
+              @update:model-value="(v) => upd('x', Number(v))" />
+            <q-input :dark="dark" dense outlined type="number" label="Y центра" :model-value="round(shape.y)"
+              @update:model-value="(v) => upd('y', Number(v))" />
+            <q-input :dark="dark" dense outlined type="number" label="RX" :model-value="round(shape.rx)"
+              @update:model-value="(v) => upd('rx', Math.max(0, Number(v)))" />
+            <q-input :dark="dark" dense outlined type="number" label="RY" :model-value="round(shape.ry)"
+              @update:model-value="(v) => upd('ry', Math.max(0, Number(v)))" />
+          </div>
+        </template>
+
+        <template v-else-if="shape.type === 'text'">
+          <q-input :dark="dark" dense outlined type="textarea" label="Текст" :model-value="shape.text" @update:model-value="(v) => upd('text', v)" />
+          <div class="grid2">
+            <q-input :dark="dark" dense outlined type="number" label="Размер" :model-value="round(shape.fontSize)"
+              @update:model-value="(v) => upd('fontSize', Math.max(1, Number(v)))" />
+            <q-input :dark="dark" dense outlined label="Шрифт" :model-value="shape.fontFamily" @update:model-value="(v) => upd('fontFamily', v)" />
+          </div>
+        </template>
+
+        <template v-else-if="shape.type === 'polyline' || shape.type === 'freehand'">
+          <div class="muted">Точек: {{ shape.points?.length || 0 }}</div>
+          <q-toggle v-if="shape.type === 'polyline'" :dark="dark" :model-value="shape.closed" label="Замкнутая"
+            @update:model-value="(v) => upd('closed', v)" />
+        </template>
+
+        <div class="row-block">
+          <span class="label">Поворот</span>
+          <div class="quick-row">
+            <q-btn v-for="deg in [0, 90, 180, 270]" :key="deg" dense outline size="sm" :label="`${deg}°`"
+              :color="Math.round(shape.rotation) === deg ? 'primary' : undefined" @click="upd('rotation', deg)" />
+          </div>
+        </div>
+
+        <div class="grid2">
+          <q-input :dark="dark" dense outlined type="color" label="Обводка" :model-value="shape.stroke"
+            @update:model-value="(v) => upd('stroke', v)" />
+          <q-input :dark="dark" dense outlined type="number" label="Толщина" step="0.5" min="0.5" :model-value="round(shape.strokeWidth)"
+            @update:model-value="(v) => upd('strokeWidth', Math.max(0.5, Number(v)))" />
+        </div>
+
+        <div v-if="supportsFill" class="row-block">
+          <span class="label">Заливка</span>
+          <div class="quick-row">
+            <q-input :dark="dark" dense outlined type="color" class="fill-input" :model-value="shape.fill === 'none' ? '#ffffff' : shape.fill"
+              @update:model-value="(v) => upd('fill', v)" />
+            <q-btn dense flat icon="format_color_reset" title="Без заливки" :color="shape.fill === 'none' ? 'primary' : undefined"
+              @click="upd('fill', 'none')" />
+          </div>
+        </div>
+      </template>
+
+      <div class="props-actions">
+        <q-btn dense outline icon="content_copy" label="Дублировать" @click="$emit('duplicate')" />
+        <q-btn dense outline icon="vertical_align_top" label="На передний план" @click="$emit('bring-front')" />
+        <q-btn dense outline icon="vertical_align_bottom" label="На задний план" @click="$emit('send-back')" />
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed } from 'vue';
+import { SHAPE_TYPES } from '../pages/ShapeLibrary.js';
+import { getDefinition } from '../pages/ComponentLibrary.js';
+
+const props = defineProps({
+  shape: { type: Object, default: null },
+  dark: { type: Boolean, default: false },
+  selectionCount: { type: Number, default: 0 },
+});
+
+const emit = defineEmits(['update', 'delete', 'duplicate', 'bring-front', 'send-back', 'edit-symbol']);
+
+const def = computed(() => (props.shape?.type === 'component' ? getDefinition(props.shape.componentType) : null));
+
+const typeName = computed(() => {
+  if (!props.shape) return '';
+  if (props.shape.type === 'component') return def.value?.name || 'Компонент';
+  return SHAPE_TYPES[props.shape.type] || props.shape.type;
+});
+
+const supportsFill = computed(() => ['rectangle', 'circle', 'ellipse', 'polyline'].includes(props.shape?.type));
+
+function round(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+}
+
+function upd(key, value) {
+  emit('update', { [key]: value });
+}
+</script>
+
+<style scoped>
+.properties-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.properties-panel.theme-dark {
+  background: #252526;
+  color: #e5e7eb;
+}
+
+.props-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+  flex-shrink: 0;
+}
+
+.title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #64748b;
+}
+
+.theme-dark .title {
+  color: #94a3b8;
+}
+
+.empty {
+  padding: 24px 12px;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.props-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.type-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1d4ed8;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.theme-dark .type-title {
+  color: #93c5fd;
+}
+
+.type-id {
+  font-size: 10px;
+  color: #94a3b8;
+  font-weight: 400;
+}
+
+.info-tag {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(37, 99, 235, 0.1);
+  color: #1d4ed8;
+}
+
+.theme-dark .info-tag {
+  background: rgba(96, 165, 250, 0.15);
+  color: #93c5fd;
+}
+
+.badge {
+  display: inline-block;
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 8px;
+  background: #dbeafe;
+  color: #1e40af;
+  margin-left: 5px;
+}
+
+.badge.warn {
+  background: #fde68a;
+  color: #92400e;
+}
+
+.grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.row-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.label {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.quick-row {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.full-btn {
+  width: 100%;
+  font-size: 11px;
+}
+
+.muted {
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.5;
+}
+
+.props-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.fill-input {
+  width: 60px;
+}
+</style>
