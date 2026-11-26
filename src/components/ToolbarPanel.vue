@@ -43,9 +43,9 @@
         @click="$emit('toggle-snap')" />
       <q-btn dense flat icon="tune" :title="toolTooltips.settings" @click="$emit('settings')" />
       <q-btn dense flat :icon="dark ? 'light_mode' : 'dark_mode'" :title="toolTooltips.toggleDark" @click="$emit('toggle-dark')" />
-    </div>
 
-    <div class="toolbar-row secondary">
+      <q-separator vertical inset />
+
       <template v-if="selectionCount > 1">
         <span class="ctrl-label">Выравнивание</span>
         <q-btn dense flat icon="align_horizontal_left" :title="toolTooltips.alignLeft" @click="$emit('align', 'left')" />
@@ -60,18 +60,14 @@
         <q-separator vertical inset />
         <q-btn dense flat icon="workspaces" :title="toolTooltips.group" @click="$emit('group')" />
         <q-btn dense flat icon="call_split" :title="toolTooltips.ungroup" @click="$emit('ungroup')" />
-        <q-separator vertical inset />
       </template>
-
-      <q-space />
-      <span class="hint-text">{{ workflowHint }}</span>
     </div>
   </div>
 </template>
 
 <script setup>
 import { computed } from 'vue';
-import { getToolbarTooltip, WORKFLOW_HINT } from './Tooltips';
+import { getToolbarTooltip } from './Tooltips';
 
 const props = defineProps({
   tool: { type: String, default: 'select' },
@@ -106,8 +102,6 @@ const tools = [
   { value: 'freehand', label: 'Кривая', icon: 'gesture', key: 'F' },
   { value: 'wire', label: 'Провод', icon: 'cable', key: 'W' },
 ];
-
-const workflowHint = WORKFLOW_HINT;
 
 const toolTooltips = computed(() => ({
   select: getToolbarTooltip('tool_select'),
@@ -167,11 +161,6 @@ const toolTooltips = computed(() => ({
   min-height: 42px;
 }
 
-.toolbar-row.secondary {
-  border-top: 1px solid rgba(148, 163, 184, 0.25);
-  min-height: 36px;
-}
-
 .tool-group :deep(.q-btn) {
   border-radius: 6px;
 }
@@ -213,8 +202,5 @@ const toolTooltips = computed(() => ({
   color: #cbd5e1;
 }
 
-.hint-text {
-  font-size: 11px;
-  color: #94a3b8;
-}
+
 </style>
