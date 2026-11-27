@@ -6,7 +6,7 @@
 //  • выделение, ручки, preview, ghost, привязки
 // ============================================================================
 
-import { getHandlesForShape } from './ShapeLibrary.js';
+import { getHandlesForShape, getPrefixHandle } from './ShapeLibrary.js';
 import { getDefinition, drawComponentElements, getElements } from './ComponentLibrary.js';
 
 function isDarkColor(color) {
@@ -312,6 +312,9 @@ export class CanvasRenderer {
         ctx.strokeRect(handle.x - size / 2, handle.y - size / 2, size, size);
       }
     }
+
+    // Ручка префикса
+    this.drawPrefixHandle(ctx, shape);
   }
 
   drawSnapPoint(ctx) {
@@ -331,6 +334,50 @@ export class CanvasRenderer {
     ctx.lineTo(this.snapPoint.x, this.snapPoint.y + r * 1.6);
     ctx.stroke();
     ctx.restore();
+  }
+
+  // -------------------------------------------------------------------------
+  // Ручка префикса — отрисовка (вынесена в отдельный метод)
+  // -------------------------------------------------------------------------
+  drawPrefixHandle(ctx, shape) {
+    const prefixHandle = getPrefixHandle(shape, this.scale);
+    if (!prefixHandle) return;
+    const phCenter = { x: prefixHandle.x, y: prefixHandle.y };
+    const phR = 7 / this.scale;
+    const phStroke = 1.5 / this.scale;
+    const isHovered = this.hoveredElement && this.hoveredElement.id === shape.id;
+
+    ctx.save();
+    if (isHovered) {
+      ctx.shadowColor = 'rgba(245, 158, 11, 0.5)';
+      ctx.shadowBlur = 8 / this.scale;
+    } else {
+      ctx.shadowColor = 'rgba(245, 158, 11, 0.3)';
+      ctx.shadowBlur = 5 / this.scale;
+    }
+    ctx.strokeStyle = isHovered ? '#fbbf24' : '#f59e0b';
+    ctx.lineWidth = phStroke;
+    ctx.beginPath();
+    ctx.arc(phCenter.x, phCenter.y, phR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Иконка — два треугольника (вверх/вниз)
+    const isDark = this.isDark();
+    ctx.fillStyle = isHovered ? '#fbbf24' : '#f59e0b';
+    const s = phR * 0.45;
+    ctx.beginPath();
+    ctx.moveTo(phCenter.x, phCenter.y - s);
+    ctx.lineTo(phCenter.x - s * 0.6, phCenter.y);
+    ctx.lineTo(phCenter.x + s * 0.6, phCenter.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(phCenter.x, phCenter.y + s);
+    ctx.lineTo(phCenter.x - s * 0.6, phCenter.y);
+    ctx.lineTo(phCenter.x + s * 0.6, phCenter.y);
+    ctx.closePath();
+    ctx.fill();
   }
 
   drawSelectionRect(ctx) {

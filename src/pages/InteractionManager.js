@@ -17,6 +17,7 @@ import {
   FreehandShape,
   createShapeFromJSON,
   getHandlesForShape,
+  getPrefixHandle,
   getNextShapeId,
   closestPointOnPolyline,
 } from './ShapeLibrary.js';
@@ -59,6 +60,7 @@ export class InteractionManager {
 
     this.resizing = null;
     this.rotating = null;
+    this.prefixDragging = null;
     this.waypointDrag = null;
     this.wireSegmentDrag = null;
     this.pendingWire = null;
@@ -175,6 +177,33 @@ export class InteractionManager {
     return null;
   }
 
+  hitPrefix(world) {
+    const selected = this.getSelected();
+    if (selected.length === 1 && selected[0].type === 'component') {
+      const handle = getPrefixHandle(selected[0], this.scale);
+      if (handle) {
+        if (Math.hypot(handle.x - world.x, handle.y - world.y) <= handle.hitRadius) {
+          return { shape: selected[0] };
+        }
+      }
+    }
+    return null;
+  }
+
+  findComponentByPrefix(world) {
+    const shapes = this.deps.layerManager.getInteractiveShapes();
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const shape = shapes[i];
+      if (shape.type !== 'component') continue;
+      const handle = getPrefixHandle(shape, this.scale);
+      if (!handle) continue;
+      if (Math.hypot(handle.x - world.x, handle.y - world.y) <= handle.hitRadius) {
+        return shape;
+      }
+    }
+    return null;
+  }
+
   hitWaypoint(world) {
     const selected = this.getSelected();
     const tolerance = 8 / this.scale;
@@ -261,6 +290,21 @@ export class InteractionManager {
       return;
     }
     if (tool === 'select') {
+      // Проверяем клик по префиксу выделенного
+      const prefixHit = this.hitPrefix(world);
+      if (prefixHit) {
+        this.deps.onBeforeChange?.();
+        this.startPrefixDrag(prefixHit.shape, world);
+        return;
+      }
+      // Клик по префиксу невыделенного — выделить и начать drag
+      const prefixShape = this.findComponentByPrefix(world);
+      if (prefixShape) {
+        this.deps.onBeforeChange?.();
+        this.setSelection([prefixShape]);
+        this.startPrefixDrag(prefixShape, world);
+        return;
+      }
       this.handleSelectDown(e, world);
       return;
     }
@@ -311,6 +355,11 @@ export class InteractionManager {
       return;
     }
 
+    if (this.prefixDragging) {
+      this.updatePrefixDrag(world);
+      return;
+    }
+
     if (this.dragging) {
       this.updateDrag(world, e.shiftKey);
       return;
@@ -335,13 +384,18 @@ export class InteractionManager {
     } else {
       const terminal = this.findTerminalAt(world);
       const handle = this.hitHandle(world);
+      const prefixHit = this.hitPrefix(world);
       const shape = this.findShapeAt(world);
+      const prefixShape = this.findComponentByPrefix(world);
       let cursor = 'default';
+      let hovered = null;
       if (terminal) cursor = 'crosshair';
-      else if (handle) cursor = HANDLE_CURSORS[handle.name] || 'move';
-      else if (shape) cursor = 'move';
+      else if (handle) { cursor = HANDLE_CURSORS[handle.name] || 'move'; hovered = handle.shape; }
+      else if (prefixHit) { cursor = 'grab'; hovered = prefixHit.shape; }
+      else if (prefixShape) { cursor = 'grab'; hovered = prefixShape; }
+      else if (shape) { cursor = 'move'; hovered = shape; }
       this.setCursor(cursor);
-      this.renderer.setHovered(shape);
+      this.renderer.setHovered(hovered);
     }
 
     this.onChange();
@@ -392,6 +446,12 @@ export class InteractionManager {
       this.onChange();
       return;
     }
+    if (this.prefixDragging) {
+      this.prefixDragging = null;
+      this.setCursor('default');
+      this.onChange();
+      return;
+    }
     if (this.dragging) {
       this.dragging = false;
       this.dragItems = [];
@@ -418,6 +478,7 @@ export class InteractionManager {
     }
     if (this.resizing) this.resizing = null;
     if (this.rotating) this.rotating = null;
+    if (this.prefixDragging) this.prefixDragging = null;
     if (this.waypointDrag) this.waypointDrag = null;
     if (this.wireSegmentDrag) this.wireSegmentDrag = null;
     if (this.selecting) {
@@ -705,6 +766,35 @@ export class InteractionManager {
     let deg = startRotation + ((angle - startAngle) * 180) / Math.PI;
     if (shiftKey) deg = Math.round(deg / 15) * 15;
     shape.rotation = deg;
+    this.onChange();
+  }
+
+  // -------------------------------------------------------------------------
+  // Перемещение префикса
+  // -------------------------------------------------------------------------
+  startPrefixDrag(shape, world) {
+    const pos = shape.getPrefixPosition();
+    this.prefixDragging = {
+      shape,
+      startWorld: { x: world.x, y: world.y },
+      startPrefixX: pos.x,
+      startPrefixY: pos.y,
+    };
+    this.setCursor('grabbing');
+  }
+
+  updatePrefixDrag(world) {
+    const state = this.prefixDragging;
+    if (!state) return;
+    const { shape, startWorld, startPrefixX, startPrefixY } = state;
+    // Мировая позиция префикса = начальная + дельта мыши (без поворота)
+    const newPx = startPrefixX + (world.x - startWorld.x);
+    const newPy = startPrefixY + (world.y - startWorld.y);
+    const def = shape.getDef();
+    const baseY = def ? def.labelY : 20;
+    // Вычисляем новый оффсет относительно позиции компонента
+    shape.prefixOffsetX = newPx - shape.x;
+    shape.prefixOffsetY = newPy - shape.y - baseY;
     this.onChange();
   }
 
@@ -1083,6 +1173,7 @@ export class InteractionManager {
     this.pendingComponentType = null;
     this.resizing = null;
     this.rotating = null;
+    this.prefixDragging = null;
     this.waypointDrag = null;
     this.wireSegmentDrag = null;
     this.dragging = false;

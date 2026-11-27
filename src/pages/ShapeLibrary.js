@@ -700,6 +700,8 @@ export class ComponentShape extends Shape {
     this.componentType = componentType;
     this.label = data.label || '';
     this.value = data.value || '';
+    this.prefixOffsetX = Number(data.prefixOffsetX) || 0;
+    this.prefixOffsetY = Number(data.prefixOffsetY) || 0;
     this.closed = data.closed === true;
     this.fill = 'none';
     this.strokeWidth = data.strokeWidth !== undefined ? Number(data.strokeWidth) : 2;
@@ -710,6 +712,16 @@ export class ComponentShape extends Shape {
 
   getDef() {
     return getDefinition(this.componentType);
+  }
+
+  getPrefixPosition() {
+    // Позиция метки в мировых координатах (без поворота)
+    const def = this.getDef();
+    const baseY = def ? def.labelY : 20;
+    return {
+      x: this.x + (this.prefixOffsetX || 0),
+      y: this.y + baseY + (this.prefixOffsetY || 0),
+    };
   }
 
   getBounds() {
@@ -783,14 +795,17 @@ export class ComponentShape extends Shape {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.fillStyle = labelColor;
+    const baseY = def.labelY;
+    const ox = this.prefixOffsetX || 0;
+    const oy = this.prefixOffsetY || 0;
     if (this.label) {
       ctx.font = '600 12px sans-serif';
-      ctx.fillText(this.label, 0, def.labelY);
+      ctx.fillText(this.label, ox, baseY + oy);
     }
     if (this.value) {
       ctx.font = '11px sans-serif';
       ctx.fillStyle = valueColor;
-      ctx.fillText(this.value, 0, def.labelY + 13);
+      ctx.fillText(this.value, ox, baseY + oy + 13);
     }
 
     ctx.restore();
@@ -817,6 +832,8 @@ export class ComponentShape extends Shape {
     if (data.componentType) this.componentType = data.componentType;
     if (data.label !== undefined) this.label = data.label;
     if (data.value !== undefined) this.value = data.value;
+    if (data.prefixOffsetX !== undefined) this.prefixOffsetX = Number(data.prefixOffsetX);
+    if (data.prefixOffsetY !== undefined) this.prefixOffsetY = Number(data.prefixOffsetY);
     if (data.closed !== undefined) this.closed = !!data.closed;
   }
 
@@ -826,6 +843,8 @@ export class ComponentShape extends Shape {
       componentType: this.componentType,
       label: this.label,
       value: this.value,
+      prefixOffsetX: this.prefixOffsetX,
+      prefixOffsetY: this.prefixOffsetY,
       closed: this.closed,
     };
   }
@@ -1033,4 +1052,16 @@ export function getHandlesForShape(shape, scale = 1) {
   const handles = getShapeHandles(shape, scale);
   if (shape.type === 'component') return handles.filter((h) => h.name === 'rot');
   return handles;
+}
+
+export function getPrefixHandle(shape, scale = 1) {
+  if (!shape || shape.type !== 'component') return null;
+  const pos = shape.getPrefixPosition();
+  const size = 10 / (scale || 1);
+  return {
+    name: 'prefix',
+    x: pos.x,
+    y: pos.y,
+    hitRadius: size * 2,
+  };
 }
