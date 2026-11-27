@@ -341,7 +341,7 @@ export class InteractionManager {
     }
 
     if (this.wireSegmentDrag) {
-      this.updateWireSegmentDrag(world, e.shiftKey);
+      this.updateWireSegmentDrag(world);
       return;
     }
 
@@ -586,8 +586,9 @@ export class InteractionManager {
       if (next.length) {
         this.deps.onBeforeChange?.();
         if (e.altKey) this.duplicateSelectionForDrag();
-        if (next.length === 1 && next[0].type === 'wire') this.startWireSegmentDrag(next[0], world);
-        else this.startDrag(world);
+        if (next.length === 1 && next[0].type === 'wire') {
+          this.startWireSegmentDrag(next[0], world);
+        } else this.startDrag(world);
       }
       return;
     }
@@ -859,7 +860,7 @@ export class InteractionManager {
     this.onChange();
   }
 
-  // ---- Ортогональное смещение сегмента провода (без видимых точек) ----
+  // ---- Перемещение сегмента провода (как в Компас-Электрик) ----
 
   startWireSegmentDrag(wire, world) {
     const points = wire.getPoints();
