@@ -47,6 +47,7 @@ export const SNAP_LABELS = {
   center: 'центр фигуры',
   terminal: 'терминал компонента',
   intersection: 'пересечение',
+  waypoint: 'точка изгиба провода',
   default: '—',
 };
 

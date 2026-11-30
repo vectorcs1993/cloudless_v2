@@ -67,6 +67,11 @@ export class InteractionManager {
   // Состояние перетаскивания точки изгиба
   this.waypointDragging = null;
 
+  // Состояние snap для drag
+  this.dragInSnap = false; // true когда уже в snap-режиме
+  this.dragSnapLastDx = 0; // последнее snap-смещение (для применения)
+  this.dragSnapLastDy = 0;
+
     this._middleButtonPressed = false;
 
     this._cursor = 'default';
@@ -77,10 +82,6 @@ export class InteractionManager {
   // -------------------------------------------------------------------------
   get scale() {
     return this.options.scale.value || 1;
-  }
-
-  get snapStep() {
-    return this.options.snapStep?.value || this.options.gridStep.value || 50;
   }
 
   world(e) {
@@ -100,6 +101,12 @@ export class InteractionManager {
     const result = this.deps.snapper.snap(world.x, world.y, excludeIds, this.scale);
     this.renderer.setSnapPoint(result.snapped ? result : null);
     this.deps.onSnap?.(result);
+    return { x: result.x, y: result.y, snapped: result.snapped, type: result.type };
+  }
+
+  // Универсальная привязка для waypoints (единая система для всех объектов)
+  snapToWorld(world, excludeIds = []) {
+    const result = this.deps.snapper.snap(world.x, world.y, excludeIds, this.scale);
     return { x: result.x, y: result.y, snapped: result.snapped, type: result.type };
   }
 
@@ -252,8 +259,10 @@ export class InteractionManager {
     this.cancel();
     this.pendingComponentType = type;
     this.setCursor('copy');
-    // Начальная позиция — привязка к сетке
-    const snapped = this.snap({ x: 0, y: 0 });
+    // Начальная позиция — привязка ближайшего терминала к сетке
+    const def = this.deps.getDefinition?.(type);
+    const terminals = def ? def.terminals : [];
+    const snapped = this.deps.snapper.snapComponentToTerminal(0, 0, terminals, [], this.scale);
     this.renderer.setGhost({ type, x: snapped.x, y: snapped.y });
     this.onChange();
   }
@@ -263,8 +272,10 @@ export class InteractionManager {
     this.pendingComponentType = null;
     this.renderer.setGhost(null);
     this.setCursor('default');
-    // Полная привязка как при рисовании
-    const snapped = this.snap(world);
+    // Привязка ближайшего терминала компонента к статическим точкам
+    const def = this.deps.getDefinition?.(type);
+    const terminals = def ? def.terminals : [];
+    const snapped = this.deps.snapper.snapComponentToTerminal(world.x, world.y, terminals, [], this.scale);
     this.deps.placeComponent?.(type, snapped.x, snapped.y);
     this.onChange();
   }
@@ -326,7 +337,9 @@ export class InteractionManager {
     this.deps.onCursorMove?.(world);
 
     if (this.pendingComponentType) {
-      const snapped = this.snap(world);
+      const def = this.deps.getDefinition?.(this.pendingComponentType);
+      const terminals = def ? def.terminals : [];
+      const snapped = this.deps.snapper.snapComponentToTerminal(world.x, world.y, terminals, [], this.scale);
       this.renderer.setGhost({
         type: this.pendingComponentType,
         x: snapped.x,
@@ -471,6 +484,8 @@ export class InteractionManager {
       this.dragging = false;
       this.dragItems = [];
       this.dragIds = [];
+      this.dragInSnap = false;
+      this.dragSnapType = null;
       this.setCursor('default');
       this.onChange();
       return;
@@ -491,6 +506,8 @@ export class InteractionManager {
       this.dragging = false;
       this.dragItems = [];
       this.dragIds = [];
+      this.dragInSnap = false;
+      this.dragSnapType = null;
     }
     if (this.resizing) this.resizing = null;
     if (this.rotating) this.rotating = null;
@@ -684,19 +701,13 @@ export class InteractionManager {
     this.dragItems = selected.map((shape) => {
       const json = shape.toJSON();
       const bounds = shape.getAABB ? shape.getAABB() : shape.getBounds();
-      // Точка привязки: для компонента — позиция установки (x, y), для остальных — центр bounds
       let snapPoint;
       if (shape.type === 'component') {
         snapPoint = { x: shape.x, y: shape.y };
       } else {
         snapPoint = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
       }
-      return {
-        shape,
-        json,
-        center: { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 },
-        snapPoint,
-      };
+      return { shape, json, center: { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }, snapPoint };
     });
     this.setCursor('grabbing');
   }
@@ -711,15 +722,51 @@ export class InteractionManager {
       else dx = 0;
     }
 
-    // Привязка по точке привязки первой фигуры (компонент: (x,y), остальные: центр)
-    const ref = this.dragItems.find((item) => item.shape.type !== 'wire') || this.dragItems[0];
-    if (ref) {
-      const desired = { x: ref.snapPoint.x + dx, y: ref.snapPoint.y + dy };
-      const snapped = this.deps.snapper.snap(desired.x, desired.y, this.dragIds, this.scale);
-      if (snapped.snapped) {
-        dx += snapped.x - desired.x;
-        dy += snapped.y - desired.y;
+    // Магнитная привязка: ищем ближайшую пару snap-точек
+    // Откатываем фигуры к исходному состоянию, чтобы snap-точки были в одном кадре
+    for (const item of this.dragItems) {
+      item.shape.loadFromJSON(item.json);
+    }
+
+    // Теперь берём snap-точки из фигур (они в исходном положении)
+    const allShapes = this.deps.layerManager.getAllShapes();
+    const staticShapes = allShapes.filter((s) => !this.dragIds.includes(s.id));
+    const dragSnapPoints = this.dragItems.flatMap((item) => {
+      const pts = item.shape.getSnapPoints ? item.shape.getSnapPoints() : [];
+      // Смещаем snap-точки на dx/dy от мыши
+      return pts.map((p) => ({ x: p.x + dx, y: p.y + dy, type: p.type }));
+    });
+
+    const snapResult = this.deps.snapper.snapDrag(
+      dragSnapPoints,
+      staticShapes,
+      this.dragIds,
+      this.scale,
+      world
+    );
+
+    // Привязка: применяем snapResult.dx/dy каждый кадр.
+    // Hysteresis: входим когда snapped=true, выходим когда snapped=false несколько кадров подряд.
+    if (snapResult.snapped) {
+      this.dragInSnap = true;
+      this.dragSnapLastDx = snapResult.dx;
+      this.dragSnapLastDy = snapResult.dy;
+    } else if (this.dragInSnap) {
+      // Snap слетел — выходим с задержкой
+      // Считаем кадры, когда snap был "почти" активен
+      if (this.dragSnapNoFrame === undefined) this.dragSnapNoFrame = 0;
+      this.dragSnapNoFrame++;
+      if (this.dragSnapNoFrame > 3) {
+        this.dragInSnap = false;
+        this.dragSnapNoFrame = 0;
       }
+    } else {
+      this.dragSnapNoFrame = 0;
+    }
+
+    if (this.dragInSnap) {
+      dx += this.dragSnapLastDx;
+      dy += this.dragSnapLastDy;
     }
 
     for (const item of this.dragItems) {
@@ -852,25 +899,20 @@ export class InteractionManager {
     const state = this.waypointDragging;
     if (!state) return;
     const { shape, waypointIndex, startWorld, startWpX, startWpY } = state;
-    const step = this.snapStep;
-    // Новая позиция с привязкой к сетке
-    const newX = this.snapValue(startWpX + (world.x - startWorld.x), step);
-    const newY = this.snapValue(startWpY + (world.y - startWorld.y), step);
-    shape.waypoints[waypointIndex] = { x: newX, y: newY };
+    // Универсальная привязка — та же система, что для всех объектов
+    const snapped = this.snapToWorld({ x: startWpX + (world.x - startWorld.x), y: startWpY + (world.y - startWorld.y) });
+    shape.waypoints[waypointIndex] = { x: snapped.x, y: snapped.y };
     this.onChange();
   }
 
   addWaypointOnWire(wire, world) {
     if (!wire || wire.type !== 'wire') return;
-    const step = this.snapStep;
-    const snapped = {
-      x: this.snapValue(world.x, step),
-      y: this.snapValue(world.y, step),
-    };
+    // Универсальная привязка — та же система, что для всех объектов
+    const snapped = this.snapToWorld(world);
     // Проверяем, нет ли уже точки в этом месте
     if (wire.waypoints) {
       for (const wp of wire.waypoints) {
-        if (Math.abs(wp.x - snapped.x) < step * 0.5 && Math.abs(wp.y - snapped.y) < step * 0.5) {
+        if (Math.abs(wp.x - snapped.x) < 5 && Math.abs(wp.y - snapped.y) < 5) {
           return; // Уже есть
         }
       }
@@ -1234,6 +1276,8 @@ export class InteractionManager {
     this.rotating = null;
     this.prefixDragging = null;
     this.waypointDragging = null;
+    this.dragSnapOffset = null;
+    this.dragSnapType = null;
     this.dragging = false;
     this.dragItems = [];
     this.dragIds = [];

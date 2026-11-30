@@ -399,7 +399,7 @@ const history = new HistoryManager(150);
 const snapper = new EndpointSnapper(
   () => layerManager.getAllShapes(),
   () => ({
-    gridStep: snapStep.value,
+    gridStep: gridStep.value,
     snapDistance: snapDistance.value,
     snapToGrid: snapEnabled.value && snapToGrid.value,
     snapToEndpoints: snapEnabled.value && snapToEndpoints.value,
@@ -432,8 +432,6 @@ const renderOptions = {
 const interactionOptions = {
   ...renderOptions,
   tool: currentTool,
-  snapStep,
-  snapDistance,
   currentStroke,
   currentFill,
   currentStrokeWidth,
@@ -544,6 +542,7 @@ const interactionDeps = {
   layerManager,
   groupManager,
   snapper,
+  getDefinition,
   onBeforeChange: () => pushHistory(),
   onChange: () => scheduleRender(),
   onSelectionChange: (shapes) => {
@@ -563,6 +562,18 @@ const interactionDeps = {
   toggleSwitch,
   addJunctionOnWire,
   editText,
+  // Универсальная привязка для waypoints (единая система для всех объектов)
+  snapToWorld: (world, excludeIds = []) => {
+    const result = snapper.snap(world.x, world.y, excludeIds, scale.value);
+    // Обновляем status bar
+    if (result.snapped) {
+      renderer?.setSnapPoint(result);
+    } else {
+      renderer?.setSnapPoint(null);
+    }
+    return result;
+  },
+  getGridStep: () => gridStep.value,
 };
 
 // ===========================================================================
@@ -617,7 +628,7 @@ function createWire(refA, refB) {
   const freeRef = refA.shapeId === undefined ? refA : (refB.shapeId === undefined ? refB : null);
   const otherRef = freeRef ? refB : refA;
   if (freeRef) {
-    const step = snapStep.value || 10;
+    const step = gridStep.value || 50;
     const fx = Math.round(freeRef.x / step) * step;
     const fy = Math.round(freeRef.y / step) * step;
     let hitWire = null;
@@ -697,7 +708,7 @@ function addJunctionOnWire(wire, world) {
   const points = wire.getPoints();
   if (points.length < 2) return;
   const closest = closestPointOnPolyline(world, points);
-  const step = snapStep.value || 10;
+  const step = gridStep.value || 50;
   const actualX = closest.point.x;
   const actualY = closest.point.y;
   const jx = Math.round(actualX / step) * step;
@@ -740,7 +751,7 @@ function onCreateJunction() {
 function onAddWaypoint() {
   if (!selectedShape.value || selectedShape.value.type !== 'wire') return;
   const wire = selectedShape.value;
-  const step = snapStep.value;
+  const step = gridStep.value || 50;
   // Добавляем точку в центр bounding box провода
   const b = wire.getBounds();
   const world = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
@@ -1450,7 +1461,8 @@ function onDrop(e) {
   const type = e.dataTransfer?.getData('text/plain');
   if (!type || !getDefinition(type)) return;
   const world = renderer.screenToWorld(e.clientX, e.clientY);
-  const snap = snapper.snap(world.x, world.y, [], renderer.scale);
+  const def = getDefinition(type);
+  const snap = snapper.snapComponentToTerminal(world.x, world.y, def.terminals, [], renderer.scale);
   placeComponent(type, snap.x, snap.y);
 }
 

@@ -111,7 +111,7 @@ export class EndpointSnapper {
       for (const shape of shapes) {
         const points = shape.getSnapPoints ? shape.getSnapPoints() : [];
         for (const p of points) {
-          if ((p.type === 'endpoint' || p.type === 'terminal' || p.type === 'corner') && !opt.snapToEndpoints) continue;
+          if ((p.type === 'endpoint' || p.type === 'terminal' || p.type === 'corner' || p.type === 'waypoint') && !opt.snapToEndpoints) continue;
           if (p.type === 'midpoint' && !opt.snapToMidpoint) continue;
           if (p.type === 'center' && !opt.snapToCenter) continue;
           consider(p.x, p.y, p.type, shape.id);
@@ -129,6 +129,139 @@ export class EndpointSnapper {
       return { x: best.x, y: best.y, snapped: true, type: best.type, target: best.target };
     }
     return { x, y, snapped: false, type: null, target: null };
+  }
+
+  // -------------------------------------------------------------------------
+  // Привязка при перетаскивании — "магнит" между snap-точками
+  // dragSnapPoints — snap-точки перетаскиваемых фигур (с учётом текущего dx/dy мыши)
+  // cursorWorld — мировые координаты курсора (для определения ближайшего терминала компонента)
+  // Возвращает dx/dy — смещение, которое нужно прибавить к текущему dx/dy мыши
+  // -------------------------------------------------------------------------
+  snapDrag(dragSnapPoints, staticShapes, excludeIds = [], scale = 1, cursorWorld = null) {
+    const opt = this.options();
+    const tolerance = opt.snapDistance / (scale || 1);
+    const excluded = new Set(excludeIds || []);
+
+    let bestDx = 0;
+    let bestDy = 0;
+    let bestDist = Infinity;
+    let snapped = false;
+    let bestStaticPt = null; // { x, y } — координаты лучшей статической точки
+
+    // 1. Разделяем drag-точки: терминалы и остальные
+    const dragTerminals = [];
+    const dragOtherPoints = [];
+    for (const p of dragSnapPoints) {
+      if (p.type === 'terminal') {
+        dragTerminals.push(p);
+      } else {
+        dragOtherPoints.push(p);
+      }
+    }
+
+    // 2. Определяем ближайший к курсору терминал перетаскиваемого компонента
+    let nearestDragTerminal = null;
+    if (cursorWorld && dragTerminals.length > 0) {
+      let minDist = Infinity;
+      for (const t of dragTerminals) {
+        const d = Math.hypot(t.x - cursorWorld.x, t.y - cursorWorld.y);
+        if (d < minDist) {
+          minDist = d;
+          nearestDragTerminal = t;
+        }
+      }
+    }
+
+    // 3. Snap-точки статических фигур
+    const staticSnapPoints = [];
+    const staticTerminals = [];
+    for (const shape of staticShapes) {
+      if (!shape || !shape.visible || excluded.has(shape.id)) continue;
+      const pts = shape.getSnapPoints ? shape.getSnapPoints() : [];
+      for (const p of pts) {
+        if (p.type === 'midpoint' && !opt.snapToMidpoint) continue;
+        if (p.type === 'center' && !opt.snapToCenter) continue;
+        if ((p.type === 'endpoint' || p.type === 'terminal' || p.type === 'corner' || p.type === 'waypoint') && !opt.snapToEndpoints) continue;
+        staticSnapPoints.push(p);
+        if (p.type === 'terminal') {
+          staticTerminals.push(p);
+        }
+      }
+    }
+
+    // 4. ПЕРЕДВИГ: приоритетное примагничивание ближайшего к курсору терминала
+    // Nearest terminal → проверяем против ВСЕХ статических точек (терминалы, углы, концы)
+    if (nearestDragTerminal) {
+      for (const statPt of staticSnapPoints) {
+        const dx = statPt.x - nearestDragTerminal.x;
+        const dy = statPt.y - nearestDragTerminal.y;
+        const d = Math.hypot(dx, dy);
+        if (d < tolerance && d < bestDist) {
+          bestDist = d;
+          bestDx = dx;
+          bestDy = dy;
+          snapped = true;
+          bestStaticPt = { x: statPt.x, y: statPt.y };
+        }
+      }
+    }
+
+    // 5. Остальные терминалы перетаскиваемого компонента → только против не-терминалов статических
+    // (терминал-терминал уже проверен в шаге 4)
+    if (nearestDragTerminal) {
+      for (const dragPt of dragTerminals) {
+        if (dragPt === nearestDragTerminal) continue;
+        for (const statPt of staticSnapPoints) {
+          if (statPt.type === 'terminal') continue;
+          const dx = statPt.x - dragPt.x;
+          const dy = statPt.y - dragPt.y;
+          const d = Math.hypot(dx, dy);
+          if (d < tolerance && d < bestDist) {
+            bestDist = d;
+            bestDx = dx;
+            bestDy = dy;
+            snapped = true;
+            bestStaticPt = { x: statPt.x, y: statPt.y };
+          }
+        }
+      }
+    } else {
+      // Нет терминалов — обычная проверка всех точек
+      for (const dragPt of dragSnapPoints) {
+        for (const statPt of staticSnapPoints) {
+          const dx = statPt.x - dragPt.x;
+          const dy = statPt.y - dragPt.y;
+          const d = Math.hypot(dx, dy);
+          if (d < tolerance && d < bestDist) {
+            bestDist = d;
+            bestDx = dx;
+            bestDy = dy;
+            snapped = true;
+            bestStaticPt = { x: statPt.x, y: statPt.y };
+          }
+        }
+      }
+    }
+
+    // 6. Если нет совпадений по точкам — привязка к сетке (fallback)
+    if (!snapped && opt.snapToGrid && dragSnapPoints.length > 0) {
+      const step = opt.gridStep || 50;
+      let totalDx = 0;
+      let totalDy = 0;
+      for (const dragPt of dragSnapPoints) {
+        const gx = Math.round(dragPt.x / step) * step;
+        const gy = Math.round(dragPt.y / step) * step;
+        totalDx += gx - dragPt.x;
+        totalDy += gy - dragPt.y;
+      }
+      totalDx /= dragSnapPoints.length;
+      totalDy /= dragSnapPoints.length;
+      bestDx = totalDx;
+      bestDy = totalDy;
+      snapped = true;
+    }
+
+    return { dx: bestDx, dy: bestDy, snapped, snapType: snapped ? 'drag' : null, staticPt: bestStaticPt, bestDist: bestDist };
   }
 
   // -------------------------------------------------------------------------
@@ -164,9 +297,10 @@ export class EndpointSnapper {
       for (const shape of shapes) {
         const points = shape.getSnapPoints ? shape.getSnapPoints() : [];
         for (const p of points) {
-          if ((p.type === 'endpoint' || p.type === 'terminal' || p.type === 'corner') && !opt.snapToEndpoints) continue;
           if (p.type === 'midpoint' && !opt.snapToMidpoint) continue;
           if (p.type === 'center' && !opt.snapToCenter) continue;
+          // endpoint, terminal, corner, waypoint — всегда учитываются при snapToEndpoints
+          if ((p.type === 'endpoint' || p.type === 'terminal' || p.type === 'corner' || p.type === 'waypoint') && !opt.snapToEndpoints) continue;
           const d = Math.hypot(p.x - x, p.y - y);
           consider(p.x, p.y, p.type, d);
         }
@@ -185,6 +319,92 @@ export class EndpointSnapper {
       return { x: best.x, y: best.y, snapped: true, type: best.type, target: best.target };
     }
     return { x, y, snapped: false, type: null, target: null };
+  }
+
+  // -------------------------------------------------------------------------
+  // Привязка при размещении нового компонента — "магнит" ближайшего терминала
+  // cursorX/cursorY — мировые координаты курсора
+  // terminals — массив {x, y} терминалов компонента в ЛОКАЛЬНЫХ координатах
+  //
+  // Алгоритм:
+  //   1. Находим ближайший к курсору терминал компонента (по минимальному
+  //      смещению origin: origin = cursor - terminal, ищем min |origin|)
+  //   2. Ищем ближайшую статическую точку к КУРСОРУ
+  //   3. Если найдена — ставим origin = staticPt - nearestTerm
+  //      (ближайший терминал компонента примагнитится к staticPt)
+  //   4. Иначе — привязка к сетке по курсору
+  // -------------------------------------------------------------------------
+  snapComponentToTerminal(cursorX, cursorY, terminals = [], excludeIds = [], scale = 1) {
+    const opt = this.options();
+    const tolerance = opt.snapDistance / (scale || 1);
+    const excluded = new Set(excludeIds || []);
+
+    // 1. Ближайший к курсору терминал
+    //    Для каждого терминала: origin = cursor - terminal, ищем min dist(origin, 0)
+    let nearestTerm = null;
+    let nearestDist = Infinity;
+    for (const t of terminals) {
+      const d = Math.hypot(cursorX - t.x, cursorY - t.y);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearestTerm = t;
+      }
+    }
+
+    if (!nearestTerm) {
+      return { x: cursorX, y: cursorY, snapped: false, type: null };
+    }
+
+    // 2. Snap-точки статических фигур
+    const shapes = (this.getShapes ? this.getShapes() : []).filter(
+      (s) => s && s.visible && !excluded.has(s.id)
+    );
+
+    const staticSnapPoints = [];
+    for (const shape of shapes) {
+      const pts = shape.getSnapPoints ? shape.getSnapPoints() : [];
+      for (const p of pts) {
+        if (p.type === 'midpoint' && !opt.snapToMidpoint) continue;
+        if (p.type === 'center' && !opt.snapToCenter) continue;
+        if ((p.type === 'endpoint' || p.type === 'terminal' || p.type === 'corner' || p.type === 'waypoint') && !opt.snapToEndpoints) continue;
+        staticSnapPoints.push(p);
+      }
+    }
+
+    // 3. Ближайшая статическая точка к КУРСОРУ
+    //    Если курсор рядом — примагничиваем ближайший терминал компонента к ней
+    let bestSnapX = 0;
+    let bestSnapY = 0;
+    let bestDist = Infinity;
+    let snapped = false;
+    let snapType = null;
+
+    for (const statPt of staticSnapPoints) {
+      const d = Math.hypot(statPt.x - cursorX, statPt.y - cursorY);
+      if (d < tolerance && d < bestDist) {
+        bestDist = d;
+        bestSnapX = statPt.x;
+        bestSnapY = statPt.y;
+        snapped = true;
+        snapType = statPt.type;
+      }
+    }
+
+    if (snapped) {
+      // Примагничиваем ближайший терминал к staticPt
+      // origin = staticPt - terminal (локальные координаты)
+      return { x: bestSnapX - nearestTerm.x, y: bestSnapY - nearestTerm.y, snapped, type: snapType };
+    }
+
+    // 4. Если нет совпадений — привязка к сетке по курсору
+    if (opt.snapToGrid) {
+      const step = opt.gridStep || 50;
+      const gx = Math.round(cursorX / step) * step;
+      const gy = Math.round(cursorY / step) * step;
+      return { x: gx, y: gy, snapped: false, type: 'grid' };
+    }
+
+    return { x: cursorX, y: cursorY, snapped: false, type: null };
   }
 }
 
