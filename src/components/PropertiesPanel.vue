@@ -50,12 +50,20 @@
       <!-- Провод -->
       <template v-else-if="shape.type === 'wire'">
         <div class="info-tag">Провод</div>
-        <div class="muted" :title="getPropsTooltip('wireHint')">
-          Тяните средний сегмент провода:<br>
-          вертикальный — двигается по X,<br>
-          горизонтальный — по Y.<br>
-          Маршрут остаётся ортогональным.
+        <div class="muted">
+          Клик по проводу в режиме «Провод» — начало от точки.<br>
+          Клик по проводу в режиме выделения — создать узел.<br>
+          Двойной клик по проводу — добавить точку изгиба.<br>
+          Выделите точку изгиба и перетащите.<br>
+          Delete — удалить точку изгиба.
         </div>
+        <div class="row-block">
+          <span class="label">Точки изгиба: {{ shape.waypoints?.length || 0 }}</span>
+        </div>
+        <q-btn dense outline color="primary" icon="link" label="Создать узел" class="full-btn"
+          @click="$emit('create-junction')" />
+        <q-btn dense outline color="secondary" icon="add_circle" label="Добавить точку изгиба" class="full-btn"
+          @click="$emit('add-waypoint')" />
       </template>
 
       <!-- Примитивы -->
@@ -177,7 +185,7 @@ const props = defineProps({
   selectionCount: { type: Number, default: 0 },
 });
 
-const emit = defineEmits(['update', 'delete', 'duplicate', 'bring-front', 'send-back', 'edit-symbol']);
+const emit = defineEmits(['update', 'delete', 'duplicate', 'bring-front', 'send-back', 'edit-symbol', 'create-junction', 'add-waypoint']);
 
 const def = computed(() => (props.shape?.type === 'component' ? getDefinition(props.shape.componentType) : null));
 

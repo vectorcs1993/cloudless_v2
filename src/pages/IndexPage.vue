@@ -41,17 +41,19 @@
         <template v-slot:after>
           <q-splitter v-model="splitRight" :limits="[45, 88]" :dark="isDarkTheme" class="workspace-splitter">
             <template v-slot:before>
-              <main class="area-canvas">
-                <canvas ref="mainCanvas" class="main-canvas" @mousedown="onCanvasMouseDown" @mousemove="onCanvasMouseMove" @mouseup="onCanvasMouseUp"
-                  @mouseleave="onCanvasMouseLeave" @wheel.prevent="onWheel" @contextmenu.prevent @dblclick="onDoubleClick" @dragover="onDragOver"
-                  @drop="onDrop" tabindex="0"></canvas>
+                <main class="area-canvas">
+                  <canvas ref="mainCanvas" class="main-canvas" @mousedown="onCanvasMouseDown" @mousemove="onCanvasMouseMove" @mouseup="onCanvasMouseUp"
+                    @mouseleave="onCanvasMouseLeave" @wheel.prevent="onWheel" @dblclick="onDoubleClick" @dragover="onDragOver"
+                    @drop="onDrop" tabindex="0"></canvas>
                 <div v-if="!totalShapes" class="canvas-hint">
                   <q-icon name="architecture" size="36px" />
                   <div class="hint-title">Пустой холст</div>
                   <div class="hint-text">
                     Выберите компонент в палитре (двойной клик) и кликните на холсте.<br>
                     Провод: инструмент «Провод», клик — начало, второй клик — конец.<br>
-                    Сегмент провода можно отодвинуть по X или Y; концы притягиваются к терминалам.
+                    Клик по существующему проводу — автоматическое создание узла и новый провод.<br>
+                    Клик по проводу в режиме выделения — создать узел (junction).<br>
+                    Двойной клик по проводу — добавить точку изгиба для ортогональной трассировки.
                   </div>
                 </div>
               </main>
@@ -61,7 +63,7 @@
               <aside class="area-props">
                 <PropertiesPanel :shape="selectedShape" :dark="isDarkTheme" :selection-count="selectedShapes.length" @update="onShapeUpdate"
                   @delete="deleteSelected" @duplicate="duplicateSelected" @bring-front="bringToFront" @send-back="sendToBack"
-                  @edit-symbol="openEditComponent" />
+                  @edit-symbol="openEditComponent" @create-junction="onCreateJunction" @add-waypoint="onAddWaypoint" />
               </aside>
             </template>
           </q-splitter>
@@ -129,7 +131,13 @@
           <span><b>T</b> — текст</span>
           <span><b>P</b> — ломаная</span>
           <span><b>F</b> — кривая</span>
-          <span><b>W</b> — провод</span>
+            <span><b>W</b> — провод</span>
+            <span><b>Двойной клик по проводу</b> — добавить точку изгиба</span>
+            <span><b>Delete</b> — удалить точку изгиба (или выделенный объект)</span>
+          <span><b>Клик по проводу (режим W)</b> — автоматический узел + новый провод</span>
+          <span><b>Клик по проводу (режим V)</b> — создать узел</span>
+          <span><b>Правый клик на проводе</b> — меню действий</span>
+          <span><b>Alt+перетаскивание</b> — копия фигуры</span>
           <span><b>Shift+R</b> — повернуть</span>
           <span><b>Delete</b> — удалить</span>
           <span><b>Esc</b> — отмена</span>
@@ -143,12 +151,97 @@
           <span><b>Колесо</b> — масштаб</span>
           <span><b>Средняя кнопка</b> — панорамирование</span>
           <span><b>Shift</b> — фиксация по осям</span>
-          <span><b>Alt+перетаскивание</b> — копия</span>
           <span><b>Двойной клик</b> в палитре — размещение</span>
         </q-card-section>
         <q-card-actions align="right"><q-btn flat label="Закрыть" v-close-popup /></q-card-actions>
       </q-card>
     </q-dialog>
+
+    <!-- Контекстное меню холста -->
+    <q-menu
+      context-menu
+      auto-close
+      class="canvas-context-menu"
+      @before-show="onContextMenuShow"
+    >
+      <q-list dense style="min-width: 240px; max-height: 70vh; overflow-y: auto">
+        <!-- Инструменты -->
+        <q-item-label header>Инструменты</q-item-label>
+        <q-item clickable v-close-popup @click="setTool('select')">
+          <q-item-section avatar>
+            <q-icon name="select_all" />
+          </q-item-section>
+          <q-item-section>Выделение (V)</q-item-section>
+        </q-item>
+        <q-item clickable v-close-popup @click="setTool('wire')">
+          <q-item-section avatar>
+            <q-icon name="cable" />
+          </q-item-section>
+          <q-item-section>Провод (W)</q-item-section>
+        </q-item>
+        <q-item clickable v-close-popup @click="setTool('line')">
+          <q-item-section avatar>
+            <q-icon name="linear_scale" />
+          </q-item-section>
+          <q-item-section>Линия (L)</q-item-section>
+        </q-item>
+        <q-item clickable v-close-popup @click="setTool('rect')">
+          <q-item-section avatar>
+            <q-icon name="crop_square" />
+          </q-item-section>
+          <q-item-section>Прямоугольник (R)</q-item-section>
+        </q-item>
+        <q-item clickable v-close-popup @click="setTool('circle')">
+          <q-item-section avatar>
+            <q-icon name="circle" />
+          </q-item-section>
+          <q-item-section>Круг (C)</q-item-section>
+        </q-item>
+        <q-item clickable v-close-popup @click="setTool('text')">
+          <q-item-section avatar>
+            <q-icon name="text_fields" />
+          </q-item-section>
+          <q-item-section>Текст (T)</q-item-section>
+        </q-item>
+
+        <!-- Вид -->
+        <q-item-label header>Вид</q-item-label>
+        <q-item clickable v-close-popup @click="zoomBy(1.2)">
+          <q-item-section avatar>
+            <q-icon name="zoom_in" />
+          </q-item-section>
+          <q-item-section>Приблизить</q-item-section>
+        </q-item>
+        <q-item clickable v-close-popup @click="zoomBy(1 / 1.2)">
+          <q-item-section avatar>
+            <q-icon name="zoom_out" />
+          </q-item-section>
+          <q-item-section>Отдалить</q-item-section>
+        </q-item>
+        <q-item clickable v-close-popup @click="zoomFit">
+          <q-item-section avatar>
+            <q-icon name="fit_screen" />
+          </q-item-section>
+          <q-item-section>Показать всё</q-item-section>
+        </q-item>
+        <q-item clickable v-close-popup @click="toggleGrid">
+          <q-item-section avatar>
+            <q-icon :name="showGrid ? 'grid_on' : 'grid_off'" />
+          </q-item-section>
+          <q-item-section>Сетка: {{ showGrid ? 'вкл' : 'выкл' }}</q-item-section>
+        </q-item>
+
+        <q-separator />
+
+        <!-- Выделение -->
+        <q-item clickable v-close-popup @click="setSelection([])">
+          <q-item-section avatar>
+            <q-icon name="do_not_disturb" />
+          </q-item-section>
+          <q-item-section>Снять выделение</q-item-section>
+        </q-item>
+      </q-list>
+    </q-menu>
 
     <q-dialog v-model="aboutOpen">
       <q-card :dark="isDarkTheme" style="min-width: 360px; max-width: 94vw">
@@ -257,6 +350,14 @@ const textValue = ref('');
 const settingsOpen = ref(false);
 const helpOpen = ref(false);
 const aboutOpen = ref(false);
+
+// Состояние подменю контекстного меню
+const submenuOpen = ref({
+  basic: false,
+  sources: false,
+  power: false,
+  control: false,
+});
 
 // Подвижные панели (q-splitter), положение запоминается в localStorage
 const LAYOUT_KEY = 'cad_editor_layout_v1';
@@ -461,8 +562,6 @@ const interactionDeps = {
   createWire,
   toggleSwitch,
   addJunctionOnWire,
-  addWaypointOnWire,
-  removeWaypoint,
   editText,
 };
 
@@ -512,6 +611,70 @@ function createWire(refA, refB) {
     notify('Провод уже существует', 'warning');
     return;
   }
+
+  // Авто-создание узла, если свободный конец попадает на существующий провод
+  const allShapes = layerManager.getAllShapes();
+  const freeRef = refA.shapeId === undefined ? refA : (refB.shapeId === undefined ? refB : null);
+  const otherRef = freeRef ? refB : refA;
+  if (freeRef) {
+    const step = snapStep.value || 10;
+    const fx = Math.round(freeRef.x / step) * step;
+    const fy = Math.round(freeRef.y / step) * step;
+    let hitWire = null;
+    let hitT = 0.5;
+    for (const s of allShapes) {
+      if (s.type !== 'wire') continue;
+      const pts = s.getPoints();
+      if (pts.length < 2) continue;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const dx = pts[i + 1].x - pts[i].x;
+        const dy = pts[i + 1].y - pts[i].y;
+        const lenSq = dx * dx + dy * dy;
+        if (lenSq === 0) continue;
+        let t = ((freeRef.x - pts[i].x) * dx + (freeRef.y - pts[i].y) * dy) / lenSq;
+        t = Math.max(0, Math.min(1, t));
+        const px = pts[i].x + t * dx;
+        const py = pts[i].y + t * dy;
+        const dist = Math.hypot(freeRef.x - px, freeRef.y - py);
+        if (dist < step && s.id !== (otherRef.shapeId)) {
+          hitWire = s;
+          hitT = t;
+          break;
+        }
+      }
+      if (hitWire) break;
+    }
+    if (hitWire) {
+      // Создаём узел в точке пересечения
+      const jx = Math.round((hitWire.getPoints()[0].x + hitWire.getPoints()[hitWire.getPoints().length - 1].x) / 2 / step) * step;
+      const jy = Math.round((hitWire.getPoints()[0].y + hitWire.getPoints()[hitWire.getPoints().length - 1].y) / 2 / step) * step;
+      const actualX = hitWire.getPoints()[0].x + (hitWire.getPoints()[hitWire.getPoints().length - 1].x - hitWire.getPoints()[0].x) * hitT;
+      const actualY = hitWire.getPoints()[0].y + (hitWire.getPoints()[hitWire.getPoints().length - 1].y - hitWire.getPoints()[0].y) * hitT;
+      const snappedJx = Math.round(actualX / step) * step;
+      const snappedJy = Math.round(actualY / step) * step;
+      pushHistory();
+      const junction = new ComponentShape({ componentType: 'junction', x: snappedJx, y: snappedJy });
+      const layer = layerManager.getLayerOfShape(hitWire);
+      layerManager.addShapeToLayer(junction, layer.id);
+      const wIdx = layer.elements.findIndex((s) => s.id === hitWire.id);
+      if (wIdx !== -1) {
+        const jRef = { shapeId: junction.id, terminal: 0 };
+        const oldA = hitWire.a;
+        const oldB = hitWire.b;
+        const w1 = new WireShape({ a: oldA, b: jRef, stroke: hitWire.stroke });
+        const w2 = new WireShape({ a: jRef, b: oldB, stroke: hitWire.stroke });
+        layer.elements.splice(wIdx, 1, w1, w2);
+      }
+      // Новый провод от узла к другому концу
+      const jRef = { shapeId: junction.id, terminal: 0 };
+      const wire = new WireShape({ a: jRef, b: otherRef, stroke: currentStroke.value });
+      layerManager.addShape(wire);
+      setSelection([wire]);
+      scheduleRender();
+      return;
+    }
+  }
+
   pushHistory();
   const wire = new WireShape({ a: refA, b: refB, stroke: currentStroke.value });
   if (!layerManager.addShape(wire)) {
@@ -535,8 +698,10 @@ function addJunctionOnWire(wire, world) {
   if (points.length < 2) return;
   const closest = closestPointOnPolyline(world, points);
   const step = snapStep.value || 10;
-  const jx = Math.round(closest.point.x / step) * step;
-  const jy = Math.round(closest.point.y / step) * step;
+  const actualX = closest.point.x;
+  const actualY = closest.point.y;
+  const jx = Math.round(actualX / step) * step;
+  const jy = Math.round(actualY / step) * step;
   const layer = layerManager.getLayerOfShape(wire);
   if (!layer) return;
 
@@ -556,28 +721,6 @@ function addJunctionOnWire(wire, world) {
   scheduleRender();
 }
 
-function addWaypointOnWire(wire, world) {
-  if (!wire || wire.type !== 'wire') return;
-  const points = wire.getPoints();
-  if (points.length < 2) return;
-  const info = closestPointOnPolyline(world, points);
-  const step = snapStep.value || 10;
-  const wx = Math.round(info.point.x / step) * step;
-  const wy = Math.round(info.point.y / step) * step;
-  pushHistory();
-  const index = Math.min(Math.max(info.segIdx, 0), wire.waypoints.length);
-  wire.waypoints.splice(index, 0, { x: wx, y: wy });
-  setSelection([wire]);
-  scheduleRender();
-}
-
-function removeWaypoint(wire, index) {
-  if (!wire || wire.type !== 'wire' || !wire.waypoints?.[index]) return;
-  pushHistory();
-  wire.waypoints.splice(index, 1);
-  scheduleRender();
-}
-
 function editText(shape) {
   if (!shape || shape.type !== 'text') return;
   openTextDialog((text) => {
@@ -585,6 +728,38 @@ function editText(shape) {
     shape.text = text;
     scheduleRender();
   }, shape.text);
+}
+
+function onCreateJunction() {
+  if (!selectedShape.value || selectedShape.value.type !== 'wire') return;
+  const b = selectedShape.value.getBounds();
+  const world = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  addJunctionOnWire(selectedShape.value, world);
+}
+
+function onAddWaypoint() {
+  if (!selectedShape.value || selectedShape.value.type !== 'wire') return;
+  const wire = selectedShape.value;
+  const step = snapStep.value;
+  // Добавляем точку в центр bounding box провода
+  const b = wire.getBounds();
+  const world = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  const snappedX = Math.round(world.x / step) * step;
+  const snappedY = Math.round(world.y / step) * step;
+  // Проверяем, нет ли уже точки в этом месте
+  if (wire.waypoints) {
+    for (const wp of wire.waypoints) {
+      if (Math.abs(wp.x - snappedX) < step * 0.5 && Math.abs(wp.y - snappedY) < step * 0.5) {
+        notify('Точка изгиба уже существует в этом месте', 'warning');
+        return;
+      }
+    }
+  } else {
+    wire.waypoints = [];
+  }
+  pushHistory();
+  wire.waypoints.push({ x: snappedX, y: snappedY });
+  scheduleRender();
 }
 
 // ===========================================================================
@@ -1197,6 +1372,74 @@ function onDoubleClick(e) {
   interaction?.onDoubleClick(e);
 }
 
+// Глобальная переменная для хранения информации о контекстном меню
+let contextMenuData = {
+  position: { x: 0, y: 0 },
+  world: { x: 0, y: 0 },
+  targetShape: null
+};
+
+function onContextMenuShow(e) {
+  // Получаем координаты из события
+  if (e && e.position) {
+    contextMenuData.position = { x: e.position.x, y: e.position.y };
+    
+    // Вычисляем мировые координаты
+    if (renderer) {
+      contextMenuData.world = renderer.screenToWorld(e.position.x, e.position.y);
+      
+      // Находим объект под курсором
+      const shapes = layerManager.getInteractiveShapes();
+      const tolerance = 6 / scale.value;
+      contextMenuData.targetShape = null;
+      
+      for (let i = shapes.length - 1; i >= 0; i--) {
+        const shape = shapes[i];
+        if (shape.hitTest(contextMenuData.world.x, contextMenuData.world.y, tolerance)) {
+          contextMenuData.targetShape = shape;
+          break;
+        }
+      }
+    }
+  }
+}
+
+function executeWireAction(action) {
+  const { targetShape, world } = contextMenuData;
+  
+  // Размещение компонентов
+  const placeActions = [
+    'place-resistor', 'place-capacitor', 'place-inductor', 'place-lamp',
+    'place-switch', 'place-diode', 'place-led', 'place-fuse',
+    'place-junction', 'place-ground', 'place-battery', 'place-sourceDC',
+    'place-sourceAC', 'place-contact', 'place-breaker', 'place-motor',
+    'place-relay', 'place-ammeter', 'place-voltmeter'
+  ];
+  
+  if (placeActions.includes(action)) {
+    const componentType = action.replace('place-', '');
+    const snapped = snapper.snap(world.x, world.y, [], scale.value);
+    placeComponent(componentType, snapped.x, snapped.y);
+    return;
+  }
+  
+  if (!targetShape) return;
+  
+  switch (action) {
+    case 'create-junction':
+      if (targetShape.type === 'wire') {
+        addJunctionOnWire(targetShape, world);
+      }
+      break;
+    case 'delete':
+      pushHistory();
+      layerManager.removeShapes([targetShape]);
+      setSelection([]);
+      scheduleRender();
+      break;
+  }
+}
+
 function onDragOver(e) {
   e.preventDefault();
   if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
@@ -1321,6 +1564,16 @@ function onKeyDown(e) {
 
   if (e.key === 'Delete' || e.key === 'Backspace') {
     e.preventDefault();
+    // Если выделен провод с точками изгиба — удалить последнюю точку
+    if (selectedShape.value && selectedShape.value.type === 'wire') {
+      const wire = selectedShape.value;
+      if (wire.waypoints && wire.waypoints.length > 0) {
+        pushHistory();
+        wire.waypoints.pop();
+        scheduleRender();
+        return;
+      }
+    }
     deleteSelected();
     return;
   }
@@ -1522,6 +1775,16 @@ body,
   min-height: 0;
 }
 
+.main-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  touch-action: none;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
 .area-canvas {
   position: relative;
   min-width: 0;
@@ -1532,14 +1795,6 @@ body,
 
 .theme-dark .area-canvas {
   background: #1e1e1e;
-}
-
-.main-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  outline: none;
-  touch-action: none;
 }
 
 .area-props {
@@ -1575,7 +1830,28 @@ body,
 
 .theme-dark .canvas-hint {
   background: rgba(30, 30, 30, 0.7);
-  color: #94a3b8;
+}
+
+.canvas-context-menu {
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.canvas-context-menu::-webkit-scrollbar {
+  width: 6px;
+}
+
+.canvas-context-menu::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.canvas-context-menu::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.4);
+  border-radius: 3px;
+}
+
+.theme-dark .canvas-context-menu::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.3);
 }
 
 .hint-title {

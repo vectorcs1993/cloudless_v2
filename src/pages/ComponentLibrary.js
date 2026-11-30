@@ -90,7 +90,7 @@ export const BUILTIN_DEFS = {
   junction: {
     name: 'Узел', prefix: '', cat: 'basic', labelY: 22, vb: '-22 -22 44 44',
     terminals: [{ x: 0, y: 0 }],
-    draw: () => `<circle class="sym-fill" cx="0" cy="0" r="4.5"/>`,
+    draw: () => `<circle class="sym-fill" cx="0" cy="0" r="5.5"/>`,
   },
   fuse: {
     name: 'Предохранитель', prefix: 'FU', cat: 'basic', labelY: 26, vb: '-36 -22 72 44',

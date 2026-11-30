@@ -6,7 +6,7 @@
 //  • выделение, ручки, preview, ghost, привязки
 // ============================================================================
 
-import { getHandlesForShape, getPrefixHandle } from './ShapeLibrary.js';
+import { getHandlesForShape, getPrefixHandle, routeWirePoints } from './ShapeLibrary.js';
 import { getDefinition, drawComponentElements, getElements } from './ComponentLibrary.js';
 
 function isDarkColor(color) {
@@ -188,6 +188,9 @@ export class CanvasRenderer {
       if (shape && shape.visible) this.drawSelection(ctx, shape);
     }
 
+    // Точки изгиба на выделенных проводах
+    this.drawWaypoints(ctx);
+
     // Привязка
     if (this.snapPoint) this.drawSnapPoint(ctx);
 
@@ -317,6 +320,44 @@ export class CanvasRenderer {
     this.drawPrefixHandle(ctx, shape);
   }
 
+  drawWaypoints(ctx) {
+    for (const shape of this.selectedElements) {
+      if (!shape || shape.type !== 'wire') continue;
+      const waypoints = shape.waypoints;
+      if (!waypoints || waypoints.length === 0) continue;
+
+      const r = (5 / this.scale);
+      const hitRadius = 10 / this.scale;
+
+      for (let i = 0; i < waypoints.length; i++) {
+        const wp = waypoints[i];
+        const isHovered = this.hoveredElement && this.hoveredElement.id === shape.id;
+
+        ctx.save();
+        // Кружок точки изгиба
+        ctx.beginPath();
+        ctx.arc(wp.x, wp.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = isHovered ? '#ff9800' : '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = '#ff9800';
+        ctx.lineWidth = 2 / this.scale;
+        ctx.stroke();
+
+        // Крестик внутри
+        const s = r * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(wp.x - s, wp.y);
+        ctx.lineTo(wp.x + s, wp.y);
+        ctx.moveTo(wp.x, wp.y - s);
+        ctx.lineTo(wp.x, wp.y + s);
+        ctx.strokeStyle = '#ff9800';
+        ctx.lineWidth = 1.2 / this.scale;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
   drawSnapPoint(ctx) {
     const r = 6 / this.scale;
     ctx.save();
@@ -428,13 +469,16 @@ export class CanvasRenderer {
   drawWirePreview(ctx) {
     const { from, to } = this.wirePreview;
     if (!from || !to) return;
+    // Используем ту же логику маршрутизации, что и для реальных проводов
+    const pts = routeWirePoints(from, to);
+    if (pts.length < 2) return;
     ctx.save();
     ctx.strokeStyle = '#2563eb';
     ctx.lineWidth = 2 / this.scale;
     ctx.setLineDash([6 / this.scale, 4 / this.scale]);
     ctx.beginPath();
-    ctx.moveTo(from.x, from.y);
-    ctx.lineTo(to.x, to.y);
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
     ctx.stroke();
     ctx.restore();
   }

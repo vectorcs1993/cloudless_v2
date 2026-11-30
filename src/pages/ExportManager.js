@@ -22,7 +22,6 @@ const EXPORT_CSS = `
 .cad-label{fill:#1d4ed8;font-family:sans-serif;font-size:12px;font-weight:600}
 .cad-value{fill:#64748b;font-family:sans-serif;font-size:11px}
 .wire{fill:none;stroke:#0f172a;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
-.waypoint{fill:#ffffff;stroke:#2563eb;stroke-width:1.6}
 `;
 
 function download(blob, filename) {
@@ -142,11 +141,7 @@ export class ExportManager {
         const pts = shape.getPoints ? shape.getPoints() : [];
         if (pts.length < 2) return '';
         const d = 'M' + pts.map((p) => `${p.x} ${p.y}`).join(' L ');
-        let out = `<path class="wire" d="${d}"/>`;
-        for (const wp of shape.waypoints || []) {
-          out += `<circle class="waypoint" cx="${wp.x}" cy="${wp.y}" r="3.5"/>`;
-        }
-        return out;
+        return `<path class="wire" d="${d}"/>`;
       }
       default:
         return '';

@@ -3,7 +3,7 @@
 //  • инструменты: select, line, rect, circle, ellipse, text, polyline, freehand, wire
 //  • размещение компонентов из палитры (ghost)
 //  • подключение терминалов проводами
-//  • перемещение / изменение размера / поворот / waypoints
+//  • перемещение / изменение размера / поворот
 //  • привязки (сетка, концы, центры, середины, терминалы, пересечения)
 // ============================================================================
 
@@ -60,11 +60,12 @@ export class InteractionManager {
 
     this.resizing = null;
     this.rotating = null;
-    this.prefixDragging = null;
-    this.waypointDrag = null;
-    this.wireSegmentDrag = null;
-    this.pendingWire = null;
-    this.pendingComponentType = null;
+  this.prefixDragging = null;
+  this.pendingWire = null;
+  this.pendingComponentType = null;
+
+  // Состояние перетаскивания точки изгиба
+  this.waypointDragging = null;
 
     this._middleButtonPressed = false;
 
@@ -192,6 +193,19 @@ export class InteractionManager {
     return null;
   }
 
+  hitWaypoint(world) {
+    const selected = this.getSelected();
+    if (selected.length !== 1) return null;
+    const shape = selected[0];
+    if (shape.type !== 'wire') return null;
+    const tolerance = 10 / this.scale;
+    const idx = shape.hitWaypoint(world.x, world.y, tolerance);
+    if (idx >= 0) {
+      return { shape, waypointIndex: idx };
+    }
+    return null;
+  }
+
   findComponentByPrefix(world) {
     const shapes = this.deps.layerManager.getInteractiveShapes();
     for (let i = shapes.length - 1; i >= 0; i--) {
@@ -201,21 +215,6 @@ export class InteractionManager {
       if (!handle) continue;
       if (Math.hypot(handle.x - world.x, handle.y - world.y) <= handle.hitRadius) {
         return shape;
-      }
-    }
-    return null;
-  }
-
-  hitWaypoint(world) {
-    const selected = this.getSelected();
-    const tolerance = 8 / this.scale;
-    for (const shape of selected) {
-      if (shape.type !== 'wire' || !shape.waypoints) continue;
-      for (let i = 0; i < shape.waypoints.length; i++) {
-        const wp = shape.waypoints[i];
-        if (Math.hypot(wp.x - world.x, wp.y - world.y) <= tolerance) {
-          return { wire: shape, index: i };
-        }
       }
     }
     return null;
@@ -297,6 +296,12 @@ export class InteractionManager {
     if (tool === 'select') {
       // Проверяем клик по префиксу выделенного
       const prefixHit = this.hitPrefix(world);
+      const waypointHit = this.hitWaypoint(world);
+      if (waypointHit) {
+        this.deps.onBeforeChange?.();
+        this.startWaypointDrag(waypointHit.shape, waypointHit.waypointIndex, world);
+        return;
+      }
       if (prefixHit) {
         this.deps.onBeforeChange?.();
         this.startPrefixDrag(prefixHit.shape, world);
@@ -345,11 +350,6 @@ export class InteractionManager {
       return;
     }
 
-    if (this.wireSegmentDrag) {
-      this.updateWireSegmentDrag(world);
-      return;
-    }
-
     if (this.resizing) {
       this.updateResize(world);
       return;
@@ -362,6 +362,11 @@ export class InteractionManager {
 
     if (this.prefixDragging) {
       this.updatePrefixDrag(world);
+      return;
+    }
+
+    if (this.waypointDragging) {
+      this.updateWaypointDrag(world);
       return;
     }
 
@@ -390,6 +395,7 @@ export class InteractionManager {
       const terminal = this.findTerminalAt(world);
       const handle = this.hitHandle(world);
       const prefixHit = this.hitPrefix(world);
+      const waypointHit = this.hitWaypoint(world);
       const shape = this.findShapeAt(world);
       const prefixShape = this.findComponentByPrefix(world);
       let cursor = 'default';
@@ -398,6 +404,7 @@ export class InteractionManager {
       else if (handle) { cursor = HANDLE_CURSORS[handle.name] || 'move'; hovered = handle.shape; }
       else if (prefixHit) { cursor = 'grab'; hovered = prefixHit.shape; }
       else if (prefixShape) { cursor = 'grab'; hovered = prefixShape; }
+      else if (waypointHit) { cursor = 'move'; hovered = waypointHit.shape; }
       else if (shape) { cursor = 'move'; hovered = shape; }
       this.setCursor(cursor);
       this.renderer.setHovered(hovered);
@@ -438,12 +445,6 @@ export class InteractionManager {
       }
     }
 
-    if (this.wireSegmentDrag) {
-      this.wireSegmentDrag = null;
-      this.setCursor('default');
-      this.onChange();
-      return;
-    }
     if (this.resizing) {
       this.resizing = null;
       this.onChange();
@@ -456,6 +457,12 @@ export class InteractionManager {
     }
     if (this.prefixDragging) {
       this.prefixDragging = null;
+      this.setCursor('default');
+      this.onChange();
+      return;
+    }
+    if (this.waypointDragging) {
+      this.waypointDragging = null;
       this.setCursor('default');
       this.onChange();
       return;
@@ -488,8 +495,7 @@ export class InteractionManager {
     if (this.resizing) this.resizing = null;
     if (this.rotating) this.rotating = null;
     if (this.prefixDragging) this.prefixDragging = null;
-    if (this.waypointDrag) this.waypointDrag = null;
-    if (this.wireSegmentDrag) this.wireSegmentDrag = null;
+    if (this.waypointDragging) this.waypointDragging = null;
     if (this.selecting) {
       this.selecting = false;
       this.renderer.endSelectionRect();
@@ -527,6 +533,9 @@ export class InteractionManager {
       this.deps.toggleSwitch?.(shape);
     } else if (shape.type === 'text') {
       this.deps.editText?.(shape);
+    } else if (shape.type === 'wire') {
+      // Двойной клик по проводу — добавить точку изгиба
+      this.addWaypointOnWire(shape, world);
     }
   }
 
@@ -596,11 +605,18 @@ export class InteractionManager {
       if (next.length) {
         this.deps.onBeforeChange?.();
         if (e.altKey) this.duplicateSelectionForDrag();
-        if (next.length === 1 && next[0].type === 'wire') {
-          this.startWireSegmentDrag(next[0], world);
-        } else this.startDrag(world);
+        this.startDrag(world);
       }
       return;
+    }
+
+    // Клик по проводу в пустое место — создать узел (junction) на проводе
+    if (!shape && !e.ctrlKey && !e.metaKey) {
+      const wire = this.findWireAt(world);
+      if (wire) {
+        this.deps.addJunctionOnWire?.(wire, world);
+        return;
+      }
     }
 
     if (!(e.ctrlKey || e.metaKey)) this.setSelection([]);
@@ -817,6 +833,61 @@ export class InteractionManager {
     this.onChange();
   }
 
+  // -------------------------------------------------------------------------
+  // Точки изгиба (waypoints)
+  // -------------------------------------------------------------------------
+  startWaypointDrag(shape, waypointIndex, world) {
+    const wp = shape.waypoints[waypointIndex];
+    this.waypointDragging = {
+      shape,
+      waypointIndex,
+      startWorld: { x: world.x, y: world.y },
+      startWpX: wp.x,
+      startWpY: wp.y,
+    };
+    this.setCursor('grabbing');
+  }
+
+  updateWaypointDrag(world) {
+    const state = this.waypointDragging;
+    if (!state) return;
+    const { shape, waypointIndex, startWorld, startWpX, startWpY } = state;
+    const step = this.snapStep;
+    // Новая позиция с привязкой к сетке
+    const newX = this.snapValue(startWpX + (world.x - startWorld.x), step);
+    const newY = this.snapValue(startWpY + (world.y - startWorld.y), step);
+    shape.waypoints[waypointIndex] = { x: newX, y: newY };
+    this.onChange();
+  }
+
+  addWaypointOnWire(wire, world) {
+    if (!wire || wire.type !== 'wire') return;
+    const step = this.snapStep;
+    const snapped = {
+      x: this.snapValue(world.x, step),
+      y: this.snapValue(world.y, step),
+    };
+    // Проверяем, нет ли уже точки в этом месте
+    if (wire.waypoints) {
+      for (const wp of wire.waypoints) {
+        if (Math.abs(wp.x - snapped.x) < step * 0.5 && Math.abs(wp.y - snapped.y) < step * 0.5) {
+          return; // Уже есть
+        }
+      }
+    } else {
+      wire.waypoints = [];
+    }
+    wire.waypoints.push({ x: snapped.x, y: snapped.y });
+    this.onChange();
+  }
+
+  removeWaypointOnWire(wire, waypointIndex) {
+    if (!wire || wire.type !== 'wire') return;
+    if (!wire.waypoints || waypointIndex < 0 || waypointIndex >= wire.waypoints.length) return;
+    wire.waypoints.splice(waypointIndex, 1);
+    this.onChange();
+  }
+
   rotateSelection(deltaDeg = 90) {
     const selected = this.getSelected().filter((s) => !this.deps.layerManager.isShapeLocked(s));
     if (!selected.length) return;
@@ -859,9 +930,46 @@ export class InteractionManager {
   }
 
   handleWireClick(world) {
+    // Сначала проверяем терминал — приоритет выше
+    const terminal = this.findTerminalAt(world);
+    if (terminal) {
+      const ref = { shapeId: terminal.shape.id, terminal: terminal.index };
+      if (!this.pendingWire) this.startWire(ref);
+      else this.finishWireWith(ref);
+      return;
+    }
+
+    // Клик по существующему проводу — начинаем провод от привязанной точки
+    const wire = this.findWireAt(world);
+    if (wire) {
+      const points = wire.getPoints();
+      if (points.length >= 2) {
+        const closest = closestPointOnPolyline(world, points);
+        const snapped = this.snap(closest.point);
+        const ref = { x: snapped.x, y: snapped.y };
+        if (!this.pendingWire) this.startWire(ref);
+        else this.finishWireWith(ref);
+        return;
+      }
+    }
+
+    // Иначе — от привязанной точки (терминал или сетка)
     const ref = this.makeWireRef(world);
     if (!this.pendingWire) this.startWire(ref);
     else this.finishWireWith(ref);
+  }
+
+  findWireAt(world) {
+    const tolerance = 6 / this.scale;
+    const shapes = this.deps.layerManager.getInteractiveShapes();
+    // Ищем в обратном порядке (сверху вниз, как в findShapeAt)
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const shape = shapes[i];
+      if (shape.type === 'wire' && shape.hitTest(world.x, world.y, tolerance)) {
+        return shape;
+      }
+    }
+    return null;
   }
 
   handleWireTerminal(terminal) {
@@ -875,74 +983,6 @@ export class InteractionManager {
     this.pendingWire = null;
     this.renderer.setWirePreview(null);
     this.setCursor('default');
-    this.onChange();
-  }
-
-  // ---- Перемещение сегмента провода (как в Компас-Электрик) ----
-
-  startWireSegmentDrag(wire, world) {
-    const points = wire.getPoints();
-    if (points.length < 3) return;
-    const info = closestPointOnPolyline(world, points);
-    const segIdx = info.segIdx;
-    // Крайние сегменты прикреплены к терминалам — их не двигаем
-    if (segIdx <= 0 || segIdx >= points.length - 2) return;
-
-    const a = points[segIdx];
-    const b = points[segIdx + 1];
-    const vertical = Math.abs(b.x - a.x) < Math.abs(b.y - a.y);
-    this.wireSegmentDrag = {
-      wire,
-      startWorld: { x: world.x, y: world.y },
-      started: false,
-      vertical,
-      pA: { x: a.x, y: a.y },
-      pB: { x: b.x, y: b.y },
-      indexA: -1,
-      indexB: -1,
-      origA: null,
-      origB: null,
-    };
-    this.setCursor(vertical ? 'ew-resize' : 'ns-resize');
-  }
-
-  ensureSegmentWaypoints(wire, pA, pB) {
-    const same = (p, q) => Math.abs(p.x - q.x) < 0.5 && Math.abs(p.y - q.y) < 0.5;
-    const ia = wire.waypoints.findIndex((p) => same(p, pA));
-    const ib = wire.waypoints.findIndex((p) => same(p, pB));
-    if (ia >= 0 && ib >= 0 && ia !== ib) return { indexA: ia, indexB: ib };
-    // Внутренние изломы для ортогонального маршрута (не отображаются точками)
-    wire.waypoints = [{ x: pA.x, y: pA.y }, { x: pB.x, y: pB.y }];
-    return { indexA: 0, indexB: 1 };
-  }
-
-  updateWireSegmentDrag(world) {
-    const state = this.wireSegmentDrag;
-    if (!state) return;
-
-    if (!state.started) {
-      const dist = Math.hypot(world.x - state.startWorld.x, world.y - state.startWorld.y);
-      if (dist < 3 / this.scale) return;
-      const ensured = this.ensureSegmentWaypoints(state.wire, state.pA, state.pB);
-      if (!ensured) return;
-      state.indexA = ensured.indexA;
-      state.indexB = ensured.indexB;
-      state.origA = { ...state.wire.waypoints[state.indexA] };
-      state.origB = { ...state.wire.waypoints[state.indexB] };
-      state.started = true;
-      this.setSelection([state.wire]);
-    }
-
-    const step = this.snapStep;
-    if (state.vertical) {
-      const nx = Math.round((state.origA.x + (world.x - state.startWorld.x)) / step) * step;
-      state.wire.waypoints[state.indexA].x = nx;
-      state.wire.waypoints[state.indexB].x = nx;
-    } else {
-      const ny = Math.round((state.origA.y + (world.y - state.startWorld.y)) / step) * step;
-      state.wire.waypoints[state.indexA].y = ny;
-      state.wire.waypoints[state.indexB].y = ny;
-    }
     this.onChange();
   }
 
@@ -1193,8 +1233,7 @@ export class InteractionManager {
     this.resizing = null;
     this.rotating = null;
     this.prefixDragging = null;
-    this.waypointDrag = null;
-    this.wireSegmentDrag = null;
+    this.waypointDragging = null;
     this.dragging = false;
     this.dragItems = [];
     this.dragIds = [];

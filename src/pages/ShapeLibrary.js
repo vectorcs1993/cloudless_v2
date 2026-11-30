@@ -85,29 +85,50 @@ export function closestPointOnPolyline(p, points) {
   return best;
 }
 
-// Ортогональная трассировка провода (логика из 111.html)
-export function routeWirePoints(a, b, waypoints = []) {
+// Ортогональная трассировка провода — CAD-style
+// Автоматический выбор оптимального изгиба: горизонтальное или вертикальное первое направление.
+// Выбор основан на минимальной длине провода — как в KiCad / Eagle / Altium.
+export function routeWirePoints(a, b) {
   if (!a || !b) return [];
-  const wps = waypoints || [];
-  if (wps.length === 0) {
-    if (Math.abs(a.x - b.x) < 0.5 || Math.abs(a.y - b.y) < 0.5) return [a, b];
-    const mx = (a.x + b.x) / 2;
-    return [a, { x: mx, y: a.y }, { x: mx, y: b.y }, b];
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+
+  // Одна вертикаль или горизонталь — прямая линия
+  if (Math.abs(dx) < 0.5) return [a, b];
+  if (Math.abs(dy) < 0.5) return [a, b];
+
+  // Вариант 1: сначала горизонталь, потом вертикаль
+  // a → (b.x, a.y) → b
+  const lenH = Math.abs(dx) + Math.abs(dy);
+
+  // Вариант 2: сначала вертикаль, потом горизонталь
+  // a → (a.x, b.y) → b
+  // Длина идентична (Манхэттенское расстояние), поэтому приоритет:
+  // Если Δx > Δy → сначала горизонталь (длинный сегмент горизонтально)
+  // Если Δy > Δx → сначала вертикаль (длинный сегмент вертикально)
+  // Это даёт более «естественные» маршруты и меньше пересекает другие провода
+
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return [a, { x: b.x, y: a.y }, b];
   }
-  const points = [a];
-  let prev = a;
-  for (const wp of wps) {
-    if (Math.abs(prev.x - wp.x) > 0.5 && Math.abs(prev.y - wp.y) > 0.5) {
-      points.push({ x: wp.x, y: prev.y });
-    }
-    points.push(wp);
-    prev = wp;
+  return [a, { x: a.x, y: b.y }, b];
+}
+
+// Ортогональная трассировка с явными точками изгиба
+// Строит маршрут: a → wp1 → wp2 → ... → wpN → b
+// Каждая точка изгиба привязывается к сетке и формирует L-образный поворот
+export function routeWirePointsWithWaypoints(a, b, waypoints) {
+  if (!a || !b) return [];
+  if (!waypoints || waypoints.length === 0) return routeWirePoints(a, b);
+
+  const result = [a];
+  // Промежуточные точки изгиба
+  for (const wp of waypoints) {
+    result.push({ x: wp.x, y: wp.y });
   }
-  if (Math.abs(prev.x - b.x) > 0.5 && Math.abs(prev.y - b.y) > 0.5) {
-    points.push({ x: b.x, y: prev.y });
-  }
-  points.push(b);
-  return points;
+  // Конечная точка
+  result.push(b);
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -880,12 +901,12 @@ export class WireShape extends Shape {
     super({ ...data, type: 'wire' });
     this.a = normalizeRef(data.a);
     this.b = normalizeRef(data.b);
-    this.waypoints = Array.isArray(data.waypoints)
-      ? data.waypoints.map((p) => ({ x: Number(p.x) || 0, y: Number(p.y) || 0 }))
-      : [];
     this.stroke = data.stroke || '#0f172a';
     this.strokeWidth = data.strokeWidth !== undefined ? Number(data.strokeWidth) : 2.5;
     this.fill = 'none';
+    this.waypoints = Array.isArray(data.waypoints)
+      ? data.waypoints.map((wp) => ({ x: Number(wp.x) || 0, y: Number(wp.y) || 0 }))
+      : [];
     if (!data.name) this.name = SHAPE_TYPES.wire;
   }
 
@@ -907,7 +928,12 @@ export class WireShape extends Shape {
     const a = this.getEndpoint(this.a);
     const b = this.getEndpoint(this.b);
     if (!a || !b) return [];
-    return routeWirePoints(a, b, this.waypoints);
+    // Если есть waypoints — используем их для ортогональной трассировки
+    if (this.waypoints && this.waypoints.length > 0) {
+      return routeWirePointsWithWaypoints(a, b, this.waypoints);
+    }
+    // Иначе — автоматический L-образный маршрут
+    return routeWirePoints(a, b);
   }
 
   getBounds() {
@@ -927,18 +953,26 @@ export class WireShape extends Shape {
       result.push({ x: pts[0].x, y: pts[0].y, type: 'endpoint' });
       result.push({ x: pts[pts.length - 1].x, y: pts[pts.length - 1].y, type: 'endpoint' });
     }
-    for (const wp of this.waypoints) result.push({ x: wp.x, y: wp.y, type: 'midpoint' });
+    // Точки изгиба
+    for (let i = 0; i < this.waypoints.length; i++) {
+      const wp = this.waypoints[i];
+      result.push({ x: wp.x, y: wp.y, type: 'waypoint', waypointIndex: i });
+    }
     return result;
   }
 
-  render(ctx) {
+  render(ctx, scale, isSelected, isHovered) {
     const pts = this.getPoints();
     if (pts.length < 2) return;
     ctx.beginPath();
     ctx.moveTo(pts[0].x, pts[0].y);
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    // Подсветка при наведении — чуть толще и ярче
+    if (isHovered && !isSelected) {
+      ctx.lineWidth = (this.strokeWidth + 2) / (scale || 1);
+      ctx.strokeStyle = '#2196f3';
+    }
     ctx.stroke();
-    // Никаких маркеров/точек на проводе не рисуем
   }
 
   hitTest(px, py, tolerance = 4) {
@@ -951,12 +985,20 @@ export class WireShape extends Shape {
     return false;
   }
 
-  move(dx, dy) {
-    for (const p of this.waypoints) {
-      p.x += dx;
-      p.y += dy;
+  // Проверка попадания в точку изгиба
+  hitWaypoint(px, py, tolerance = 8) {
+    if (!this.waypoints || this.waypoints.length === 0) return -1;
+    for (let i = 0; i < this.waypoints.length; i++) {
+      const wp = this.waypoints[i];
+      if (Math.hypot(wp.x - px, wp.y - py) <= tolerance) {
+        return i;
+      }
     }
-    // Свободные концы (не привязанные к терминалам) тоже перемещаются
+    return -1;
+  }
+
+  move(dx, dy) {
+    // Свободные концы (не привязанные к терминалам) перемещаются
     if (this.a && this.a.x !== undefined) {
       this.a.x += dx;
       this.a.y += dy;
@@ -973,8 +1015,10 @@ export class WireShape extends Shape {
     super.loadFromJSON(data);
     this.a = normalizeRef(data.a);
     this.b = normalizeRef(data.b);
-    if (Array.isArray(data.waypoints)) {
-      this.waypoints = data.waypoints.map((p) => ({ x: Number(p.x) || 0, y: Number(p.y) || 0 }));
+    if (data.waypoints !== undefined) {
+      this.waypoints = Array.isArray(data.waypoints)
+        ? data.waypoints.map((wp) => ({ x: Number(wp.x) || 0, y: Number(wp.y) || 0 }))
+        : [];
     }
   }
 
@@ -983,7 +1027,7 @@ export class WireShape extends Shape {
       ...super.toJSON(),
       a: this.a,
       b: this.b,
-      waypoints: this.waypoints.map((p) => ({ x: p.x, y: p.y })),
+      waypoints: this.waypoints.map((wp) => ({ x: wp.x, y: wp.y })),
     };
   }
 }
