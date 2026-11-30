@@ -2,7 +2,6 @@
   <div class="menu-bar" :class="{ 'theme-dark': dark }">
     <div class="brand">
       <q-icon name="electrical_services" size="18px" />
-      <span>Схемы</span>
     </div>
 
     <!-- Файл -->
@@ -222,7 +221,7 @@
     </q-btn-dropdown>
 
     <q-space />
-    <span class="title">Редактор электрических схем</span>
+    <span class="title">Схемодельник</span>
   </div>
 </template>
 
@@ -302,7 +301,7 @@ const tools = [
 }
 
 .title {
-  font-size: 11px;
+  font-size: 14px;
   color: #94a3b8;
   white-space: nowrap;
 }

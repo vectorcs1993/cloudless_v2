@@ -1493,6 +1493,7 @@ body,
 
 .area-left {
   min-width: 0;
+  padding-right: 2px;
   height: 100%;
   display: flex;
   flex-direction: column;
