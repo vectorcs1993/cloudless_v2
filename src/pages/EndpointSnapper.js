@@ -130,6 +130,62 @@ export class EndpointSnapper {
     }
     return { x, y, snapped: false, type: null, target: null };
   }
+
+  // -------------------------------------------------------------------------
+  // Привязка позиции компонента (для drag-and-drop и ghost-размещения)
+  // Компонент привязывается по ближайшей точке: терминалы > углы bounding box > центр
+  // -------------------------------------------------------------------------
+  snapComponent(x, y, excludeIds = [], scale = 1) {
+    const opt = this.options();
+    const tolerance = opt.snapDistance / (scale || 1);
+    const excluded = new Set(excludeIds || []);
+    let best = null;
+
+    const consider = (cx, cy, type, dist) => {
+      if (dist <= tolerance && (!best || dist < best.dist)) {
+        best = { x: cx, y: cy, type, dist };
+      }
+    };
+
+    // 1. Сетка — базовая привязка
+    if (opt.snapToGrid) {
+      const step = opt.gridStep || 50;
+      const gx = Math.round(x / step) * step;
+      const gy = Math.round(y / step) * step;
+      consider(gx, gy, 'grid', Math.hypot(gx - x, gy - y));
+    }
+
+    const shapes = (this.getShapes ? this.getShapes() : []).filter(
+      (s) => s && s.visible && !excluded.has(s.id)
+    );
+
+    // 2. Терминалы и snap-точки существующих фигур
+    if (opt.snapToEndpoints || opt.snapToMidpoint || opt.snapToCenter) {
+      for (const shape of shapes) {
+        const points = shape.getSnapPoints ? shape.getSnapPoints() : [];
+        for (const p of points) {
+          if ((p.type === 'endpoint' || p.type === 'terminal' || p.type === 'corner') && !opt.snapToEndpoints) continue;
+          if (p.type === 'midpoint' && !opt.snapToMidpoint) continue;
+          if (p.type === 'center' && !opt.snapToCenter) continue;
+          const d = Math.hypot(p.x - x, p.y - y);
+          consider(p.x, p.y, p.type, d);
+        }
+      }
+    }
+
+    // 3. Пересечения
+    if (opt.snapToIntersection) {
+      for (const p of this.findIntersections(shapes)) {
+        const d = Math.hypot(p.x - x, p.y - y);
+        consider(p.x, p.y, 'intersection', d);
+      }
+    }
+
+    if (best) {
+      return { x: best.x, y: best.y, snapped: true, type: best.type, target: best.target };
+    }
+    return { x, y, snapped: false, type: null, target: null };
+  }
 }
 
 // Дополнительная проверка: попадание в провод (для двойного клика / узлов)

@@ -66,6 +66,8 @@ export class InteractionManager {
     this.pendingWire = null;
     this.pendingComponentType = null;
 
+    this._middleButtonPressed = false;
+
     this._cursor = 'default';
   }
 
@@ -251,8 +253,9 @@ export class InteractionManager {
     this.cancel();
     this.pendingComponentType = type;
     this.setCursor('copy');
-    const step = this.snapStep;
-    this.renderer.setGhost({ type, x: this.snapValue(0, step), y: this.snapValue(0, step) });
+    // Начальная позиция — привязка к сетке
+    const snapped = this.snap({ x: 0, y: 0 });
+    this.renderer.setGhost({ type, x: snapped.x, y: snapped.y });
     this.onChange();
   }
 
@@ -261,8 +264,9 @@ export class InteractionManager {
     this.pendingComponentType = null;
     this.renderer.setGhost(null);
     this.setCursor('default');
-    const step = this.snapStep;
-    this.deps.placeComponent?.(type, this.snapValue(world.x, step), this.snapValue(world.y, step));
+    // Полная привязка как при рисовании
+    const snapped = this.snap(world);
+    this.deps.placeComponent?.(type, snapped.x, snapped.y);
     this.onChange();
   }
 
@@ -271,6 +275,7 @@ export class InteractionManager {
   // -------------------------------------------------------------------------
   onMouseDown(e) {
     if (e.button === 1) {
+      this._middleButtonPressed = true;
       e.preventDefault();
       this.startPan(e);
       return;
@@ -316,11 +321,11 @@ export class InteractionManager {
     this.deps.onCursorMove?.(world);
 
     if (this.pendingComponentType) {
-      const step = this.snapStep;
+      const snapped = this.snap(world);
       this.renderer.setGhost({
         type: this.pendingComponentType,
-        x: this.snapValue(world.x, step),
-        y: this.snapValue(world.y, step),
+        x: snapped.x,
+        y: snapped.y,
       });
       this.onChange();
       return;
@@ -402,6 +407,9 @@ export class InteractionManager {
   }
 
   onMouseUp(e) {
+    if (e.button === 1) {
+      this._middleButtonPressed = false;
+    }
     if (this.panning) {
       this.endPan();
       return;
@@ -470,6 +478,7 @@ export class InteractionManager {
   }
 
   onMouseLeave() {
+    this._middleButtonPressed = false;
     if (this.panning) this.endPan();
     if (this.dragging) {
       this.dragging = false;
@@ -491,6 +500,7 @@ export class InteractionManager {
   }
 
   onWheel(e) {
+    if (this._middleButtonPressed) return;
     const rect = this.canvas.getBoundingClientRect();
     const world = this.renderer.screenToWorld(e.clientX, e.clientY);
     const factor = e.deltaY > 0 ? 0.9 : 1.1;
@@ -658,10 +668,18 @@ export class InteractionManager {
     this.dragItems = selected.map((shape) => {
       const json = shape.toJSON();
       const bounds = shape.getAABB ? shape.getAABB() : shape.getBounds();
+      // Точка привязки: для компонента — позиция установки (x, y), для остальных — центр bounds
+      let snapPoint;
+      if (shape.type === 'component') {
+        snapPoint = { x: shape.x, y: shape.y };
+      } else {
+        snapPoint = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+      }
       return {
         shape,
         json,
         center: { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 },
+        snapPoint,
       };
     });
     this.setCursor('grabbing');
@@ -677,10 +695,10 @@ export class InteractionManager {
       else dx = 0;
     }
 
-    // Привязка по центру первой фигуры
+    // Привязка по точке привязки первой фигуры (компонент: (x,y), остальные: центр)
     const ref = this.dragItems.find((item) => item.shape.type !== 'wire') || this.dragItems[0];
     if (ref) {
-      const desired = { x: ref.center.x + dx, y: ref.center.y + dy };
+      const desired = { x: ref.snapPoint.x + dx, y: ref.snapPoint.y + dy };
       const snapped = this.deps.snapper.snap(desired.x, desired.y, this.dragIds, this.scale);
       if (snapped.snapped) {
         dx += snapped.x - desired.x;

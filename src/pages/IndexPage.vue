@@ -1207,8 +1207,8 @@ function onDrop(e) {
   const type = e.dataTransfer?.getData('text/plain');
   if (!type || !getDefinition(type)) return;
   const world = renderer.screenToWorld(e.clientX, e.clientY);
-  const step = snapStep.value || 10;
-  placeComponent(type, Math.round(world.x / step) * step, Math.round(world.y / step) * step);
+  const snap = snapper.snap(world.x, world.y, [], renderer.scale);
+  placeComponent(type, snap.x, snap.y);
 }
 
 // ===========================================================================
