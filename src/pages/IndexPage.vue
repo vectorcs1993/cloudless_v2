@@ -1333,13 +1333,19 @@ function openEditComponent(type) {
   if (!def) return;
   editorMode.value = def.isCustom ? 'edit-custom' : 'edit-builtin';
   editorData.value = {
+    symbolId: def.customId || type,
+    type,
     name: def.name,
     prefix: def.prefix,
+    defaultBcoPrefix: def.defaultBcoPrefix || '',
     cat: def.cat,
     labelY: def.labelY,
     elements: JSON.parse(JSON.stringify(def.elements || [])),
     terminals: JSON.parse(JSON.stringify(def.terminals || [])),
+    pins: JSON.parse(JSON.stringify(def.pins || [])),
     vb: { ...def.vb },
+    hasOverride: !!def.hasOverride,
+    isCustom: !!def.isCustom,
   };
   editorBuiltinType.value = type;
   editorCanReset.value = !!def.hasOverride;

@@ -1,3 +1,5 @@
+import { getElementBounds } from './SymbolDocument.js';
+
 // ============================================================================
 // ComponentLibrary.js — библиотека электрических компонентов
 // Интегрирует DEFS + редактор символов из src/refer/111.html:
@@ -543,28 +545,45 @@ export function elementsToSVG(elements, options = {}) {
   const stroke = options.stroke;
   const strokeAttr = stroke ? ` stroke="${stroke}"` : '';
   return (elements || []).map((el) => {
+    let markup = '';
     switch (el.type) {
       case 'line':
-        return `<line class="${cls}" x1="${el.x1}" y1="${el.y1}" x2="${el.x2}" y2="${el.y2}"${strokeAttr}/>`;
+        markup = `<line class="${cls}" x1="${el.x1}" y1="${el.y1}" x2="${el.x2}" y2="${el.y2}"${strokeAttr}/>`;
+        break;
       case 'rect':
-        return `<rect class="${el.filled ? 'sym-fill' : cls}" x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}"${el.rx ? ` rx="${el.rx}"` : ''}${strokeAttr}/>`;
+        markup = `<rect class="${el.filled ? 'sym-fill' : cls}" x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}"${el.rx ? ` rx="${el.rx}"` : ''}${strokeAttr}/>`;
+        break;
       case 'circle':
-        return el.filled
+        markup = el.filled
           ? `<circle class="sym-fill" cx="${el.cx}" cy="${el.cy}" r="${el.r}"${strokeAttr}/>`
           : `<circle class="${cls}" cx="${el.cx}" cy="${el.cy}" r="${el.r}"${strokeAttr}/>`;
+        break;
       case 'ellipse':
-        return `<ellipse class="${el.filled ? 'sym-fill' : cls}" cx="${el.cx}" cy="${el.cy}" rx="${el.rx}" ry="${el.ry}"${strokeAttr}/>`;
+        markup = `<ellipse class="${el.filled ? 'sym-fill' : cls}" cx="${el.cx}" cy="${el.cy}" rx="${el.rx}" ry="${el.ry}"${strokeAttr}/>`;
+        break;
       case 'polyline':
-        return `<polyline class="${cls}" points="${pointsToString(el.points)}"${strokeAttr}/>`;
+        markup = `<polyline class="${cls}" points="${pointsToString(el.points)}"${strokeAttr}/>`;
+        break;
       case 'polygon':
-        return `<polygon class="${cls}${el.filled ? ' fill-dark' : ''}" points="${pointsToString(el.points)}"${strokeAttr}/>`;
+        markup = `<polygon class="${cls}${el.filled ? ' fill-dark' : ''}" points="${pointsToString(el.points)}"${strokeAttr}/>`;
+        break;
       case 'path':
-        return `<path class="${cls}${el.filled ? ' fill-dark' : ''}" d="${escapeXML(el.d)}"${strokeAttr}/>`;
+        markup = `<path class="${cls}${el.filled ? ' fill-dark' : ''}" d="${escapeXML(el.d)}"${strokeAttr}/>`;
+        break;
       case 'text':
-        return `<text class="txt" x="${el.x}" y="${el.y}" text-anchor="${el.anchor || 'middle'}" style="font-size:${el.size || 10}px">${escapeXML(el.text)}</text>`;
+        markup = `<text class="txt" x="${el.x}" y="${el.y}" text-anchor="${el.anchor || 'middle'}" style="font-size:${el.size || 10}px">${escapeXML(el.text)}</text>`;
+        break;
       default:
-        return '';
+        markup = '';
     }
+    const rot = Number(el.rotation) || 0;
+    if (rot) {
+      const b = getElementBounds(el);
+      const cx = b.x + b.w / 2;
+      const cy = b.y + b.h / 2;
+      markup = `<g transform="rotate(${rot} ${cx} ${cy})">${markup}</g>`;
+    }
+    return markup;
   }).join('');
 }
 
@@ -579,6 +598,16 @@ export function drawComponentElements(ctx, elements, options = {}) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   for (const el of elements || []) {
+    ctx.save();
+    const rot = Number(el.rotation) || 0;
+    if (rot) {
+      const b = getElementBounds(el);
+      const cx = b.x + b.w / 2;
+      const cy = b.y + b.h / 2;
+      ctx.translate(cx, cy);
+      ctx.rotate((rot * Math.PI) / 180);
+      ctx.translate(-cx, -cy);
+    }
     ctx.strokeStyle = stroke;
     ctx.fillStyle = stroke;
     ctx.lineWidth = el.filled ? Math.max(1, strokeWidth - 0.5) : strokeWidth;
@@ -617,6 +646,8 @@ export function drawComponentElements(ctx, elements, options = {}) {
         ctx.beginPath();
         ctx.moveTo(el.points[0].x, el.points[0].y);
         for (let i = 1; i < el.points.length; i++) ctx.lineTo(el.points[i].x, el.points[i].y);
+        if (el.closed) ctx.closePath();
+        if (el.closed && el.filled) ctx.fill();
         ctx.stroke();
         break;
       }
@@ -647,6 +678,7 @@ export function drawComponentElements(ctx, elements, options = {}) {
       default:
         break;
     }
+    ctx.restore();
   }
   ctx.restore();
 }
@@ -685,6 +717,13 @@ function makeDef(base) {
     name: String(p.name !== undefined && p.name !== null && p.name !== '' ? p.name : i + 1),
     x: Number(p.x) || 0,
     y: Number(p.y) || 0,
+    // Миграция старых символов: смещение подписи в мировых осях
+    labelDx: p.labelDx !== undefined && p.labelDx !== null && Number.isFinite(Number(p.labelDx))
+      ? Number(p.labelDx)
+      : 0,
+    labelDy: p.labelDy !== undefined && p.labelDy !== null && Number.isFinite(Number(p.labelDy))
+      ? Number(p.labelDy)
+      : -12,
   }));
   const terminals = pins.map((p) => ({ x: p.x, y: p.y }));
 

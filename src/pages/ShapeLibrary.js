@@ -824,10 +824,21 @@ export class ComponentShape extends Shape {
 
   getPinLabelOffset(pinName) {
     const key = String(pinName);
+    // 1. Индивидуальное смещение экземпляра (перетаскивание подписи на схеме)
     const offset = this.pinLabelOffsets ? this.pinLabelOffsets[key] : null;
     if (offset && Number.isFinite(Number(offset.x)) && Number.isFinite(Number(offset.y))) {
       return { x: Number(offset.x), y: Number(offset.y) };
     }
+    // 2. Смещение, заданное в определении символа (редактор УГО)
+    const pin = this.getPins().find((p) => String(p.name) === key);
+    if (pin) {
+      const dx = Number(pin.labelDx);
+      const dy = Number(pin.labelDy);
+      if (Number.isFinite(dx) && Number.isFinite(dy)) {
+        return { x: dx, y: dy };
+      }
+    }
+    // 3. Значение по умолчанию
     return { x: 0, y: -12 };
   }
 
