@@ -973,18 +973,13 @@ export class InteractionManager {
     const state = this.pinLabelDragging;
     if (!state) return;
     const { shape, pinName, startWorld, startOffset } = state;
+    // Смещение подписи задаётся в мировых осях, поворот не учитывается
     const dx = world.x - startWorld.x;
     const dy = world.y - startWorld.y;
-    // Переводим мировую дельту в локальные координаты компонента
-    const rad = ((shape.rotation || 0) * Math.PI) / 180;
-    const cos = Math.cos(rad);
-    const sin = Math.sin(rad);
-    const localDx = dx * cos + dy * sin;
-    const localDy = -dx * sin + dy * cos;
     if (!shape.pinLabelOffsets) shape.pinLabelOffsets = {};
     shape.pinLabelOffsets[pinName] = {
-      x: startOffset.x + localDx,
-      y: startOffset.y + localDy,
+      x: startOffset.x + dx,
+      y: startOffset.y + dy,
     };
     this.onChange();
   }

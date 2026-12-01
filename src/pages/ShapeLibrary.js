@@ -834,15 +834,17 @@ export class ComponentShape extends Shape {
   getPinLabelPosition(pinName) {
     const pin = this.getPins().find((p) => String(p.name) === String(pinName));
     if (!pin) return null;
-    const offset = this.getPinLabelOffset(pinName);
-    const localX = pin.x + offset.x;
-    const localY = pin.y + offset.y;
+    // Положение вывода поворачивается вместе с компонентом,
+    // а смещение подписи задаётся в мировых осях (как у префикса).
     const rad = ((this.rotation || 0) * Math.PI) / 180;
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
+    const pinWorldX = this.x + pin.x * cos - pin.y * sin;
+    const pinWorldY = this.y + pin.x * sin + pin.y * cos;
+    const offset = this.getPinLabelOffset(pinName);
     return {
-      x: this.x + localX * cos - localY * sin,
-      y: this.y + localX * sin + localY * cos,
+      x: pinWorldX + offset.x,
+      y: pinWorldY + offset.y,
     };
   }
 
@@ -947,20 +949,24 @@ export class ComponentShape extends Shape {
     }
     ctx.globalAlpha = 1;
 
-    // Имена выводов видны всегда; положение подписи можно перетаскивать
+    // Подписи рисуем без поворота
+    ctx.rotate((-this.rotation * Math.PI) / 180);
+
+    // Имена выводов видны всегда; поворот на них не влияет, как у префикса
+    const rad = ((this.rotation || 0) * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
     ctx.font = '500 9px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     for (const pin of pins) {
       const offset = this.getPinLabelOffset(pin.name);
-      const labelX = pin.x + offset.x;
-      const labelY = pin.y + offset.y;
+      const pinX = pin.x * cos - pin.y * sin;
+      const pinY = pin.x * sin + pin.y * cos;
       ctx.fillStyle = active ? '#1d4ed8' : '#2563eb';
-      ctx.fillText(String(pin.name), labelX, labelY);
+      ctx.fillText(String(pin.name), pinX + offset.x, pinY + offset.y);
     }
 
-    // Подписи рисуем без поворота
-    ctx.rotate((-this.rotation * Math.PI) / 180);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.fillStyle = labelColor;
