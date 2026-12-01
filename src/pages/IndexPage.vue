@@ -50,10 +50,11 @@
                   <div class="hint-title">Пустой холст</div>
                   <div class="hint-text">
                     Выберите компонент в палитре (двойной клик) и кликните на холсте.<br>
-                    Провод: инструмент «Провод», клик — начало, второй клик — конец.<br>
-                    Клик по существующему проводу — автоматическое создание узла и новый провод.<br>
-                    Клик по проводу в режиме выделения — создать узел (junction).<br>
-                    Двойной клик по проводу — добавить точку изгиба для ортогональной трассировки.
+                    Провод: инструмент «Провод» — клик начало, клики фиксируют вершины,
+                    клик по терминалу или проводу завершает прокладку.<br>
+                    Пробел / Shift — сменить направление сегмента, Enter — завершить, Esc — отмена.<br>
+                    Провода строятся ортогонально, как в КОМПАС-Электрик.<br>
+                    Клик по проводу в режиме выделения — создать узел (junction).
                   </div>
                 </div>
               </main>
@@ -131,10 +132,13 @@
           <span><b>T</b> — текст</span>
           <span><b>P</b> — ломаная</span>
           <span><b>F</b> — кривая</span>
-            <span><b>W</b> — провод</span>
+            <span><b>W</b> — провод (ортогональная прокладка)</span>
+            <span><b>Клик при прокладке</b> — зафиксировать вершину</span>
+            <span><b>Клик по терминалу/проводу</b> — завершить провод</span>
+            <span><b>Пробел / Shift</b> — сменить направление сегмента</span>
+            <span><b>Enter</b> — завершить прокладку, <b>Esc</b> — отмена</span>
             <span><b>Двойной клик по проводу</b> — добавить точку изгиба</span>
             <span><b>Delete</b> — удалить точку изгиба (или выделенный объект)</span>
-          <span><b>Клик по проводу (режим W)</b> — автоматический узел + новый провод</span>
           <span><b>Клик по проводу (режим V)</b> — создать узел</span>
           <span><b>Правый клик на проводе</b> — меню действий</span>
           <span><b>Alt+перетаскивание</b> — копия фигуры</span>
@@ -284,7 +288,6 @@ import {
   createShapeFromJSON,
   resetShapeIdCounter,
   setWireResolver,
-  closestPointOnPolyline,
 } from './ShapeLibrary.js';
 import {
   initComponentLibrary,
@@ -613,81 +616,141 @@ function sameRef(a, b) {
   return false;
 }
 
-function createWire(refA, refB) {
+function refPoint(ref) {
+  if (!ref) return null;
+  if (ref.shapeId !== undefined && ref.shapeId !== null) {
+    const shape = layerManager.getShapeById(ref.shapeId);
+    if (!shape || typeof shape.getTerminalPosition !== 'function') return null;
+    return shape.getTerminalPosition(ref.terminal);
+  }
+  if (Number.isFinite(ref.x) && Number.isFinite(ref.y)) return { x: ref.x, y: ref.y };
+  return null;
+}
+
+// Поиск провода и сегмента под точкой (для Т-образных соединений)
+function findWireAttachmentAt(point) {
+  if (!point) return null;
+  const tolerance = 12 / (scale.value || 1);
+  let best = null;
+  for (const s of layerManager.getAllShapes()) {
+    if (s.type !== 'wire' || typeof s.findSegmentAt !== 'function') continue;
+    const seg = s.findSegmentAt(point.x, point.y, tolerance);
+    if (seg && (!best || seg.dist < best.dist)) {
+      best = { wire: s, segIndex: seg.index, point: seg.point, dist: seg.dist };
+    }
+  }
+  return best;
+}
+
+// Середина самого длинного сегмента провода
+function midpointOnWire(wire) {
+  const pts = wire && wire.getPoints ? wire.getPoints() : [];
+  if (pts.length < 2) return null;
+  let best = null;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const len = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+    if (!best || len > best.len) best = { len, index: i };
+  }
+  if (!best) return null;
+  const p1 = pts[best.index];
+  const p2 = pts[best.index + 1];
+  return { segIndex: best.index, point: { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 } };
+}
+
+// Создание узла на проводе с разбиением провода на две части.
+// Геометрия сохраняется: все вершины текущего маршрута становятся
+// явными точками изгиба новых проводов.
+function createJunctionOnWire(wire, segIndex, point) {
+  if (!wire || wire.type !== 'wire') return null;
+  const split = wire.splitRouteAtSegment(segIndex, point);
+  if (!split) return null;
+
+  const layer = layerManager.getLayerOfShape(wire);
+  if (!layer) return null;
+
+  const existing = layerManager.getAllShapes().find(
+    (s) => s.type === 'component' && s.componentType === 'junction' &&
+      Math.abs(s.x - split.point.x) < 0.5 && Math.abs(s.y - split.point.y) < 0.5
+  );
+  if (existing) return existing;
+
+  const junction = new ComponentShape({
+    componentType: 'junction',
+    x: split.point.x,
+    y: split.point.y,
+  });
+  layerManager.addShapeToLayer(junction, layer.id);
+
+  const index = layer.elements.findIndex((s) => s.id === wire.id);
+  if (index !== -1) {
+    const jRef = { shapeId: junction.id, terminal: 0 };
+    const w1 = new WireShape({
+      a: wire.a,
+      b: jRef,
+      waypoints: split.leftWaypoints,
+      stroke: wire.stroke,
+      strokeWidth: wire.strokeWidth,
+    });
+    const w2 = new WireShape({
+      a: jRef,
+      b: wire.b,
+      waypoints: split.rightWaypoints,
+      stroke: wire.stroke,
+      strokeWidth: wire.strokeWidth,
+    });
+    layer.elements.splice(index, 1, w1, w2);
+  }
+  return junction;
+}
+
+// Создание провода: refA → refB с явными точками изгиба.
+// Свободные концы, лежащие на существующих проводах, автоматически
+// подключаются через узел (Т-образное соединение).
+function createWire(refA, refB, waypoints = [], wireHit = null) {
+  if (!refA || !refB) return;
+  let a = refA;
+  let b = refB;
+  const wps = Array.isArray(waypoints)
+    ? waypoints.map((p) => {
+      const wp = { x: Number(p.x) || 0, y: Number(p.y) || 0 };
+      if (p.preferVertical === true || p.preferVertical === false) wp.preferVertical = p.preferVertical;
+      return wp;
+    })
+    : [];
+
+  // Проверка дубликата
   const exists = layerManager.getAllShapes().some(
     (s) => s.type === 'wire' &&
-      ((sameRef(s.a, refA) && sameRef(s.b, refB)) || (sameRef(s.a, refB) && sameRef(s.b, refA)))
+      ((sameRef(s.a, a) && sameRef(s.b, b)) || (sameRef(s.a, b) && sameRef(s.b, a)))
   );
   if (exists) {
     notify('Провод уже существует', 'warning');
     return;
   }
 
-  // Авто-создание узла, если свободный конец попадает на существующий провод
-  const allShapes = layerManager.getAllShapes();
-  const freeRef = refA.shapeId === undefined ? refA : (refB.shapeId === undefined ? refB : null);
-  const otherRef = freeRef ? refB : refA;
-  if (freeRef) {
-    const step = gridStep.value || 50;
-    const fx = Math.round(freeRef.x / step) * step;
-    const fy = Math.round(freeRef.y / step) * step;
-    let hitWire = null;
-    let hitT = 0.5;
-    for (const s of allShapes) {
-      if (s.type !== 'wire') continue;
-      const pts = s.getPoints();
-      if (pts.length < 2) continue;
-      for (let i = 0; i < pts.length - 1; i++) {
-        const dx = pts[i + 1].x - pts[i].x;
-        const dy = pts[i + 1].y - pts[i].y;
-        const lenSq = dx * dx + dy * dy;
-        if (lenSq === 0) continue;
-        let t = ((freeRef.x - pts[i].x) * dx + (freeRef.y - pts[i].y) * dy) / lenSq;
-        t = Math.max(0, Math.min(1, t));
-        const px = pts[i].x + t * dx;
-        const py = pts[i].y + t * dy;
-        const dist = Math.hypot(freeRef.x - px, freeRef.y - py);
-        if (dist < step && s.id !== (otherRef.shapeId)) {
-          hitWire = s;
-          hitT = t;
-          break;
-        }
-      }
-      if (hitWire) break;
-    }
-    if (hitWire) {
-      // Создаём узел в точке пересечения
-      const jx = Math.round((hitWire.getPoints()[0].x + hitWire.getPoints()[hitWire.getPoints().length - 1].x) / 2 / step) * step;
-      const jy = Math.round((hitWire.getPoints()[0].y + hitWire.getPoints()[hitWire.getPoints().length - 1].y) / 2 / step) * step;
-      const actualX = hitWire.getPoints()[0].x + (hitWire.getPoints()[hitWire.getPoints().length - 1].x - hitWire.getPoints()[0].x) * hitT;
-      const actualY = hitWire.getPoints()[0].y + (hitWire.getPoints()[hitWire.getPoints().length - 1].y - hitWire.getPoints()[0].y) * hitT;
-      const snappedJx = Math.round(actualX / step) * step;
-      const snappedJy = Math.round(actualY / step) * step;
-      pushHistory();
-      const junction = new ComponentShape({ componentType: 'junction', x: snappedJx, y: snappedJy });
-      const layer = layerManager.getLayerOfShape(hitWire);
-      layerManager.addShapeToLayer(junction, layer.id);
-      const wIdx = layer.elements.findIndex((s) => s.id === hitWire.id);
-      if (wIdx !== -1) {
-        const jRef = { shapeId: junction.id, terminal: 0 };
-        const oldA = hitWire.a;
-        const oldB = hitWire.b;
-        const w1 = new WireShape({ a: oldA, b: jRef, stroke: hitWire.stroke });
-        const w2 = new WireShape({ a: jRef, b: oldB, stroke: hitWire.stroke });
-        layer.elements.splice(wIdx, 1, w1, w2);
-      }
-      // Новый провод от узла к другому концу
-      const jRef = { shapeId: junction.id, terminal: 0 };
-      const wire = new WireShape({ a: jRef, b: otherRef, stroke: currentStroke.value });
-      layerManager.addShape(wire);
-      setSelection([wire]);
-      scheduleRender();
-      return;
+  pushHistory();
+
+  // Старт на существующем проводе → узел
+  const aPoint = refPoint(a);
+  if (a.shapeId === undefined && aPoint) {
+    const hit = wireHit && wireHit.wire ? wireHit : findWireAttachmentAt(aPoint);
+    if (hit) {
+      const junction = createJunctionOnWire(hit.wire, hit.segIndex, hit.point);
+      if (junction) a = { shapeId: junction.id, terminal: 0 };
     }
   }
 
-  pushHistory();
-  const wire = new WireShape({ a: refA, b: refB, stroke: currentStroke.value });
+  // Конец на существующем проводе → узел
+  const bPoint = refPoint(b);
+  if (b.shapeId === undefined && bPoint) {
+    const hit = findWireAttachmentAt(bPoint);
+    if (hit) {
+      const junction = createJunctionOnWire(hit.wire, hit.segIndex, hit.point);
+      if (junction) b = { shapeId: junction.id, terminal: 0 };
+    }
+  }
+
+  const wire = new WireShape({ a, b, waypoints: wps, stroke: currentStroke.value });
   if (!layerManager.addShape(wire)) {
     notify('Слой заблокирован', 'warning');
     return;
@@ -705,30 +768,12 @@ function toggleSwitch(shape) {
 
 function addJunctionOnWire(wire, world) {
   if (!wire || wire.type !== 'wire') return;
-  const points = wire.getPoints();
-  if (points.length < 2) return;
-  const closest = closestPointOnPolyline(world, points);
-  const step = gridStep.value || 50;
-  const actualX = closest.point.x;
-  const actualY = closest.point.y;
-  const jx = Math.round(actualX / step) * step;
-  const jy = Math.round(actualY / step) * step;
-  const layer = layerManager.getLayerOfShape(wire);
-  if (!layer) return;
-
+  const tolerance = 12 / (scale.value || 1);
+  const seg = wire.findSegmentAt(world.x, world.y, tolerance);
+  if (!seg) return;
   pushHistory();
-  const junction = new ComponentShape({ componentType: 'junction', x: jx, y: jy });
-  layerManager.addShapeToLayer(junction, layer.id);
-
-  const index = layer.elements.findIndex((s) => s.id === wire.id);
-  if (index !== -1) {
-    const a = wire.a;
-    const b = wire.b;
-    const w1 = new WireShape({ a, b: { shapeId: junction.id, terminal: 0 }, stroke: wire.stroke });
-    const w2 = new WireShape({ a: { shapeId: junction.id, terminal: 0 }, b, stroke: wire.stroke });
-    layer.elements.splice(index, 1, w1, w2);
-  }
-  setSelection([junction]);
+  const junction = createJunctionOnWire(wire, seg.index, seg.point);
+  if (junction) setSelection([junction]);
   scheduleRender();
 }
 
@@ -742,34 +787,26 @@ function editText(shape) {
 }
 
 function onCreateJunction() {
-  if (!selectedShape.value || selectedShape.value.type !== 'wire') return;
-  const b = selectedShape.value.getBounds();
-  const world = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-  addJunctionOnWire(selectedShape.value, world);
+  const wire = selectedShape.value;
+  if (!wire || wire.type !== 'wire') return;
+  const mid = midpointOnWire(wire);
+  if (!mid) return;
+  pushHistory();
+  const junction = createJunctionOnWire(wire, mid.segIndex, mid.point);
+  if (junction) setSelection([junction]);
+  scheduleRender();
 }
 
 function onAddWaypoint() {
-  if (!selectedShape.value || selectedShape.value.type !== 'wire') return;
   const wire = selectedShape.value;
-  const step = gridStep.value || 50;
-  // Добавляем точку в центр bounding box провода
-  const b = wire.getBounds();
-  const world = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-  const snappedX = Math.round(world.x / step) * step;
-  const snappedY = Math.round(world.y / step) * step;
-  // Проверяем, нет ли уже точки в этом месте
-  if (wire.waypoints) {
-    for (const wp of wire.waypoints) {
-      if (Math.abs(wp.x - snappedX) < step * 0.5 && Math.abs(wp.y - snappedY) < step * 0.5) {
-        notify('Точка изгиба уже существует в этом месте', 'warning');
-        return;
-      }
-    }
-  } else {
-    wire.waypoints = [];
-  }
+  if (!wire || wire.type !== 'wire') return;
+  const mid = midpointOnWire(wire);
+  if (!mid) return;
   pushHistory();
-  wire.waypoints.push({ x: snappedX, y: snappedY });
+  if (!wire.insertWaypointOnSegment(mid.segIndex, mid.point)) {
+    notify('Не удалось добавить точку изгиба', 'warning');
+    return;
+  }
   scheduleRender();
 }
 
@@ -1394,16 +1431,16 @@ function onContextMenuShow(e) {
   // Получаем координаты из события
   if (e && e.position) {
     contextMenuData.position = { x: e.position.x, y: e.position.y };
-    
+
     // Вычисляем мировые координаты
     if (renderer) {
       contextMenuData.world = renderer.screenToWorld(e.position.x, e.position.y);
-      
+
       // Находим объект под курсором
       const shapes = layerManager.getInteractiveShapes();
       const tolerance = 6 / scale.value;
       contextMenuData.targetShape = null;
-      
+
       for (let i = shapes.length - 1; i >= 0; i--) {
         const shape = shapes[i];
         if (shape.hitTest(contextMenuData.world.x, contextMenuData.world.y, tolerance)) {
@@ -1417,7 +1454,7 @@ function onContextMenuShow(e) {
 
 function executeWireAction(action) {
   const { targetShape, world } = contextMenuData;
-  
+
   // Размещение компонентов
   const placeActions = [
     'place-resistor', 'place-capacitor', 'place-inductor', 'place-lamp',
@@ -1426,16 +1463,16 @@ function executeWireAction(action) {
     'place-sourceAC', 'place-contact', 'place-breaker', 'place-motor',
     'place-relay', 'place-ammeter', 'place-voltmeter'
   ];
-  
+
   if (placeActions.includes(action)) {
     const componentType = action.replace('place-', '');
     const snapped = snapper.snap(world.x, world.y, [], scale.value);
     placeComponent(componentType, snapped.x, snapped.y);
     return;
   }
-  
+
   if (!targetShape) return;
-  
+
   switch (action) {
     case 'create-junction':
       if (targetShape.type === 'wire') {
@@ -1581,7 +1618,7 @@ function onKeyDown(e) {
       const wire = selectedShape.value;
       if (wire.waypoints && wire.waypoints.length > 0) {
         pushHistory();
-        wire.waypoints.pop();
+        wire.removeWaypoint(wire.waypoints.length - 1);
         scheduleRender();
         return;
       }
@@ -1597,7 +1634,17 @@ function onKeyDown(e) {
     scheduleRender();
     return;
   }
+  if (e.code === 'Space' && interaction?.wireDraft) {
+    e.preventDefault();
+    interaction.toggleWireOrientation();
+    return;
+  }
   if (e.key === 'Enter') {
+    if (interaction?.wireDraft) {
+      e.preventDefault();
+      interaction.finishWireDraftFree();
+      return;
+    }
     interaction?.finishPolyline(false);
     return;
   }

@@ -19,7 +19,7 @@ import {
   getHandlesForShape,
   getPrefixHandle,
   getNextShapeId,
-  closestPointOnPolyline,
+  buildOrthogonalRoute,
 } from './ShapeLibrary.js';
 
 const HANDLE_CURSORS = {
@@ -60,9 +60,12 @@ export class InteractionManager {
 
     this.resizing = null;
     this.rotating = null;
-  this.prefixDragging = null;
-  this.pendingWire = null;
-  this.pendingComponentType = null;
+    this.prefixDragging = null;
+
+    // Черновик прокладки провода (ортогональная трассировка)
+    this.wireDraft = null;
+
+    this.pendingComponentType = null;
 
   // Состояние перетаскивания точки изгиба
   this.waypointDragging = null;
@@ -82,6 +85,11 @@ export class InteractionManager {
   // -------------------------------------------------------------------------
   get scale() {
     return this.options.scale.value || 1;
+  }
+
+  // Совместимость: внешний код проверяет наличие активного черновика провода
+  get pendingWire() {
+    return this.wireDraft;
   }
 
   world(e) {
@@ -201,14 +209,23 @@ export class InteractionManager {
   }
 
   hitWaypoint(world) {
-    const selected = this.getSelected();
-    if (selected.length !== 1) return null;
-    const shape = selected[0];
-    if (shape.type !== 'wire') return null;
     const tolerance = 10 / this.scale;
-    const idx = shape.hitWaypoint(world.x, world.y, tolerance);
-    if (idx >= 0) {
-      return { shape, waypointIndex: idx };
+
+    // Сначала проверяем выделенный провод
+    const selected = this.getSelected();
+    if (selected.length === 1 && selected[0].type === 'wire') {
+      const idx = selected[0].hitWaypoint(world.x, world.y, tolerance);
+      if (idx >= 0) return { shape: selected[0], waypointIndex: idx };
+    }
+
+    // Затем — любой провод (сверху вниз), чтобы точку можно было
+    // захватить без предварительного выделения
+    const shapes = this.deps.layerManager.getInteractiveShapes();
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const shape = shapes[i];
+      if (shape.type !== 'wire') continue;
+      const idx = shape.hitWaypoint(world.x, world.y, tolerance);
+      if (idx >= 0) return { shape, waypointIndex: idx };
     }
     return null;
   }
@@ -301,7 +318,7 @@ export class InteractionManager {
 
     const tool = this.options.tool.value;
     if (tool === 'wire') {
-      this.handleWireClick(world);
+      this.handleWireClick(world, e);
       return;
     }
     if (tool === 'select') {
@@ -310,6 +327,7 @@ export class InteractionManager {
       const waypointHit = this.hitWaypoint(world);
       if (waypointHit) {
         this.deps.onBeforeChange?.();
+        this.setSelection([waypointHit.shape]);
         this.startWaypointDrag(waypointHit.shape, waypointHit.waypointIndex, world);
         return;
       }
@@ -349,13 +367,11 @@ export class InteractionManager {
       return;
     }
 
-    if (this.pendingWire) {
-      const from = this.refPoint(this.pendingWire);
-      if (from) {
-        const target = this.snap(world);
-        this.renderer.setWirePreview({ from, to: target });
-      }
+    if (this.wireDraft) {
+      this.updateWirePreview(world, e.shiftKey);
+      this.setCursor('crosshair');
       this.onChange();
+      return;
     }
 
     if (this.panning) {
@@ -403,7 +419,9 @@ export class InteractionManager {
     }
 
     if (tool === 'wire') {
-      this.setCursor(this.findTerminalAt(world) ? 'crosshair' : 'default');
+      const overTerminal = this.findTerminalAt(world);
+      const overWire = !overTerminal && this.findWireAttachment(world);
+      this.setCursor(overTerminal || overWire ? 'crosshair' : 'default');
     } else {
       const terminal = this.findTerminalAt(world);
       const handle = this.hitHandle(world);
@@ -435,25 +453,15 @@ export class InteractionManager {
       return;
     }
 
-    // Завершение провода протяжкой (терминал → терминал или свободный конец)
-    if (this.pendingWire && (this.options.tool.value === 'wire' || this.options.tool.value === 'select')) {
+    // Завершение провода протяжкой терминал → терминал
+    if (this.wireDraft) {
       const world = this.world(e);
       const terminal = this.findTerminalAt(world);
       if (terminal) {
         const ref = { shapeId: terminal.shape.id, terminal: terminal.index };
-        if (!this.sameRefPoint(this.pendingWire, ref)) {
-          this.finishWireWith(ref);
+        if (!this.sameRefPoint(this.wireDraft.startRef, ref)) {
+          this.finishWireDraft(ref, terminal.pos);
           return;
-        }
-      } else if (this.options.tool.value === 'wire') {
-        const from = this.refPoint(this.pendingWire);
-        if (from && this.pendingWire.shapeId === undefined) {
-          const dist = Math.hypot(world.x - from.x, world.y - from.y);
-          if (dist > 4 / this.scale) {
-            const snapped = this.snap(world);
-            this.finishWireWith({ x: snapped.x, y: snapped.y });
-            return;
-          }
         }
       }
     }
@@ -476,6 +484,7 @@ export class InteractionManager {
     }
     if (this.waypointDragging) {
       this.waypointDragging = null;
+      this.renderer.setSnapPoint(null);
       this.setCursor('default');
       this.onChange();
       return;
@@ -512,7 +521,10 @@ export class InteractionManager {
     if (this.resizing) this.resizing = null;
     if (this.rotating) this.rotating = null;
     if (this.prefixDragging) this.prefixDragging = null;
-    if (this.waypointDragging) this.waypointDragging = null;
+    if (this.waypointDragging) {
+      this.waypointDragging = null;
+      this.renderer.setSnapPoint(null);
+    }
     if (this.selecting) {
       this.selecting = false;
       this.renderer.endSelectionRect();
@@ -583,14 +595,16 @@ export class InteractionManager {
   // Выделение
   // -------------------------------------------------------------------------
   handleSelectDown(e, world) {
-    const terminal = this.findTerminalAt(world);
-    if (terminal) {
-      this.handleWireTerminal(terminal);
+    // Активный черновик провода — клики продолжают прокладку
+    if (this.wireDraft) {
+      this.handleWireClick(world, e);
       return;
     }
 
-    if (this.pendingWire) {
-      this.cancelWire();
+    // Клик по терминалу в режиме выделения — быстрое начало провода
+    const terminal = this.findTerminalAt(world);
+    if (terminal) {
+      this.startWireDraftFromTerminal(terminal);
       return;
     }
 
@@ -885,49 +899,118 @@ export class InteractionManager {
   // -------------------------------------------------------------------------
   startWaypointDrag(shape, waypointIndex, world) {
     const wp = shape.waypoints[waypointIndex];
+    const anchors = typeof shape.getAnchorPoints === 'function' ? shape.getAnchorPoints() : [];
+    // Соседние опорные точки (до и после перетаскиваемой вершины)
+    const prev = anchors[waypointIndex] || null;
+    const next = anchors[waypointIndex + 2] || null;
     this.waypointDragging = {
       shape,
       waypointIndex,
       startWorld: { x: world.x, y: world.y },
       startWpX: wp.x,
       startWpY: wp.y,
+      prev,
+      next,
     };
     this.setCursor('grabbing');
   }
 
+  // Перетаскивание точки изгиба с полноценными привязками:
+  // терминалы → провода → сетка/точки объектов → выравнивание с соседями
   updateWaypointDrag(world) {
     const state = this.waypointDragging;
     if (!state) return;
-    const { shape, waypointIndex, startWorld, startWpX, startWpY } = state;
-    // Универсальная привязка — та же система, что для всех объектов
-    const snapped = this.snapToWorld({ x: startWpX + (world.x - startWorld.x), y: startWpY + (world.y - startWorld.y) });
-    shape.waypoints[waypointIndex] = { x: snapped.x, y: snapped.y };
+    const { shape, waypointIndex, startWorld, startWpX, startWpY, prev, next } = state;
+    const target = {
+      x: startWpX + (world.x - startWorld.x),
+      y: startWpY + (world.y - startWorld.y),
+    };
+
+    let snap = null;
+
+    // 1) Терминал компонента
+    const terminal = this.findTerminalAt(target);
+    if (terminal) {
+      snap = { x: terminal.pos.x, y: terminal.pos.y, type: 'terminal' };
+    }
+
+    // 2) Точка на существующем проводе (кроме собственного)
+    if (!snap) {
+      const wireHit = this.findWireAttachment(target, [shape.id]);
+      if (wireHit) {
+        snap = { x: wireHit.point.x, y: wireHit.point.y, type: 'wire' };
+      }
+    }
+
+    // 3) Характерные точки объектов (концы, середины, центры, пересечения)
+    if (!snap) {
+      const s = this.deps.snapper.snap(target.x, target.y, [shape.id], this.scale);
+      if (s.snapped && s.type !== 'grid') snap = { x: s.x, y: s.y, type: s.type };
+    }
+
+    let x = snap ? snap.x : target.x;
+    let y = snap ? snap.y : target.y;
+
+    // 4) Привязка к сетке — всегда, как при перетаскивании компонента.
+    //    Пока привязка к сетке включена, вершина «магнитится» к её узлам.
+    if (!snap) {
+      const opts = this.deps.snapper.options ? this.deps.snapper.options() : {};
+      if (opts.snapToGrid !== false) {
+        const step = this.deps.getGridStep ? this.deps.getGridStep() : (opts.gridStep || 50);
+        if (step > 0) {
+          x = Math.round(x / step) * step;
+          y = Math.round(y / step) * step;
+        }
+      }
+    }
+
+    // 5) Магнит к линиям соседних опорных точек — сохраняет прямой сегмент
+    if (!snap) {
+      const tol = 8 / this.scale;
+      let bestX = null;
+      let bestY = null;
+      let bestDx = Infinity;
+      let bestDy = Infinity;
+      for (const c of [prev, next]) {
+        if (!c) continue;
+        const dx = Math.abs(x - c.x);
+        if (dx <= tol && dx < bestDx) { bestDx = dx; bestX = c.x; }
+        const dy = Math.abs(y - c.y);
+        if (dy <= tol && dy < bestDy) { bestDy = dy; bestY = c.y; }
+      }
+      if (bestX !== null) x = bestX;
+      if (bestY !== null) y = bestY;
+    }
+
+    shape.waypoints[waypointIndex] = {
+      ...shape.waypoints[waypointIndex],
+      x,
+      y,
+    };
+
+    // Визуализация привязки
+    this.renderer.setSnapPoint(snap ? { x, y, snapped: true, type: snap.type } : null);
     this.onChange();
   }
 
+  // Добавление точки изгиба в месте клика (по ближайшему сегменту маршрута)
   addWaypointOnWire(wire, world) {
-    if (!wire || wire.type !== 'wire') return;
-    // Универсальная привязка — та же система, что для всех объектов
-    const snapped = this.snapToWorld(world);
-    // Проверяем, нет ли уже точки в этом месте
-    if (wire.waypoints) {
-      for (const wp of wire.waypoints) {
-        if (Math.abs(wp.x - snapped.x) < 5 && Math.abs(wp.y - snapped.y) < 5) {
-          return; // Уже есть
-        }
-      }
-    } else {
-      wire.waypoints = [];
-    }
-    wire.waypoints.push({ x: snapped.x, y: snapped.y });
+    if (!wire || wire.type !== 'wire') return false;
+    const seg = wire.findSegmentAt(world.x, world.y, 12 / this.scale);
+    if (!seg) return false;
+    this.deps.onBeforeChange?.();
+    const added = wire.insertWaypointOnSegment(seg.index, seg.point);
+    if (added) this.setSelection([wire]);
     this.onChange();
+    return added;
   }
 
   removeWaypointOnWire(wire, waypointIndex) {
-    if (!wire || wire.type !== 'wire') return;
-    if (!wire.waypoints || waypointIndex < 0 || waypointIndex >= wire.waypoints.length) return;
-    wire.waypoints.splice(waypointIndex, 1);
-    this.onChange();
+    if (!wire || wire.type !== 'wire') return false;
+    this.deps.onBeforeChange?.();
+    const removed = wire.removeWaypoint(waypointIndex);
+    if (removed) this.onChange();
+    return removed;
   }
 
   rotateSelection(deltaDeg = 90) {
@@ -941,70 +1024,261 @@ export class InteractionManager {
   }
 
   // -------------------------------------------------------------------------
-  // Провода
+  // Прокладка проводов — ортогональная трассировка (как в КОМПАС-Электрик)
   // -------------------------------------------------------------------------
-  makeWireRef(world) {
-    const terminal = this.findTerminalAt(world);
-    if (terminal) return { shapeId: terminal.shape.id, terminal: terminal.index };
-    const snapped = this.snap(world);
-    return { x: snapped.x, y: snapped.y };
+  // Черновик провода:
+  //   startRef   — начало (терминал или свободная точка)
+  //   startPoint — координаты начала
+  //   points     — зафиксированные кликами вершины
+  //   preferVertical — приоритет направления следующего сегмента
+  //   hover      — текущая привязка курсора (терминал/провод/сетка)
+  // -------------------------------------------------------------------------
+
+  startWireDraftFromTerminal(terminal) {
+    const ref = { shapeId: terminal.shape.id, terminal: terminal.index };
+    const point = terminal.pos || this.terminalPosition(ref);
+    if (!point) return;
+    this.startWireDraft(ref, point, { kind: 'terminal' });
   }
 
-  startWire(ref) {
-    this.pendingWire = ref;
-    const from = this.refPoint(ref) || { x: 0, y: 0 };
-    this.renderer.setWirePreview({ from, to: from });
+  startWireDraft(ref, point, extra = {}) {
+    if (!ref || !point) return;
+    this.wireDraft = {
+      startRef: ref,
+      startPoint: { x: point.x, y: point.y },
+      points: [],
+      preferVertical: null,
+      hover: extra,
+    };
+    this.renderer.setWirePreview({
+      points: [{ x: point.x, y: point.y }],
+      committed: 0,
+      cursor: { x: point.x, y: point.y },
+      snapKind: extra.kind || null,
+      commitPoints: [],
+    });
     this.setCursor('crosshair');
     this.onChange();
   }
 
-  finishWireWith(ref) {
-    const a = this.pendingWire;
-    this.pendingWire = null;
-    this.renderer.setWirePreview(null);
-    if (!a || !ref || this.sameRefPoint(a, ref)) {
-      this.onChange();
-      return;
+  lastDraftPoint() {
+    const draft = this.wireDraft;
+    if (!draft) return null;
+    if (draft.points.length) return draft.points[draft.points.length - 1];
+    return draft.startPoint;
+  }
+
+  // Точка привязки под курсором для прокладки провода
+  resolveWireAnchor(world) {
+    const terminal = this.findTerminalAt(world);
+    if (terminal) {
+      return {
+        kind: 'terminal',
+        point: { x: terminal.pos.x, y: terminal.pos.y },
+        ref: { shapeId: terminal.shape.id, terminal: terminal.index },
+        terminal,
+      };
     }
-    this.deps.createWire?.(a, ref);
-    this.setCursor('default');
+    const wireHit = this.findWireAttachment(world);
+    if (wireHit) {
+      return {
+        kind: 'wire',
+        point: { x: wireHit.point.x, y: wireHit.point.y },
+        ref: { x: wireHit.point.x, y: wireHit.point.y },
+        wireHit,
+      };
+    }
+    const snapped = this.snap(world);
+    return {
+      kind: snapped.snapped ? snapped.type || 'grid' : null,
+      point: { x: snapped.x, y: snapped.y },
+      ref: { x: snapped.x, y: snapped.y },
+    };
+  }
+
+  // Ближайшая точка на существующем проводе (для Т-образных соединений)
+  findWireAttachment(world, excludeIds = []) {
+    const tolerance = 8 / this.scale;
+    const excluded = new Set(excludeIds || []);
+    const shapes = this.deps.layerManager.getInteractiveShapes();
+    let best = null;
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const shape = shapes[i];
+      if (shape.type !== 'wire' || excluded.has(shape.id)) continue;
+      if (typeof shape.findSegmentAt !== 'function') continue;
+      const seg = shape.findSegmentAt(world.x, world.y, tolerance);
+      if (seg && (!best || seg.dist < best.dist)) {
+        best = { wire: shape, segIndex: seg.index, point: seg.point, dist: seg.dist };
+      }
+    }
+    return best;
+  }
+
+  // Маршрут черновика: начало → зафиксированные точки → курсор
+  buildDraftRoute(cursorPoint, preferVertical) {
+    const draft = this.wireDraft;
+    if (!draft) return [];
+    const anchors = [{ x: draft.startPoint.x, y: draft.startPoint.y }];
+    for (const p of draft.points) {
+      anchors.push({ x: p.x, y: p.y, preferVertical: p.preferVertical ?? null });
+    }
+    anchors.push({ x: cursorPoint.x, y: cursorPoint.y, preferVertical: preferVertical ?? null });
+    return buildOrthogonalRoute(anchors);
+  }
+
+  updateWirePreview(world, shiftKey) {
+    const draft = this.wireDraft;
+    if (!draft) return;
+    const anchor = this.resolveWireAnchor(world);
+
+    // Приоритет направления: пользовательский toggle, Shift меняет автовыбор
+    let prefer = draft.preferVertical;
+    if (shiftKey) {
+      if (prefer === null) prefer = false;
+      else if (prefer === false) prefer = true;
+    }
+
+    const points = this.buildDraftRoute(anchor.point, prefer);
+    this.renderer.setWirePreview({
+      points,
+      committed: draft.points.length,
+      cursor: anchor.point,
+      snapKind: anchor.kind,
+      commitPoints: draft.points.map((p) => ({ x: p.x, y: p.y })),
+    });
+  }
+
+  // Переключение приоритета направления (пробел / Shift)
+  toggleWireOrientation() {
+    if (!this.wireDraft) return;
+    const current = this.wireDraft.preferVertical;
+    this.wireDraft.preferVertical = current === null ? false : current === false ? true : null;
     this.onChange();
   }
 
-  handleWireClick(world) {
-    // Сначала проверяем терминал — приоритет выше
-    const terminal = this.findTerminalAt(world);
-    if (terminal) {
-      const ref = { shapeId: terminal.shape.id, terminal: terminal.index };
-      if (!this.pendingWire) this.startWire(ref);
-      else this.finishWireWith(ref);
+  handleWireClick(world, e) {
+    // Начало прокладки
+    if (!this.wireDraft) {
+      const anchor = this.resolveWireAnchor(world);
+      this.startWireDraft(anchor.ref, anchor.point, { kind: anchor.kind });
       return;
     }
 
-    // Клик по существующему проводу — начинаем провод от привязанной точки
-    const wire = this.findWireAt(world);
-    if (wire) {
-      const points = wire.getPoints();
-      if (points.length >= 2) {
-        const closest = closestPointOnPolyline(world, points);
-        const snapped = this.snap(closest.point);
-        const ref = { x: snapped.x, y: snapped.y };
-        if (!this.pendingWire) this.startWire(ref);
-        else this.finishWireWith(ref);
+    const draft = this.wireDraft;
+
+    // Клик по терминалу — завершение провода
+    const terminal = this.findTerminalAt(world);
+    if (terminal) {
+      const ref = { shapeId: terminal.shape.id, terminal: terminal.index };
+      this.finishWireDraft(ref, terminal.pos);
+      return;
+    }
+
+    // Клик по существующему проводу — завершение с созданием узла
+    const wireHit = this.findWireAttachment(world);
+    if (wireHit) {
+      this.finishWireDraft(
+        { x: wireHit.point.x, y: wireHit.point.y },
+        wireHit.point,
+        wireHit
+      );
+      return;
+    }
+
+    // Иначе — фиксация точки изгиба
+    const snapped = this.snap(world);
+    const point = { x: snapped.x, y: snapped.y };
+    const last = this.lastDraftPoint();
+    if (last && Math.hypot(last.x - point.x, last.y - point.y) < 1 / this.scale) return;
+
+    let prefer = draft.preferVertical;
+    if (e && e.shiftKey && prefer === null) prefer = false;
+
+    draft.points.push({ x: point.x, y: point.y, preferVertical: prefer });
+    draft.preferVertical = null;
+    this.onChange();
+  }
+
+  finishWireDraft(refB, pointB, wireHit = null) {
+    const draft = this.wireDraft;
+    if (!draft || !refB) return;
+    this.wireDraft = null;
+    this.renderer.setWirePreview(null);
+    this.setCursor('default');
+
+    const startPoint = draft.startPoint;
+    const endPoint = pointB || this.refPoint(refB);
+    if (startPoint && endPoint) {
+      const dist = Math.hypot(startPoint.x - endPoint.x, startPoint.y - endPoint.y);
+      // Клик по той же точке без промежуточных вершин — отмена
+      if (dist < 1 / this.scale && draft.points.length === 0) {
+        this.onChange();
         return;
       }
     }
 
-    // Иначе — от привязанной точки (терминал или сетка)
-    const ref = this.makeWireRef(world);
-    if (!this.pendingWire) this.startWire(ref);
-    else this.finishWireWith(ref);
+    const waypoints = draft.points.map((p) => ({
+      x: p.x,
+      y: p.y,
+      preferVertical: p.preferVertical ?? null,
+    }));
+
+    this.deps.createWire?.(draft.startRef, refB, waypoints, wireHit);
+    this.onChange();
+  }
+
+  cancelWire() {
+    if (!this.wireDraft) return;
+    this.wireDraft = null;
+    this.renderer.setWirePreview(null);
+    this.setCursor('default');
+    this.onChange();
+  }
+
+  // Завершение прокладки по Enter — в последней зафиксированной точке
+  finishWireDraftFree() {
+    const draft = this.wireDraft;
+    if (!draft) return;
+    if (draft.points.length === 0) {
+      this.cancelWire();
+      return;
+    }
+    const last = this.lastDraftPoint();
+    if (!last) {
+      this.cancelWire();
+      return;
+    }
+    this.finishWireDraft({ x: last.x, y: last.y }, { x: last.x, y: last.y });
+  }
+
+  // Совместимость со старым API
+  startWire(ref) {
+    const point = this.refPoint(ref);
+    if (point) this.startWireDraft(ref, point);
+  }
+
+  finishWireWith(ref) {
+    this.finishWireDraft(ref, this.refPoint(ref));
+  }
+
+  handleWireTerminal(terminal) {
+    if (this.wireDraft) {
+      this.finishWireDraft(
+        { shapeId: terminal.shape.id, terminal: terminal.index },
+        terminal.pos
+      );
+    } else {
+      this.startWireDraftFromTerminal(terminal);
+    }
+  }
+
+  makeWireRef(world) {
+    return this.resolveWireAnchor(world).ref;
   }
 
   findWireAt(world) {
     const tolerance = 6 / this.scale;
     const shapes = this.deps.layerManager.getInteractiveShapes();
-    // Ищем в обратном порядке (сверху вниз, как в findShapeAt)
     for (let i = shapes.length - 1; i >= 0; i--) {
       const shape = shapes[i];
       if (shape.type === 'wire' && shape.hitTest(world.x, world.y, tolerance)) {
@@ -1012,20 +1286,6 @@ export class InteractionManager {
       }
     }
     return null;
-  }
-
-  handleWireTerminal(terminal) {
-    const ref = { shapeId: terminal.shape.id, terminal: terminal.index };
-    if (!this.pendingWire) this.startWire(ref);
-    else this.finishWireWith(ref);
-  }
-
-  cancelWire() {
-    if (!this.pendingWire) return;
-    this.pendingWire = null;
-    this.renderer.setWirePreview(null);
-    this.setCursor('default');
-    this.onChange();
   }
 
   // -------------------------------------------------------------------------
@@ -1270,7 +1530,7 @@ export class InteractionManager {
     this.drawing = null;
     this.pendingLineStart = null;
     this.polylinePoints = null;
-    this.pendingWire = null;
+    this.wireDraft = null;
     this.pendingComponentType = null;
     this.resizing = null;
     this.rotating = null;

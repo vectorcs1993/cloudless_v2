@@ -85,50 +85,96 @@ export function closestPointOnPolyline(p, points) {
   return best;
 }
 
-// Ортогональная трассировка провода — CAD-style
-// Автоматический выбор оптимального изгиба: горизонтальное или вертикальное первое направление.
-// Выбор основан на минимальной длине провода — как в KiCad / Eagle / Altium.
-export function routeWirePoints(a, b) {
+// ---------------------------------------------------------------------------
+// Ортогональная трассировка провода (как в КОМПАС-Электрик)
+// ---------------------------------------------------------------------------
+// Провода всегда состоят из горизонтальных и вертикальных сегментов.
+// Между двумя опорными точками строится L-образный маршрут: либо сначала
+// горизонталь, либо сначала вертикаль. Направление можно задать явно через
+// preferVertical (true — сначала вертикаль, false — сначала горизонталь,
+// null — автовыбор по соотношению Δx/Δy).
+export function routeOrthogonalPath(a, b, preferVertical = null) {
   if (!a || !b) return [];
   const dx = b.x - a.x;
   const dy = b.y - a.y;
+  const eps = 0.5;
 
-  // Одна вертикаль или горизонталь — прямая линия
-  if (Math.abs(dx) < 0.5) return [a, b];
-  if (Math.abs(dy) < 0.5) return [a, b];
-
-  // Вариант 1: сначала горизонталь, потом вертикаль
-  // a → (b.x, a.y) → b
-  const lenH = Math.abs(dx) + Math.abs(dy);
-
-  // Вариант 2: сначала вертикаль, потом горизонталь
-  // a → (a.x, b.y) → b
-  // Длина идентична (Манхэттенское расстояние), поэтому приоритет:
-  // Если Δx > Δy → сначала горизонталь (длинный сегмент горизонтально)
-  // Если Δy > Δx → сначала вертикаль (длинный сегмент вертикально)
-  // Это даёт более «естественные» маршруты и меньше пересекает другие провода
-
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    return [a, { x: b.x, y: a.y }, b];
+  // Совпадающие точки
+  if (Math.abs(dx) < eps && Math.abs(dy) < eps) return [{ x: a.x, y: a.y }];
+  // Уже выровнены по оси — прямой сегмент
+  if (Math.abs(dx) < eps || Math.abs(dy) < eps) {
+    return [{ x: a.x, y: a.y }, { x: b.x, y: b.y }];
   }
-  return [a, { x: a.x, y: b.y }, b];
+
+  let vertical;
+  if (preferVertical === true) vertical = true;
+  else if (preferVertical === false) vertical = false;
+  else vertical = Math.abs(dy) > Math.abs(dx);
+
+  if (vertical) {
+    // a → (a.x, b.y) → b
+    return [
+      { x: a.x, y: a.y },
+      { x: a.x, y: b.y },
+      { x: b.x, y: b.y },
+    ];
+  }
+  // a → (b.x, a.y) → b
+  return [
+    { x: a.x, y: a.y },
+    { x: b.x, y: a.y },
+    { x: b.x, y: b.y },
+  ];
 }
 
-// Ортогональная трассировка с явными точками изгиба
-// Строит маршрут: a → wp1 → wp2 → ... → wpN → b
-// Каждая точка изгиба привязывается к сетке и формирует L-образный поворот
+function dedupeRoutePoints(points) {
+  const out = [];
+  for (const p of points) {
+    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+    const last = out[out.length - 1];
+    if (last && Math.abs(last.x - p.x) < 0.01 && Math.abs(last.y - p.y) < 0.01) continue;
+    out.push({ x: p.x, y: p.y });
+  }
+  return out;
+}
+
+// Строит полный ортогональный маршрут по цепочке опорных точек.
+// Каждая опорная точка может нести preferVertical — приоритет направления
+// сегмента, ИДУЩЕГО К этой точке.
+export function buildOrthogonalRoute(anchors) {
+  if (!Array.isArray(anchors)) return [];
+  if (anchors.length < 2) return dedupeRoutePoints(anchors);
+  const points = [];
+  for (let k = 0; k < anchors.length - 1; k++) {
+    const from = anchors[k];
+    const to = anchors[k + 1];
+    if (!from || !to) continue;
+    const prefer = to.preferVertical !== undefined ? to.preferVertical : null;
+    const seg = routeOrthogonalPath(from, to, prefer);
+    for (let j = 0; j < seg.length; j++) {
+      // Первую точку сегмента не дублируем (кроме самого первого сегмента)
+      if (points.length && j === 0) continue;
+      points.push(seg[j]);
+    }
+  }
+  return dedupeRoutePoints(points);
+}
+
+// Обратная совместимость
+export function routeWirePoints(a, b) {
+  return buildOrthogonalRoute([a, b]);
+}
+
+// Маршрут через явные точки изгиба: a → wp1 → ... → wpN → b
 export function routeWirePointsWithWaypoints(a, b, waypoints) {
   if (!a || !b) return [];
-  if (!waypoints || waypoints.length === 0) return routeWirePoints(a, b);
-
-  const result = [a];
-  // Промежуточные точки изгиба
-  for (const wp of waypoints) {
-    result.push({ x: wp.x, y: wp.y });
+  const anchors = [{ x: a.x, y: a.y }];
+  for (const wp of waypoints || []) {
+    if (!wp || !Number.isFinite(wp.x) || !Number.isFinite(wp.y)) continue;
+    anchors.push({ x: wp.x, y: wp.y, preferVertical: wp.preferVertical ?? null });
   }
-  // Конечная точка
-  result.push(b);
-  return result;
+  anchors.push({ x: b.x, y: b.y });
+  return buildOrthogonalRoute(anchors);
 }
 
 // ---------------------------------------------------------------------------
@@ -896,6 +942,14 @@ function normalizeRef(ref) {
   return null;
 }
 
+function normalizeWaypoint(wp) {
+  const point = { x: Number(wp.x) || 0, y: Number(wp.y) || 0 };
+  if (wp.preferVertical === true || wp.preferVertical === false) {
+    point.preferVertical = wp.preferVertical;
+  }
+  return point;
+}
+
 export class WireShape extends Shape {
   constructor(data = {}) {
     super({ ...data, type: 'wire' });
@@ -905,7 +959,7 @@ export class WireShape extends Shape {
     this.strokeWidth = data.strokeWidth !== undefined ? Number(data.strokeWidth) : 2.5;
     this.fill = 'none';
     this.waypoints = Array.isArray(data.waypoints)
-      ? data.waypoints.map((wp) => ({ x: Number(wp.x) || 0, y: Number(wp.y) || 0 }))
+      ? data.waypoints.map(normalizeWaypoint)
       : [];
     if (!data.name) this.name = SHAPE_TYPES.wire;
   }
@@ -924,16 +978,45 @@ export class WireShape extends Shape {
     return null;
   }
 
-  getPoints() {
+  // Опорные точки маршрута: начало → waypoints → конец
+  getAnchorPoints() {
     const a = this.getEndpoint(this.a);
     const b = this.getEndpoint(this.b);
     if (!a || !b) return [];
-    // Если есть waypoints — используем их для ортогональной трассировки
-    if (this.waypoints && this.waypoints.length > 0) {
-      return routeWirePointsWithWaypoints(a, b, this.waypoints);
+    const anchors = [{ x: a.x, y: a.y }];
+    for (const wp of this.waypoints || []) {
+      anchors.push({ x: wp.x, y: wp.y, preferVertical: wp.preferVertical ?? null });
     }
-    // Иначе — автоматический L-образный маршрут
-    return routeWirePoints(a, b);
+    anchors.push({ x: b.x, y: b.y });
+    return anchors;
+  }
+
+  // Полная информация о маршруте:
+  //   points    — все вершины (включая автоматические углы)
+  //   segAnchor — для сегмента i (points[i]→points[i+1]) индекс участка
+  //               между опорными точками (0 — от начала к wp1 и т.д.)
+  getRouteInfo() {
+    const anchors = this.getAnchorPoints();
+    if (anchors.length < 2) return { anchors, points: [], segAnchor: [] };
+    const points = [];
+    const segAnchor = [];
+    for (let k = 0; k < anchors.length - 1; k++) {
+      const from = anchors[k];
+      const to = anchors[k + 1];
+      const seg = routeOrthogonalPath(from, to, to.preferVertical ?? null);
+      for (let j = 0; j < seg.length; j++) {
+        if (points.length && j === 0) continue;
+        const last = points[points.length - 1];
+        if (last && Math.abs(last.x - seg[j].x) < 0.01 && Math.abs(last.y - seg[j].y) < 0.01) continue;
+        points.push({ x: seg[j].x, y: seg[j].y });
+        if (points.length > 1) segAnchor.push(k);
+      }
+    }
+    return { anchors, points, segAnchor };
+  }
+
+  getPoints() {
+    return this.getRouteInfo().points;
   }
 
   getBounds() {
@@ -953,7 +1036,7 @@ export class WireShape extends Shape {
       result.push({ x: pts[0].x, y: pts[0].y, type: 'endpoint' });
       result.push({ x: pts[pts.length - 1].x, y: pts[pts.length - 1].y, type: 'endpoint' });
     }
-    // Точки изгиба
+    // Явные точки изгиба
     for (let i = 0; i < this.waypoints.length; i++) {
       const wp = this.waypoints[i];
       result.push({ x: wp.x, y: wp.y, type: 'waypoint', waypointIndex: i });
@@ -985,6 +1068,76 @@ export class WireShape extends Shape {
     return false;
   }
 
+  // Ближайший сегмент маршрута к точке
+  findSegmentAt(px, py, tolerance = 8) {
+    const { points } = this.getRouteInfo();
+    let best = null;
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = points[i];
+      const b = points[i + 1];
+      const d = distToSegment(px, py, a.x, a.y, b.x, b.y);
+      if (d <= tolerance && (!best || d < best.dist)) {
+        const abx = b.x - a.x;
+        const aby = b.y - a.y;
+        const len2 = abx * abx + aby * aby;
+        let t = len2 > 0 ? ((px - a.x) * abx + (py - a.y) * aby) / len2 : 0;
+        t = Math.max(0, Math.min(1, t));
+        best = {
+          index: i,
+          dist: d,
+          t,
+          point: { x: a.x + abx * t, y: a.y + aby * t },
+        };
+      }
+    }
+    return best;
+  }
+
+  // Вставка точки изгиба на сегмент маршрута с сохранением геометрии.
+  // Все промежуточные вершины маршрута фиксируются как явные waypoints.
+  insertWaypointOnSegment(segIndex, point) {
+    const { points } = this.getRouteInfo();
+    if (points.length < 2) return false;
+    const i = Math.max(0, Math.min(points.length - 2, Math.trunc(segIndex) || 0));
+    const p = { x: Number(point.x) || 0, y: Number(point.y) || 0 };
+
+    // Совпадает с существующей вершиной маршрута — не дублируем
+    if (Math.abs(points[i].x - p.x) < 0.5 && Math.abs(points[i].y - p.y) < 0.5) return false;
+    if (Math.abs(points[i + 1].x - p.x) < 0.5 && Math.abs(points[i + 1].y - p.y) < 0.5) return false;
+
+    const newPoints = [];
+    for (let j = 0; j < points.length; j++) {
+      newPoints.push({ x: points[j].x, y: points[j].y });
+      if (j === i) newPoints.push(p);
+    }
+    // Внутренние вершины становятся явными точками изгиба
+    this.waypoints = newPoints.slice(1, -1).map((pt) => ({ x: pt.x, y: pt.y }));
+    return true;
+  }
+
+  removeWaypoint(index) {
+    if (!Array.isArray(this.waypoints)) return false;
+    if (index < 0 || index >= this.waypoints.length) return false;
+    this.waypoints.splice(index, 1);
+    return true;
+  }
+
+  // Разбиение маршрута узлом (junction) на сегменте segIndex в точке point.
+  // Возвращает наборы waypoints для двух новых проводов с сохранением геометрии.
+  splitRouteAtSegment(segIndex, point) {
+    const { points } = this.getRouteInfo();
+    if (points.length < 2) return null;
+    const i = Math.max(0, Math.min(points.length - 2, Math.trunc(segIndex) || 0));
+    const j = { x: Number(point.x) || 0, y: Number(point.y) || 0 };
+    const leftRoute = [...points.slice(0, i + 1), j];
+    const rightRoute = [j, ...points.slice(i + 1)];
+    return {
+      point: j,
+      leftWaypoints: leftRoute.slice(1, -1).map((p) => ({ x: p.x, y: p.y })),
+      rightWaypoints: rightRoute.slice(1, -1).map((p) => ({ x: p.x, y: p.y })),
+    };
+  }
+
   // Проверка попадания в точку изгиба
   hitWaypoint(px, py, tolerance = 8) {
     if (!this.waypoints || this.waypoints.length === 0) return -1;
@@ -1007,6 +1160,11 @@ export class WireShape extends Shape {
       this.b.x += dx;
       this.b.y += dy;
     }
+    // Точки изгиба следуют за проводом
+    for (const wp of this.waypoints || []) {
+      wp.x += dx;
+      wp.y += dy;
+    }
   }
 
   scaleGeometry() { }
@@ -1017,7 +1175,7 @@ export class WireShape extends Shape {
     this.b = normalizeRef(data.b);
     if (data.waypoints !== undefined) {
       this.waypoints = Array.isArray(data.waypoints)
-        ? data.waypoints.map((wp) => ({ x: Number(wp.x) || 0, y: Number(wp.y) || 0 }))
+        ? data.waypoints.map(normalizeWaypoint)
         : [];
     }
   }
@@ -1027,7 +1185,11 @@ export class WireShape extends Shape {
       ...super.toJSON(),
       a: this.a,
       b: this.b,
-      waypoints: this.waypoints.map((wp) => ({ x: wp.x, y: wp.y })),
+      waypoints: this.waypoints.map((wp) => {
+        const out = { x: wp.x, y: wp.y };
+        if (wp.preferVertical === true || wp.preferVertical === false) out.preferVertical = wp.preferVertical;
+        return out;
+      }),
     };
   }
 }

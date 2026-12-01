@@ -45,7 +45,7 @@
 
     <span v-if="pendingWire" class="status-item warning" :title="tooltips.pendingWireTooltip">
       <q-icon name="cable" size="13px" />
-      Выберите второй терминал (Esc — отмена)
+      Прокладка: клик — вершина, терминал/провод — завершение · Пробел/Shift — направление · Enter/Esc
     </span>
 
     <!-- Подсказка текущего (активного) инструмента -->

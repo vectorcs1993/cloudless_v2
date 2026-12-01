@@ -467,19 +467,87 @@ export class CanvasRenderer {
   }
 
   drawWirePreview(ctx) {
-    const { from, to } = this.wirePreview;
-    if (!from || !to) return;
-    // Используем ту же логику маршрутизации, что и для реальных проводов
-    const pts = routeWirePoints(from, to);
-    if (pts.length < 2) return;
+    const preview = this.wirePreview;
+    if (!preview) return;
+    const pts = Array.isArray(preview.points) && preview.points.length
+      ? preview.points
+      : (preview.from && preview.to ? routeWirePoints(preview.from, preview.to) : []);
+    if (pts.length === 0) return;
+
+    const scale = this.scale;
     ctx.save();
-    ctx.strokeStyle = '#2563eb';
-    ctx.lineWidth = 2 / this.scale;
-    ctx.setLineDash([6 / this.scale, 4 / this.scale]);
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-    ctx.stroke();
+
+    if (pts.length >= 2) {
+      // Основная линия маршрута
+      ctx.strokeStyle = '#2563eb';
+      ctx.lineWidth = 2 / scale;
+      ctx.setLineDash([6 / scale, 4 / scale]);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Зафиксированные кликами вершины
+    const committed = Array.isArray(preview.commitPoints) ? preview.commitPoints : [];
+    for (const p of committed) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 3.5 / scale, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#2563eb';
+      ctx.lineWidth = 1.5 / scale;
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Маркер конца / привязки
+    const marker = preview.cursor || (pts.length ? pts[pts.length - 1] : null);
+    if (marker) this.drawWireDraftMarker(ctx, marker, preview);
+    ctx.restore();
+  }
+
+  // Маркер привязки при прокладке провода
+  drawWireDraftMarker(ctx, point, preview) {
+    const scale = this.scale;
+    const snapKind = preview?.snapKind;
+    const r = 6 / scale;
+    ctx.save();
+    if (snapKind === 'terminal') {
+      // Квадрат — терминал компонента
+      ctx.strokeStyle = '#16a34a';
+      ctx.fillStyle = 'rgba(22, 163, 74, 0.18)';
+      ctx.lineWidth = 2 / scale;
+      ctx.beginPath();
+      ctx.rect(point.x - r, point.y - r, r * 2, r * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (snapKind === 'wire') {
+      // Ромб — подключение к существующему проводу (узел)
+      ctx.strokeStyle = '#ea580c';
+      ctx.fillStyle = 'rgba(234, 88, 12, 0.2)';
+      ctx.lineWidth = 2 / scale;
+      ctx.beginPath();
+      ctx.moveTo(point.x, point.y - r);
+      ctx.lineTo(point.x + r, point.y);
+      ctx.lineTo(point.x, point.y + r);
+      ctx.lineTo(point.x - r, point.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // Крестик — сетка / свободная точка
+      ctx.strokeStyle = '#2563eb';
+      ctx.lineWidth = 1.6 / scale;
+      ctx.beginPath();
+      ctx.moveTo(point.x - r, point.y);
+      ctx.lineTo(point.x + r, point.y);
+      ctx.moveTo(point.x, point.y - r);
+      ctx.lineTo(point.x, point.y + r);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 }
