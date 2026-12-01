@@ -63,6 +63,7 @@ export class InteractionManager {
     this.rotating = null;
     this.prefixDragging = null;
     this.pinLabelDragging = null;
+    this.wireLabelDragging = null;
 
     // Черновик прокладки провода (ортогональная трассировка)
     this.wireDraft = null;
@@ -274,6 +275,40 @@ export class InteractionManager {
     return null;
   }
 
+  // -------------------------------------------------------------------------
+  // Подпись номера провода
+  // -------------------------------------------------------------------------
+  hitWireLabel(world) {
+    if (!this.renderer.hitWireLabel) return null;
+    const label = this.renderer.hitWireLabel(world.x, world.y);
+    if (!label) return null;
+    const shape = this.deps.layerManager.getShapeById(label.wireId);
+    if (!shape || shape.type !== 'wire') return null;
+    return { shape, label };
+  }
+
+  startWireLabelDrag(shape, world) {
+    const offset = shape.labelOffset || { x: 0, y: 0 };
+    this.wireLabelDragging = {
+      shape,
+      startWorld: { x: world.x, y: world.y },
+      startOffset: { x: Number(offset.x) || 0, y: Number(offset.y) || 0 },
+    };
+    this.setCursor('grabbing');
+  }
+
+  updateWireLabelDrag(world) {
+    const state = this.wireLabelDragging;
+    if (!state) return;
+    const dx = world.x - state.startWorld.x;
+    const dy = world.y - state.startWorld.y;
+    state.shape.labelOffset = {
+      x: state.startOffset.x + dx,
+      y: state.startOffset.y + dy,
+    };
+    this.onChange();
+  }
+
   terminalPosition(ref) {
     if (!ref || ref.shapeId === undefined || ref.shapeId === null) return null;
     const shape = this.deps.layerManager.getShapeById(ref.shapeId);
@@ -359,6 +394,14 @@ export class InteractionManager {
         this.deps.onBeforeChange?.();
         this.setSelection([waypointHit.shape]);
         this.startWaypointDrag(waypointHit.shape, waypointHit.waypointIndex, world);
+        return;
+      }
+      // Клик по подписи номера провода — перетаскивание подписи
+      const labelHit = this.hitWireLabel(world);
+      if (labelHit) {
+        this.deps.onBeforeChange?.();
+        this.setSelection([labelHit.shape]);
+        this.startWireLabelDrag(labelHit.shape, world);
         return;
       }
       if (prefixHit) {
@@ -449,6 +492,11 @@ export class InteractionManager {
       return;
     }
 
+    if (this.wireLabelDragging) {
+      this.updateWireLabelDrag(world);
+      return;
+    }
+
     if (this.dragging) {
       this.updateDrag(world, e.shiftKey);
       return;
@@ -478,12 +526,14 @@ export class InteractionManager {
       const prefixHit = this.hitPrefix(world);
       const waypointHit = this.hitWaypoint(world);
       const pinLabelHit = this.hitPinLabel(world);
+      const wireLabelHit = this.hitWireLabel(world);
       const shape = this.findShapeAt(world);
       const prefixShape = this.findComponentByPrefix(world);
       const pinLabelShape = this.findComponentByPinLabel(world);
       let cursor = 'default';
       let hovered = null;
-      if (terminal) cursor = 'crosshair';
+      if (wireLabelHit) { cursor = 'grab'; hovered = wireLabelHit.shape; }
+      else if (terminal) cursor = 'crosshair';
       else if (handle) { cursor = HANDLE_CURSORS[handle.name] || 'move'; hovered = handle.shape; }
       else if (prefixHit) { cursor = 'grab'; hovered = prefixHit.shape; }
       else if (prefixShape) { cursor = 'grab'; hovered = prefixShape; }
@@ -542,6 +592,12 @@ export class InteractionManager {
       this.onChange();
       return;
     }
+    if (this.wireLabelDragging) {
+      this.wireLabelDragging = null;
+      this.setCursor('default');
+      this.onChange();
+      return;
+    }
     if (this.waypointDragging) {
       this.waypointDragging = null;
       this.renderer.setSnapPoint(null);
@@ -582,6 +638,7 @@ export class InteractionManager {
     if (this.rotating) this.rotating = null;
     if (this.prefixDragging) this.prefixDragging = null;
     if (this.pinLabelDragging) this.pinLabelDragging = null;
+    if (this.wireLabelDragging) this.wireLabelDragging = null;
     if (this.waypointDragging) {
       this.waypointDragging = null;
       this.renderer.setSnapPoint(null);
@@ -616,6 +673,13 @@ export class InteractionManager {
       return;
     }
     if (tool !== 'select') return;
+
+    // Двойной клик по подписи номера — inline-редактирование
+    const labelHit = this.hitWireLabel(world);
+    if (labelHit) {
+      this.deps.editWireNumber?.(labelHit.shape);
+      return;
+    }
 
     const shape = this.findShapeAt(world);
     if (!shape) return;
@@ -1626,6 +1690,7 @@ export class InteractionManager {
     this.rotating = null;
     this.prefixDragging = null;
     this.pinLabelDragging = null;
+    this.wireLabelDragging = null;
     this.waypointDragging = null;
     this.dragSnapOffset = null;
     this.dragSnapType = null;

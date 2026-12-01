@@ -13,6 +13,7 @@ import {
   escapeXML,
 } from './ComponentLibrary.js';
 import { createShapeFromJSON, resetShapeIdCounter } from './ShapeLibrary.js';
+import { rowsToCSV } from './WireTable.js';
 
 const EXPORT_CSS = `
 .sym{fill:none;stroke:#0f172a;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -22,6 +23,7 @@ const EXPORT_CSS = `
 .cad-label{fill:#1d4ed8;font-family:sans-serif;font-size:12px;font-weight:600}
 .cad-value{fill:#64748b;font-family:sans-serif;font-size:11px}
 .wire{fill:none;stroke:#0f172a;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.wire-number{fill:#1d4ed8;font-family:sans-serif;font-size:9px;font-weight:500}
 `;
 
 function download(blob, filename) {
@@ -56,6 +58,18 @@ export class ExportManager {
   // -------------------------------------------------------------------------
   static downloadJSON(data, filename = 'schema.json') {
     download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), filename);
+  }
+
+  // Экспорт таблицы проводов в CSV
+  static exportWireTableCSV(rows, columns, filename = 'wires.csv', options = {}) {
+    const csv = rowsToCSV(rows, columns, options);
+    this.downloadText('\uFEFF' + csv, filename, 'text/csv;charset=utf-8');
+    return csv;
+  }
+
+  // Экспорт профилей нумерации в JSON
+  static exportProfilesJSON(profiles, filename = 'wire-numbering-profiles.json') {
+    this.downloadJSON({ version: 1, profiles: profiles || [] }, filename);
   }
 
   static downloadText(text, filename, mime = 'text/plain') {
@@ -192,6 +206,14 @@ export class ExportManager {
     const others = shapes.filter((s) => s.type !== 'wire');
     for (const shape of wires) parts.push(this.shapeToSVG(shape));
     for (const shape of others) parts.push(this.shapeToSVG(shape));
+
+    // Номера проводов (если отображение включено)
+    const wireLabels = Array.isArray(options.wireLabels) ? options.wireLabels : [];
+    for (const label of wireLabels) {
+      parts.push(
+        `<text class="wire-number" x="${num(label.x)}" y="${num(label.y)}" text-anchor="middle">${escapeXML(label.text)}</text>`
+      );
+    }
 
     parts.push('</svg>');
     const svg = parts.join('');

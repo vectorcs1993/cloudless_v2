@@ -75,16 +75,50 @@
       <!-- Провод -->
       <template v-else-if="shape.type === 'wire'">
         <div class="info-tag">Провод</div>
-        <div class="muted">
-          Провода строятся ортогонально (как в КОМПАС-Электрик).<br>
-          Клик по проводу в режиме «Провод» — начало от точки.<br>
-          Клик по проводу в режиме выделения — создать узел.<br>
-          Двойной клик по проводу — добавить точку изгиба.<br>
-          Выделите точку изгиба и перетащите.<br>
-          Delete — удалить последнюю точку изгиба.
+        <div class="grid2">
+          <q-input :dark="dark" dense outlined label="Номер" :model-value="shape.number"
+            @update:model-value="(v) => upd('number', v)" />
+          <q-input :dark="dark" dense outlined label="Префикс (L1, L2…)" :model-value="shape.numberPrefix"
+            @update:model-value="(v) => upd('numberPrefix', v)" />
         </div>
-        <div class="row-block">
-          <span class="label">Точки изгиба: {{ shape.waypoints?.length || 0 }}</span>
+        <q-toggle :dark="dark" :model-value="shape.numberLocked" label="Блокировка номера"
+          @update:model-value="() => $emit('toggle-number-lock')" />
+        <q-select v-if="profileOptions.length" :dark="dark" dense outlined :model-value="shape.numberProfileId || ''"
+          :options="profileOptions" label="Профиль нумерации" emit-value map-options
+          @update:model-value="(v) => upd('numberProfileId', v || null)" />
+        <q-btn dense outline color="primary" icon="tag" label="Присвоить номер" class="full-btn"
+          @click="$emit('assign-number')" />
+        <div class="grid2">
+          <q-btn dense outline color="secondary" icon="backspace" label="Очистить" @click="$emit('clear-number')" />
+          <q-btn dense outline color="warning" icon="lock" :label="shape.numberLocked ? 'Разблокировать' : 'Заблокировать'"
+            @click="$emit('toggle-number-lock')" />
+        </div>
+        <q-btn dense outline color="primary" icon="table_chart" label="Перейти к таблице" class="full-btn"
+          @click="$emit('open-wire-table')" />
+        <div class="muted">
+          Цепь: <b>{{ shape.netId || '—' }}</b><br>
+          Номер цепи: <b>{{ netInfo?.number || '—' }}</b><br>
+          Общий узел: <b>{{ commonNode?.name || '—' }}</b>
+        </div>
+        <div class="grid2">
+          <q-input :dark="dark" dense outlined type="number" label="Смещение X" :model-value="round(shape.labelOffset?.x)"
+            @update:model-value="(v) => upd('labelOffset', { x: Number(v), y: shape.labelOffset?.y || 0 })" />
+          <q-input :dark="dark" dense outlined type="number" label="Смещение Y" :model-value="round(shape.labelOffset?.y)"
+            @update:model-value="(v) => upd('labelOffset', { x: shape.labelOffset?.x || 0, y: Number(v) })" />
+        </div>
+        <q-toggle :dark="dark" :model-value="shape.labelVisible !== false" label="Показывать подпись"
+          @update:model-value="(v) => upd('labelVisible', v)" />
+        <div class="grid2">
+          <q-input :dark="dark" dense outlined label="Сечение" :model-value="shape.section"
+            @update:model-value="(v) => upd('section', v)" />
+          <q-input :dark="dark" dense outlined label="Фаза" :model-value="shape.phase"
+            @update:model-value="(v) => upd('phase', v)" />
+        </div>
+        <q-input :dark="dark" dense outlined label="Примечание" :model-value="shape.note"
+          @update:model-value="(v) => upd('note', v)" />
+        <div class="muted">
+          Провода строятся ортогонально. Двойной клик по подписи — редактирование номера.<br>
+          Точки изгиба: {{ shape.waypoints?.length || 0 }}.
         </div>
         <q-btn dense outline color="primary" icon="link" label="Создать узел" class="full-btn"
           @click="$emit('create-junction')" />
@@ -212,10 +246,14 @@ const props = defineProps({
   device: { type: Object, default: null },
   deviceTemplate: { type: Object, default: null },
   deviceInstances: { type: Array, default: () => [] },
+  wireNumbering: { type: Object, default: null },
+  netInfo: { type: Object, default: null },
+  commonNode: { type: Object, default: null },
 });
 
 const emit = defineEmits(['update', 'delete', 'duplicate', 'bring-front', 'send-back', 'edit-symbol',
-  'create-junction', 'add-waypoint', 'update-device', 'delete-device', 'add-part', 'select-device-parts']);
+  'create-junction', 'add-waypoint', 'update-device', 'delete-device', 'add-part', 'select-device-parts',
+  'assign-number', 'clear-number', 'toggle-number-lock', 'open-wire-table']);
 
 const def = computed(() => (props.shape?.type === 'component' ? getDefinition(props.shape.componentType) : null));
 
@@ -242,6 +280,10 @@ const typeName = computed(() => {
 });
 
 const supportsFill = computed(() => ['rectangle', 'circle', 'ellipse', 'polyline'].includes(props.shape?.type));
+
+const profileOptions = computed(() => (
+  (props.wireNumbering?.profiles || []).map((p) => ({ label: p.name, value: p.id }))
+));
 
 function round(value) {
   const n = Number(value);

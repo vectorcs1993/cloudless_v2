@@ -8,6 +8,8 @@
 
 import { getHandlesForShape, getPrefixHandle, getPinLabelHandles, routeWirePoints } from './ShapeLibrary.js';
 import { getDefinition, drawComponentElements, getElements } from './ComponentLibrary.js';
+import { computeLabelLayout, hitTestLabels } from './WireLabelLayout.js';
+import { getWireFullNumber } from './WireGraph.js';
 
 function isDarkColor(color) {
   if (!color || color === 'none') return false;
@@ -50,6 +52,14 @@ export class CanvasRenderer {
     this.selectionRect = null;
     this.ghost = null;
     this.wirePreview = null;
+    // Последняя раскладка подписей номеров проводов (экранные координаты)
+    this.wireLabels = [];
+    this.wireLabelHandles = [];
+  }
+
+  // Состояние подсистемы нумерации (ref)
+  get wireNumberingState() {
+    return this.options.wireNumbering?.value || null;
   }
 
   get scale() {
@@ -194,6 +204,12 @@ export class CanvasRenderer {
     // Привязка
     if (this.snapPoint) this.drawSnapPoint(ctx);
 
+    // Общие узлы
+    this.drawCommonNodes(ctx);
+
+    // Номера проводов — в мировых координатах (масштабируются как префикс)
+    this.drawWireLabels(ctx);
+
     // Preview провода
     if (this.wirePreview) this.drawWirePreview(ctx);
 
@@ -201,6 +217,135 @@ export class CanvasRenderer {
 
     // Рамка выделения — в экранных координатах
     if (this.selectionRect) this.drawSelectionRect(ctx);
+  }
+
+  // -------------------------------------------------------------------------
+  // Номера проводов и общие узлы
+  // -------------------------------------------------------------------------
+  getVisibleShapes() {
+    const visible = [];
+    for (const layer of this.layers.value) {
+      if (!layer.visible) continue;
+      for (const shape of layer.elements) {
+        if (shape.visible) visible.push(shape);
+      }
+    }
+    return visible;
+  }
+
+  drawWireLabels(ctx) {
+    const state = this.wireNumberingState;
+    const settings = state?.settings;
+    if (!settings || settings.showLabels === false) {
+      this.wireLabels = [];
+      return;
+    }
+    const wires = this.getVisibleShapes().filter(
+      (shape) => shape.type === 'wire' && String(getWireFullNumber(shape)).trim()
+    );
+    if (!wires.length) {
+      this.wireLabels = [];
+      return;
+    }
+    const layout = computeLabelLayout(wires, {
+      fontSize: settings.fontSize || 9,
+    });
+    const selectedIds = new Set(this.selectedElements.map((s) => s && s.id));
+    const isDark = this.isDark();
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const label of layout) {
+      const selected = selectedIds.has(label.wireId);
+      // Размер и цвет как у подписей выводов / префикса компонента
+      ctx.font = `${selected ? '600' : '500'} ${label.fontSize}px sans-serif`;
+      // Без обводки текста
+      ctx.fillStyle = selected ? '#2196f3' : (isDark ? '#93c5fd' : '#1d4ed8');
+      ctx.fillText(label.text, label.x, label.y);
+    }
+    ctx.restore();
+    this.wireLabels = layout;
+    this.drawWireLabelHandles(ctx);
+  }
+
+  // Ручки маркировки провода — как у подписей выводов и префикса
+  drawWireLabelHandles(ctx) {
+    this.wireLabelHandles = [];
+    if (!this.wireLabels.length) return;
+    const selectedIds = new Set(
+      this.selectedElements.filter((s) => s && s.type === 'wire').map((s) => s.id)
+    );
+    if (!selectedIds.size) return;
+    const r = 5 / this.scale;
+    ctx.save();
+    for (const label of this.wireLabels) {
+      if (!selectedIds.has(label.wireId)) continue;
+      const x = label.x;
+      const y = label.y - label.height / 2 - r - 2 / this.scale;
+      this.wireLabelHandles.push({ wireId: label.wireId, x, y, hitRadius: r + 6 / this.scale });
+      ctx.strokeStyle = '#f59e0b';
+      ctx.fillStyle = '#f59e0b';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      const s = r * 0.45;
+      ctx.beginPath();
+      ctx.moveTo(x, y - s);
+      ctx.lineTo(x - s * 0.6, y);
+      ctx.lineTo(x + s * 0.6, y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(x, y + s);
+      ctx.lineTo(x - s * 0.6, y);
+      ctx.lineTo(x + s * 0.6, y);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  drawCommonNodes(ctx) {
+    const state = this.wireNumberingState;
+    const nodes = state?.commonNodes;
+    if (!Array.isArray(nodes) || !nodes.length) return;
+    const r = 7 / this.scale;
+    ctx.save();
+    for (const node of nodes) {
+      const x = Number(node.x) || 0;
+      const y = Number(node.y) || 0;
+      ctx.beginPath();
+      ctx.moveTo(x, y - r);
+      ctx.lineTo(x + r, y);
+      ctx.lineTo(x, y + r);
+      ctx.lineTo(x - r, y);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(234, 88, 12, 0.25)';
+      ctx.fill();
+      ctx.strokeStyle = '#ea580c';
+      ctx.lineWidth = 1.6 / this.scale;
+      ctx.stroke();
+      if (node.name) {
+        ctx.font = `${11 / this.scale}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillStyle = '#ea580c';
+        ctx.fillText(node.name, x, y - r - 2 / this.scale);
+      }
+    }
+    ctx.restore();
+  }
+
+  /** Подпись номера или её ручка под мировой точкой (перетаскивание / редактирование). */
+  hitWireLabel(worldX, worldY, padding = 3) {
+    for (const handle of this.wireLabelHandles || []) {
+      if (Math.hypot(handle.x - worldX, handle.y - worldY) <= handle.hitRadius) {
+        const label = this.wireLabels.find((l) => l.wireId === handle.wireId);
+        if (label) return label;
+      }
+    }
+    return hitTestLabels(this.wireLabels, worldX, worldY, padding);
   }
 
   getStrokeOverride(shape) {

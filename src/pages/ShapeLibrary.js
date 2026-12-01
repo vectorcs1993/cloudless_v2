@@ -822,6 +822,28 @@ export class ComponentShape extends Shape {
     return filtered.length ? filtered : pins;
   }
 
+  // Внутренние электрические связи выводов (клеммные блоки, шины, земля).
+  // Определяются аддитивным полем pinGroups / throughPins в символе.
+  getInternalLinks() {
+    const def = this.getDef();
+    if (!def) return [];
+    let groups = [];
+    if (Array.isArray(def.pinGroups) && def.pinGroups.length) {
+      groups = def.pinGroups;
+    } else if (Array.isArray(def.throughPins) && def.throughPins.length) {
+      const isNested = def.throughPins.some((item) => Array.isArray(item));
+      groups = isNested ? def.throughPins : [def.throughPins];
+    }
+    const links = [];
+    for (const group of groups) {
+      const names = (Array.isArray(group) ? group : [group])
+        .map((name) => String(name))
+        .filter((name) => name !== '');
+      if (names.length >= 2) links.push(names);
+    }
+    return links;
+  }
+
   getPinLabelOffset(pinName) {
     const key = String(pinName);
     // 1. Индивидуальное смещение экземпляра (перетаскивание подписи на схеме)
@@ -1099,6 +1121,30 @@ export class WireShape extends Shape {
     this.waypoints = Array.isArray(data.waypoints)
       ? data.waypoints.map(normalizeWaypoint)
       : [];
+    // --- Аддитивные поля нумерации и подписи (миграция старых проектов) ---
+    this.number = data.number !== undefined && data.number !== null ? String(data.number) : '';
+    // Пользовательский префикс номера (например, L1, L2, L3)
+    this.numberPrefix = data.numberPrefix !== undefined && data.numberPrefix !== null
+      ? String(data.numberPrefix)
+      : '';
+    this.numberLocked = data.numberLocked === true;
+    this.numberProfileId = data.numberProfileId ? String(data.numberProfileId) : null;
+    this.netId = data.netId ? String(data.netId) : null;
+    this.commonNodeId = data.commonNodeId ? String(data.commonNodeId) : null;
+    const labelOffset = data.labelOffset && typeof data.labelOffset === 'object' ? data.labelOffset : {};
+    this.labelOffset = {
+      x: Number(labelOffset.x) || 0,
+      y: Number(labelOffset.y) || 0,
+    };
+    this.labelVisible = data.labelVisible !== false;
+    this.phase = data.phase !== undefined ? String(data.phase) : '';
+    this.section = data.section !== undefined ? String(data.section) : '';
+    this.voltage = data.voltage !== undefined ? String(data.voltage) : '';
+    this.potential = data.potential !== undefined ? String(data.potential) : '';
+    this.note = data.note !== undefined ? String(data.note) : '';
+    this.customTags = (data.customTags && typeof data.customTags === 'object')
+      ? { ...data.customTags }
+      : {};
     if (!data.name) this.name = SHAPE_TYPES.wire;
   }
 
@@ -1316,6 +1362,28 @@ export class WireShape extends Shape {
         ? data.waypoints.map(normalizeWaypoint)
         : [];
     }
+    this.number = data.number !== undefined && data.number !== null ? String(data.number) : '';
+    this.numberPrefix = data.numberPrefix !== undefined && data.numberPrefix !== null
+      ? String(data.numberPrefix)
+      : '';
+    this.numberLocked = data.numberLocked === true;
+    this.numberProfileId = data.numberProfileId ? String(data.numberProfileId) : null;
+    this.netId = data.netId ? String(data.netId) : null;
+    this.commonNodeId = data.commonNodeId ? String(data.commonNodeId) : null;
+    const labelOffset = data.labelOffset && typeof data.labelOffset === 'object' ? data.labelOffset : {};
+    this.labelOffset = {
+      x: Number(labelOffset.x) || 0,
+      y: Number(labelOffset.y) || 0,
+    };
+    this.labelVisible = data.labelVisible !== false;
+    this.phase = data.phase !== undefined ? String(data.phase) : '';
+    this.section = data.section !== undefined ? String(data.section) : '';
+    this.voltage = data.voltage !== undefined ? String(data.voltage) : '';
+    this.potential = data.potential !== undefined ? String(data.potential) : '';
+    this.note = data.note !== undefined ? String(data.note) : '';
+    this.customTags = (data.customTags && typeof data.customTags === 'object')
+      ? { ...data.customTags }
+      : {};
   }
 
   toJSON() {
@@ -1328,6 +1396,20 @@ export class WireShape extends Shape {
         if (wp.preferVertical === true || wp.preferVertical === false) out.preferVertical = wp.preferVertical;
         return out;
       }),
+      number: this.number,
+      numberPrefix: this.numberPrefix,
+      numberLocked: this.numberLocked,
+      numberProfileId: this.numberProfileId,
+      netId: this.netId,
+      commonNodeId: this.commonNodeId,
+      labelOffset: { x: this.labelOffset.x, y: this.labelOffset.y },
+      labelVisible: this.labelVisible,
+      phase: this.phase,
+      section: this.section,
+      voltage: this.voltage,
+      potential: this.potential,
+      note: this.note,
+      customTags: { ...this.customTags },
     };
   }
 }

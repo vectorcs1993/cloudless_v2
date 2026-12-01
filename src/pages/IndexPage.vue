@@ -1,21 +1,27 @@
 <template>
   <div class="cad-app" :class="{ 'theme-dark': isDarkTheme }">
     <MenuBar class="area-menubar" :dark="isDarkTheme" :show-grid="showGrid" :snap-enabled="snapEnabled" :tool="currentTool"
-      :selection-count="selectedShapes.length" :can-undo="canUndo" :can-redo="canRedo" @new="newProject" @import="importFile" @save="saveProject()"
+      :selection-count="selectedShapes.length" :can-undo="canUndo" :can-redo="canRedo"
+      :show-wire-labels="wireNumbering.settings.showLabels"
+      @new="newProject" @import="importFile" @save="saveProject()"
       @export-json="exportJSON" @export-svg="exportSVG" @export-png="exportPNG" @undo="undo" @redo="redo" @copy="copySelected" @paste="pasteClipboard"
       @duplicate="duplicateSelected" @select-all="selectAll" @delete="deleteSelected" @toggle-grid="toggleGrid" @toggle-snap="toggleSnap"
       @toggle-dark="toggleDark" @zoom-in="zoomBy(1.2)" @zoom-out="zoomBy(1 / 1.2)" @zoom-fit="zoomFit" @show-components="showComponents"
       @show-layers="showLayers" @tool="setTool" @rotate="rotateSelected" @group="groupSelected" @ungroup="ungroupSelected" @align="alignSelected"
       @distribute="distributeSelected" @settings="settingsOpen = true" @create-component="openCreateComponent" @help="helpOpen = true"
-      @about="aboutOpen = true" />
+      @about="aboutOpen = true" @wire-numbering="numberingDialogOpen = true" @wire-table="wireTableDialogOpen = true"
+      @renumber-selected="renumberSelected" @clear-wire-numbers="clearNumbersSelected" @toggle-wire-labels="toggleWireLabels"
+      @merge-common-node="mergeSelectedIntoCommonNode" @split-common-node="splitSelectedCommonNode" />
 
     <ToolbarPanel class="area-toolbar" :tool="currentTool" :dark="isDarkTheme" :stroke="currentStroke" :stroke-width="currentStrokeWidth"
       :fill="currentFill" :can-undo="canUndo" :can-redo="canRedo" :selection-count="selectedShapes.length" :zoom="Math.round(scale * 100)"
-      :show-grid="showGrid" :snap-enabled="snapEnabled" @tool="setTool" @update:stroke="currentStroke = $event"
+      :show-grid="showGrid" :snap-enabled="snapEnabled" :show-wire-labels="wireNumbering.settings.showLabels"
+      @tool="setTool" @update:stroke="currentStroke = $event"
       @update:strokeWidth="currentStrokeWidth = $event" @update:fill="currentFill = $event" @undo="undo" @redo="redo" @rotate="rotateSelected"
       @duplicate="duplicateSelected" @delete="deleteSelected" @zoom-in="zoomBy(1.2)" @zoom-out="zoomBy(1 / 1.2)" @zoom-fit="zoomFit"
       @toggle-grid="toggleGrid" @toggle-snap="toggleSnap" @toggle-dark="toggleDark" @align="alignSelected" @distribute="distributeSelected"
-      @group="groupSelected" @ungroup="ungroupSelected" @settings="settingsOpen = true" />
+      @group="groupSelected" @ungroup="ungroupSelected" @settings="settingsOpen = true"
+      @wire-numbering="numberingDialogOpen = true" @wire-table="wireTableDialogOpen = true" @toggle-wire-labels="toggleWireLabels" />
 
     <div class="workspace">
       <q-splitter v-model="splitLeft" :limits="[12, 45]" :dark="isDarkTheme" class="workspace-splitter">
@@ -66,10 +72,13 @@
               <aside class="area-props">
                 <PropertiesPanel :shape="selectedShape" :dark="isDarkTheme" :selection-count="selectedShapes.length"
                   :device="selectedDevice" :device-template="selectedDeviceTemplate" :device-instances="selectedDeviceInstances"
+                  :wire-numbering="wireNumbering" :net-info="selectedWireNet" :common-node="selectedCommonNode"
                   @update="onShapeUpdate" @delete="deleteSelected" @duplicate="duplicateSelected" @bring-front="bringToFront"
                   @send-back="sendToBack" @edit-symbol="openEditComponent" @create-junction="onCreateJunction"
                   @add-waypoint="onAddWaypoint" @update-device="onDeviceUpdate" @delete-device="onDeleteDevice"
-                  @add-part="onAddPartRequested" @select-device-parts="onSelectDeviceParts" />
+                  @add-part="onAddPartRequested" @select-device-parts="onSelectDeviceParts"
+                  @assign-number="onAssignNumber" @clear-number="onClearNumber" @toggle-number-lock="onToggleNumberLock"
+                  @open-wire-table="wireTableDialogOpen = true" />
               </aside>
             </template>
           </q-splitter>
@@ -92,6 +101,36 @@
 
     <AddPartDialog v-model="addPartDialogOpen" :device="addPartDevice" :template="addPartTemplate"
       :instances="addPartInstances" :dark="isDarkTheme" @add="onAddPartChosen" />
+
+    <WireNumberingDialog v-model="numberingDialogOpen" :dark="isDarkTheme" :state="wireNumbering"
+      :selection-count="selectedShapes.filter((s) => s.type === 'wire').length"
+      :active-layer-name="activeLayerName" @apply="applyWireNumbering" />
+
+    <WireTableDialog v-model="wireTableDialogOpen" :dark="isDarkTheme" :groups="wireTableData.groups"
+      :columns="wireTableData.columns" :stats="wireTableData.stats" :table-state="wireNumbering.table"
+      :common-nodes="wireNumbering.commonNodes" :profiles="wireNumbering.profiles"
+      :selected-ids="tableSelectedIds" @update:selected-ids="tableSelectedIds = $event"
+      @update:table-state="onTableStateUpdate" @update-number="onTableNumberUpdate"
+      @update-field="onTableFieldUpdate" @toggle-lock="onTableToggleLock" @clear="onTableClearNumbers"
+      @renumber="onTableRenumber" @apply-profile="onTableApplyProfile" @merge="onTableMergeCommonNode"
+      @split="onTableSplitCommonNode" @focus-wire="focusWire" @select-wires="selectWiresByIds"
+      @export-csv="exportWireTableCSV" />
+
+    <q-dialog v-model="numberEditOpen">
+      <q-card :dark="isDarkTheme" style="min-width: 320px">
+        <q-card-section>
+          <div class="text-h6">Номер провода</div>
+        </q-card-section>
+        <q-card-section>
+          <q-input :dark="isDarkTheme" v-model="numberEditValue" outlined dense autofocus label="Номер"
+            @keyup.enter="confirmNumberEdit" />
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn flat label="Отмена" @click="numberEditOpen = false" />
+          <q-btn color="primary" label="OK" @click="confirmNumberEdit" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
 
     <q-dialog v-model="textDialog">
       <q-card :dark="isDarkTheme" style="min-width: 340px">
@@ -299,6 +338,18 @@ import { GroupManager } from './GroupManager.js';
 import { AlignManager } from './AlignManager.js';
 import { ExportManager } from './ExportManager.js';
 import { HistoryManager } from './HistoryManager.js';
+import { buildWireGraph, applyGraphToWires, applyWireFullNumber } from './WireGraph.js';
+import {
+  createWireNumberingState,
+  normalizeSettings,
+  normalizeProfiles,
+  normalizeMatcher,
+  numberWires,
+} from './WireNumbering.js';
+import { buildWireTable, filterRows, sortRows, groupRows, collectNetPrefixes } from './WireTable.js';
+import { computeWorldLabelAnchors } from './WireLabelLayout.js';
+import WireNumberingDialog from 'components/WireNumberingDialog.vue';
+import WireTableDialog from 'components/WireTableDialog.vue';
 import {
   ComponentShape,
   WireShape,
@@ -374,6 +425,15 @@ const cursorWorld = ref({ x: 0, y: 0 });
 const snapInfo = ref({ snapped: false, type: null });
 const libraryVersion = ref(0);
 const pendingWireActive = ref(false);
+
+// Подсистема нумерации проводов
+const wireNumbering = ref(createWireNumberingState());
+const numberingDialogOpen = ref(false);
+const wireTableDialogOpen = ref(false);
+const tableSelectedIds = ref([]);
+const numberEditOpen = ref(false);
+const numberEditValue = ref('');
+const numberEditWireId = ref(null);
 
 const canUndo = ref(false);
 const canRedo = ref(false);
@@ -465,6 +525,48 @@ let unsubscribeLibrary = null;
 
 const selectedShape = computed(() => (selectedShapes.value.length === 1 ? selectedShapes.value[0] : null));
 const totalShapes = computed(() => layers.value.reduce((sum, layer) => sum + layer.elements.length, 0));
+const activeLayerName = computed(() => {
+  const layer = layers.value.find((l) => l.id === activeLayerId.value);
+  return layer ? layer.name : '';
+});
+
+const selectedWireNet = computed(() => {
+  const wire = selectedShape.value;
+  if (!wire || wire.type !== 'wire' || !wire.netId) return null;
+  return wireNumbering.value.nets.find((n) => n.netId === wire.netId) || null;
+});
+
+const selectedCommonNode = computed(() => {
+  const wire = selectedShape.value;
+  if (!wire || wire.type !== 'wire' || !wire.commonNodeId) return null;
+  return wireNumbering.value.commonNodes.find((n) => n.id === wire.commonNodeId) || null;
+});
+
+// Централизованная таблица проводов (единый источник истины для номеров)
+const wireTableData = computed(() => {
+  const allShapes = layerManager.getAllShapes();
+  const wires = allShapes.filter((s) => s.type === 'wire');
+  const built = buildWireTable({
+    wires,
+    nets: wireNumbering.value.nets,
+    commonNodes: wireNumbering.value.commonNodes,
+    layers: layers.value,
+    shapes: allShapes,
+    settings: wireNumbering.value.settings,
+    mmPerPx: mmPerPx.value,
+  });
+  const tableState = wireNumbering.value.table;
+  const filtered = filterRows(built.rows, tableState);
+  const sorted = sortRows(filtered, tableState.sort);
+  const groups = groupRows(sorted, tableState.groupBy, wireNumbering.value.commonNodes, wireNumbering.value.nets);
+  return {
+    rows: sorted,
+    allRows: built.rows,
+    groups,
+    stats: built.stats,
+    columns: built.columns,
+  };
+});
 
 const selectedDevice = computed(() => (
   selectedShape.value?.deviceId ? deviceManager.getById(selectedShape.value.deviceId) : null
@@ -490,6 +592,7 @@ const renderOptions = {
   showGrid,
   gridStep,
   darkTheme: isDarkTheme,
+  wireNumbering,
 };
 
 const interactionOptions = {
@@ -534,6 +637,7 @@ function snapshot() {
     groups: groupManager.toJSON(),
     devices: deviceManager.toJSON(),
     activeLayerId: activeLayerId.value,
+    wireNumbering: wireNumbering.value,
   });
 }
 
@@ -571,7 +675,9 @@ function applySnapshot(serialized) {
   groups.value = Array.isArray(data.groups) ? data.groups : [];
   devices.value = Array.isArray(data.devices) ? data.devices.map(normalizeDevice) : [];
   activeLayerId.value = data.activeLayerId || layers.value[0].id;
+  wireNumbering.value = createWireNumberingState(data.wireNumbering || {});
   recomputeIds();
+  recomputeWireNets();
   setSelection([]);
   updateHistoryFlags();
   scheduleRender();
@@ -627,6 +733,7 @@ const interactionDeps = {
   toggleSwitch,
   addJunctionOnWire,
   editText,
+  editWireNumber: (wire) => openNumberEditDialog(wire),
   // Универсальная привязка для waypoints (единая система для всех объектов)
   snapToWorld: (world, excludeIds = []) => {
     const result = snapper.snap(world.x, world.y, excludeIds, scale.value);
@@ -805,6 +912,7 @@ function onDeleteDevice() {
   const all = [...instances, ...wires];
   layerManager.removeShapes(all);
   groupManager.removeShapesFromGroups(all.map((s) => s.id));
+  recomputeWireNets();
   deviceManager.remove(device.deviceId);
   setSelection([]);
   scheduleRender();
@@ -983,12 +1091,29 @@ function createJunctionOnWire(wire, segIndex, point) {
   const index = layer.elements.findIndex((s) => s.id === wire.id);
   if (index !== -1) {
     const jRef = { shapeId: junction.id, terminal: 0 };
+    // Наследование номера и настроек подписи при разбиении провода
+    const inherited = {
+      number: wire.number || '',
+      numberPrefix: wire.numberPrefix || '',
+      numberLocked: wire.numberLocked === true,
+      numberProfileId: wire.numberProfileId || null,
+      labelOffset: { ...(wire.labelOffset || { x: 0, y: 0 }) },
+      labelVisible: wire.labelVisible !== false,
+      phase: wire.phase || '',
+      section: wire.section || '',
+      voltage: wire.voltage || '',
+      potential: wire.potential || '',
+      note: wire.note || '',
+      customTags: { ...(wire.customTags || {}) },
+    };
+    const perNet = wireNumbering.value.settings.mode === 'perNet';
     const w1 = new WireShape({
       a: wire.a,
       b: jRef,
       waypoints: split.leftWaypoints,
       stroke: wire.stroke,
       strokeWidth: wire.strokeWidth,
+      ...inherited,
     });
     const w2 = new WireShape({
       a: jRef,
@@ -996,6 +1121,9 @@ function createJunctionOnWire(wire, segIndex, point) {
       waypoints: split.rightWaypoints,
       stroke: wire.stroke,
       strokeWidth: wire.strokeWidth,
+      ...inherited,
+      // В режиме perWire номер остаётся только у первого сегмента
+      number: perNet ? inherited.number : '',
     });
     layer.elements.splice(index, 1, w1, w2);
   }
@@ -1054,6 +1182,12 @@ function createWire(refA, refB, waypoints = [], wireHit = null) {
     notify('Слой заблокирован', 'warning');
     return;
   }
+  // Пересчёт цепей и наследование номера цепи в режиме perNet
+  recomputeWireNets();
+  if (wireNumbering.value.settings.mode === 'perNet') {
+    const net = wireNumbering.value.nets.find((n) => n.netId === wire.netId);
+    if (net && net.number) applyWireFullNumber(wire, net.number);
+  }
   setSelection([wire]);
   scheduleRender();
 }
@@ -1072,6 +1206,7 @@ function addJunctionOnWire(wire, world) {
   if (!seg) return;
   pushHistory();
   const junction = createJunctionOnWire(wire, seg.index, seg.point);
+  recomputeWireNets();
   if (junction) setSelection([junction]);
   scheduleRender();
 }
@@ -1092,6 +1227,7 @@ function onCreateJunction() {
   if (!mid) return;
   pushHistory();
   const junction = createJunctionOnWire(wire, mid.segIndex, mid.point);
+  recomputeWireNets();
   if (junction) setSelection([junction]);
   scheduleRender();
 }
@@ -1123,6 +1259,7 @@ function deleteSelected() {
   const all = [...list, ...connectedWires];
   layerManager.removeShapes(all);
   groupManager.removeShapesFromGroups(all.map((s) => s.id));
+  recomputeWireNets();
   setSelection([]);
   scheduleRender();
 }
@@ -1225,6 +1362,390 @@ function onShapeUpdate(patch) {
 }
 
 // ===========================================================================
+// Нумерация проводов, цепи и общие узлы
+// ===========================================================================
+function getWires() {
+  return layerManager.getAllShapes().filter((s) => s.type === 'wire');
+}
+
+// Пересчёт графа соединений и реестра цепей.
+// Стабильные netId сохраняются через previousNets.
+function recomputeWireNets() {
+  const allShapes = layerManager.getAllShapes();
+  const wires = allShapes.filter((s) => s.type === 'wire');
+  const graph = buildWireGraph(allShapes, {
+    commonNodes: wireNumbering.value.commonNodes,
+    previousNets: wireNumbering.value.nets,
+    netCounter: wireNumbering.value.netCounter,
+  });
+  applyGraphToWires(wires, graph);
+  const previousById = new Map(wireNumbering.value.nets.map((n) => [n.netId, n]));
+  const nets = graph.nets.map((net) => {
+    const previous = previousById.get(net.netId);
+    return {
+      ...net,
+      number: previous && previous.number ? previous.number : net.number || '',
+      numberLocked: previous ? previous.numberLocked === true : net.numberLocked === true,
+      profileId: previous?.profileId || net.profileId || null,
+    };
+  });
+  wireNumbering.value.nets = nets;
+  wireNumbering.value.netCounter = graph.netCounter;
+  if (wireNumbering.value.settings.mode === 'perNet') {
+    const netById = new Map(nets.map((n) => [n.netId, n]));
+    for (const wire of wires) {
+      const net = netById.get(wire.netId);
+      if (net && net.number && !wire.numberLocked) applyWireFullNumber(wire, net.number);
+    }
+  }
+  return graph;
+}
+
+function applyNumberingResult(result) {
+  const wires = getWires();
+  const wireById = new Map(wires.map((w) => [w.id, w]));
+  const wiresByNet = new Map();
+  for (const wire of wires) {
+    if (!wire.netId) continue;
+    if (!wiresByNet.has(wire.netId)) wiresByNet.set(wire.netId, []);
+    wiresByNet.get(wire.netId).push(wire);
+  }
+  for (const assignment of result.assignments) {
+    const targets = assignment.perNet
+      ? (wiresByNet.get(assignment.netId) || [])
+      : [wireById.get(assignment.wireId)].filter(Boolean);
+    for (const wire of targets) {
+      if (wire.numberLocked) continue;
+      applyWireFullNumber(wire, assignment.number);
+      wire.numberProfileId = assignment.profileId || null;
+      wire.labelVisible = true;
+    }
+  }
+  const netById = new Map(wireNumbering.value.nets.map((n) => [n.netId, n]));
+  for (const item of result.netNumbers) {
+    const net = netById.get(item.netId);
+    if (!net) continue;
+    net.number = item.number;
+    net.profileId = item.profileId || null;
+  }
+  scheduleRender();
+}
+
+function applyWireNumbering(payload = {}) {
+  const settings = normalizeSettings(payload.settings || wireNumbering.value.settings);
+  const profiles = normalizeProfiles(payload.profiles || wireNumbering.value.profiles);
+  const scope = payload.scope || settings.scope || 'all';
+  const allShapes = layerManager.getAllShapes();
+  const wires = allShapes.filter((s) => s.type === 'wire');
+  if (!wires.length) {
+    notify('В проекте нет проводов', 'warning');
+    return;
+  }
+  pushHistory();
+  wireNumbering.value.settings = settings;
+  wireNumbering.value.profiles = profiles;
+  const result = numberWires({
+    wires,
+    nets: wireNumbering.value.nets,
+    settings,
+    profiles,
+    scope,
+    selectedIds: selectedShapes.value.filter((s) => s.type === 'wire').map((s) => s.id),
+    activeLayerId: activeLayerId.value,
+    layerNames: Object.fromEntries(layers.value.map((l) => [l.id, l.name])),
+    netPrefixes: collectNetPrefixes(wires, allShapes),
+  });
+  applyNumberingResult(result);
+  numberingDialogOpen.value = false;
+  if (result.conflicts.length) {
+    notify(`Нумерация выполнена, конфликтов: ${result.conflicts.length}`, 'warning');
+  } else {
+    notify(`Пронумеровано цепей: ${result.processed}`, 'positive');
+  }
+}
+
+function applyNumberingToWires(wireIds, profileId = null) {
+  const ids = Array.isArray(wireIds) ? wireIds.filter((id) => id !== null && id !== undefined) : [];
+  if (!ids.length) {
+    notify('Не выбраны провода', 'warning');
+    return;
+  }
+  const allShapes = layerManager.getAllShapes();
+  const wires = allShapes.filter((s) => s.type === 'wire');
+  let profiles = wireNumbering.value.profiles;
+  if (profileId) {
+    const profile = profiles.find((p) => p.id === profileId);
+    if (profile) {
+      profiles = [{ ...profile, priority: 1e9, matcher: normalizeMatcher({}) }];
+    }
+  }
+  pushHistory();
+  const result = numberWires({
+    wires,
+    nets: wireNumbering.value.nets,
+    settings: {
+      ...wireNumbering.value.settings,
+      scope: 'selection',
+      defaultProfileId: profileId || wireNumbering.value.settings.defaultProfileId,
+    },
+    profiles,
+    scope: 'selection',
+    selectedIds: ids,
+    activeLayerId: activeLayerId.value,
+    layerNames: Object.fromEntries(layers.value.map((l) => [l.id, l.name])),
+    netPrefixes: collectNetPrefixes(wires, allShapes),
+  });
+  applyNumberingResult(result);
+  if (!result.assignments.length) notify('Нет проводов для нумерации', 'warning');
+  else notify(`Пронумеровано: ${result.assignments.length}`, 'positive');
+}
+
+function renumberSelected() {
+  const ids = selectedShapes.value.filter((s) => s.type === 'wire').map((s) => s.id);
+  if (!ids.length) {
+    notify('Выберите провода', 'warning');
+    return;
+  }
+  applyNumberingToWires(ids, null);
+}
+
+function clearNumbersForIds(ids) {
+  const set = new Set(ids || []);
+  if (!set.size) return;
+  pushHistory();
+  const netIds = new Set();
+  for (const wire of getWires()) {
+    if (!set.has(wire.id) || wire.numberLocked) continue;
+    wire.number = '';
+    wire.numberProfileId = null;
+    if (wire.netId) netIds.add(wire.netId);
+  }
+  for (const net of wireNumbering.value.nets) {
+    if (netIds.has(net.netId) && !net.numberLocked) net.number = '';
+  }
+  scheduleRender();
+}
+
+function clearNumbersSelected() {
+  const ids = selectedShapes.value.filter((s) => s.type === 'wire').map((s) => s.id);
+  if (!ids.length) {
+    notify('Выберите провода', 'warning');
+    return;
+  }
+  clearNumbersForIds(ids);
+}
+
+function setWireNumber(wireId, value) {
+  const wire = layerManager.getShapeById(wireId);
+  if (!wire || wire.type !== 'wire') return;
+  pushHistory();
+  wire.number = String(value === undefined || value === null ? '' : value);
+  wire.numberProfileId = wireNumbering.value.settings.defaultProfileId || null;
+  const net = wireNumbering.value.nets.find((n) => n.netId === wire.netId);
+  if (net && !net.numberLocked) net.number = wire.number;
+  scheduleRender();
+}
+
+function toggleWireLock(wireId) {
+  const wire = layerManager.getShapeById(wireId);
+  if (!wire || wire.type !== 'wire') return;
+  pushHistory();
+  wire.numberLocked = !wire.numberLocked;
+  scheduleRender();
+}
+
+function updateWireField(wireId, patch) {
+  const wire = layerManager.getShapeById(wireId);
+  if (!wire || wire.type !== 'wire') return;
+  pushHistory();
+  Object.assign(wire, patch || {});
+  scheduleRender();
+}
+
+function toggleWireLabels() {
+  pushHistory();
+  wireNumbering.value.settings.showLabels = !wireNumbering.value.settings.showLabels;
+  scheduleRender();
+}
+
+function mergeWiresIntoCommonNode(wireIds) {
+  const ids = new Set(wireIds || []);
+  const wires = getWires().filter((w) => ids.has(w.id));
+  if (!wires.length) {
+    notify('Выберите провода для общего узла', 'warning');
+    return;
+  }
+  pushHistory();
+  const allShapes = layerManager.getAllShapes();
+  const graph = buildWireGraph(allShapes, {
+    commonNodes: wireNumbering.value.commonNodes,
+    previousNets: wireNumbering.value.nets,
+    netCounter: wireNumbering.value.netCounter,
+  });
+  const memberKeys = new Set();
+  for (const wire of wires) {
+    const ends = graph.wireEnds.get(wire.id);
+    if (ends?.aKey) memberKeys.add(ends.aKey);
+    if (ends?.bKey) memberKeys.add(ends.bKey);
+  }
+  let sx = 0;
+  let sy = 0;
+  for (const wire of wires) {
+    const b = wire.getBounds();
+    sx += b.x + b.width / 2;
+    sy += b.y + b.height / 2;
+  }
+  const node = {
+    id: `common_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name: `Общий узел ${wireNumbering.value.commonNodes.length + 1}`,
+    x: sx / wires.length,
+    y: sy / wires.length,
+    kind: 'custom',
+    memberNodeKeys: Array.from(memberKeys),
+    number: '',
+    numberLocked: false,
+    note: '',
+  };
+  wireNumbering.value.commonNodes.push(node);
+  recomputeWireNets();
+  scheduleRender();
+  notify('Общий узел создан', 'positive');
+}
+
+function splitCommonNodeForWires(wireIds) {
+  const ids = new Set(wireIds || []);
+  const wires = getWires().filter((w) => ids.has(w.id));
+  const nodeIds = new Set(wires.map((w) => w.commonNodeId).filter(Boolean));
+  if (!nodeIds.size) {
+    notify('У выделенных проводов нет общего узла', 'warning');
+    return;
+  }
+  pushHistory();
+  wireNumbering.value.commonNodes = wireNumbering.value.commonNodes.filter((n) => !nodeIds.has(n.id));
+  recomputeWireNets();
+  scheduleRender();
+  notify('Общий узел удалён', 'positive');
+}
+
+function mergeSelectedIntoCommonNode() {
+  const ids = selectedShapes.value.filter((s) => s.type === 'wire').map((s) => s.id);
+  mergeWiresIntoCommonNode(ids);
+}
+
+function splitSelectedCommonNode() {
+  const ids = selectedShapes.value.filter((s) => s.type === 'wire').map((s) => s.id);
+  splitCommonNodeForWires(ids);
+}
+
+function focusWire(wireId) {
+  const wire = layerManager.getShapeById(wireId);
+  if (!wire) return;
+  setSelection([wire]);
+  const canvas = mainCanvas.value;
+  if (!canvas) {
+    scheduleRender();
+    return;
+  }
+  const rect = canvas.getBoundingClientRect();
+  const b = wire.getBounds();
+  const pad = 80;
+  const sx = (rect.width - pad * 2) / Math.max(1, b.width);
+  const sy = (rect.height - pad * 2) / Math.max(1, b.height);
+  const next = Math.min(4, Math.max(0.4, Math.min(sx, sy)));
+  scale.value = next;
+  panX.value = rect.width / 2 - (b.x + b.width / 2) * next;
+  panY.value = rect.height / 2 - (b.y + b.height / 2) * next;
+  scheduleRender();
+}
+
+function selectWiresByIds(ids) {
+  const list = (ids || [])
+    .map((id) => layerManager.getShapeById(id))
+    .filter((s) => s && s.type === 'wire');
+  setSelection(list);
+}
+
+function openNumberEditDialog(wire) {
+  if (!wire || wire.type !== 'wire') return;
+  numberEditWireId.value = wire.id;
+  numberEditValue.value = wire.number || '';
+  numberEditOpen.value = true;
+}
+
+function confirmNumberEdit() {
+  const id = numberEditWireId.value;
+  numberEditOpen.value = false;
+  numberEditWireId.value = null;
+  if (id !== null && id !== undefined) setWireNumber(id, numberEditValue.value);
+}
+
+function onAssignNumber() {
+  const wire = selectedShape.value;
+  if (!wire || wire.type !== 'wire') return;
+  applyNumberingToWires([wire.id], null);
+}
+
+function onClearNumber() {
+  const wire = selectedShape.value;
+  if (!wire || wire.type !== 'wire') return;
+  clearNumbersForIds([wire.id]);
+}
+
+function onToggleNumberLock() {
+  const wire = selectedShape.value;
+  if (!wire || wire.type !== 'wire') return;
+  toggleWireLock(wire.id);
+}
+
+// --- События таблицы проводов ---
+function onTableStateUpdate(patch) {
+  Object.assign(wireNumbering.value.table, patch || {});
+}
+
+function onTableNumberUpdate(payload = {}) {
+  if (!payload || payload.wireId === undefined) return;
+  setWireNumber(payload.wireId, payload.number);
+}
+
+function onTableFieldUpdate(payload = {}) {
+  if (!payload || payload.wireId === undefined || !payload.field) return;
+  updateWireField(payload.wireId, { [payload.field]: payload.value });
+}
+
+function onTableToggleLock(wireId) {
+  toggleWireLock(wireId);
+}
+
+function onTableClearNumbers(ids) {
+  clearNumbersForIds(ids);
+}
+
+function onTableRenumber(payload) {
+  const ids = Array.isArray(payload) ? payload : (payload?.ids || []);
+  const profileId = Array.isArray(payload) ? null : (payload?.profileId || null);
+  applyNumberingToWires(ids, profileId);
+}
+
+function onTableApplyProfile(payload) {
+  onTableRenumber(payload);
+}
+
+function onTableMergeCommonNode(ids) {
+  mergeWiresIntoCommonNode(ids);
+}
+
+function onTableSplitCommonNode(ids) {
+  splitCommonNodeForWires(ids);
+}
+
+function exportWireTableCSV() {
+  const data = wireTableData.value;
+  const hidden = new Set(wireNumbering.value.table.hiddenColumns || []);
+  const columns = data.columns.filter((c) => !hidden.has(c.key));
+  ExportManager.exportWireTableCSV(data.rows, columns, 'wires.csv');
+}
+
+// ===========================================================================
 // Слои
 // ===========================================================================
 function addLayer() {
@@ -1296,6 +1817,7 @@ function deleteElementById(shapeId) {
   pushHistory();
   layerManager.removeShapes([shape, ...wires]);
   groupManager.removeShapesFromGroups(Array.from(removedIds));
+  recomputeWireNets();
   selectedShapes.value = selectedShapes.value.filter((s) => !removedIds.has(s.id));
   renderer?.setSelectedElements(selectedShapes.value);
   scheduleRender();
@@ -1395,6 +1917,7 @@ function onDeleteComponent(type) {
   );
   layerManager.removeShapes([...instances, ...wires]);
   groupManager.removeShapesFromGroups([...ids, ...wires.map((w) => w.id)]);
+  recomputeWireNets();
   deleteCustomComponent(type);
   setSelection([]);
   libraryVersion.value += 1;
@@ -1449,6 +1972,7 @@ function buildProjectData() {
     layers: serializeLayers(),
     groups: groupManager.toJSON(),
     devices: deviceManager.toJSON(),
+    wireNumbering: JSON.parse(JSON.stringify(wireNumbering.value)),
     view: { panX: panX.value, panY: panY.value, scale: scale.value },
     library: {
       ...getLibrarySnapshot(),
@@ -1521,6 +2045,8 @@ function applyProjectData(rawData) {
     }))
     : [];
   devices.value = Array.isArray(data.devices) ? data.devices.map(normalizeDevice) : [];
+  // Подсистема нумерации: миграция старых проектов без секции wireNumbering
+  wireNumbering.value = createWireNumberingState(data.wireNumbering || {});
   activeLayerId.value = layers.value[0].id;
 
   if (data.view) {
@@ -1530,6 +2056,7 @@ function applyProjectData(rawData) {
   }
 
   recomputeIds();
+  recomputeWireNets();
   setSelection([]);
   history.reset(snapshot());
   updateHistoryFlags();
@@ -1562,6 +2089,7 @@ function seedDemo() {
   layer.elements.push(new WireShape({ a: { shapeId: sw.id, terminal: 1 }, b: { shapeId: lamp.id, terminal: 0 } }));
   layer.elements.push(new WireShape({ a: { shapeId: lamp.id, terminal: 1 }, b: { shapeId: battery.id, terminal: 0 } }));
   layer.elements.push(new WireShape({ a: { shapeId: battery.id, terminal: 0 }, b: { shapeId: ground.id, terminal: 0 } }));
+  recomputeWireNets();
   history.reset(snapshot());
 }
 
@@ -1572,6 +2100,8 @@ function newProject() {
   activeLayerId.value = 'layer_1';
   groups.value = [];
   devices.value = [];
+  wireNumbering.value = createWireNumberingState();
+  tableSelectedIds.value = [];
   setSelection([]);
   panX.value = 0;
   panY.value = 0;
@@ -1588,9 +2118,14 @@ function exportJSON() {
 
 function exportSVG() {
   renderer?.draw();
+  const settings = wireNumbering.value.settings;
+  const wireLabels = settings.showLabels
+    ? computeWorldLabelAnchors(getWires(), { normalOffset: 10 })
+    : [];
   ExportManager.exportSVG(layers.value, {
     background: isDarkTheme.value ? '#1e1e1e' : '#ffffff',
     padding: 24,
+    wireLabels,
   }, 'schema.svg');
 }
 
@@ -1801,6 +2336,7 @@ function executeWireAction(action) {
     case 'delete':
       pushHistory();
       layerManager.removeShapes([targetShape]);
+      recomputeWireNets();
       setSelection([]);
       scheduleRender();
       break;
@@ -1990,6 +2526,18 @@ function onKeyDown(e) {
   if (!ctrl && e.shiftKey && e.code === 'KeyR') {
     e.preventDefault();
     rotateSelected();
+    return;
+  }
+
+  // Провода: диалоги нумерации и таблицы (не конфликтуют с существующими)
+  if (ctrl && e.altKey && e.code === 'KeyN') {
+    e.preventDefault();
+    numberingDialogOpen.value = true;
+    return;
+  }
+  if (ctrl && e.altKey && e.code === 'KeyT') {
+    e.preventDefault();
+    wireTableDialogOpen.value = true;
     return;
   }
 

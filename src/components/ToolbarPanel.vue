@@ -16,6 +16,13 @@
 
       <q-separator vertical inset />
 
+      <q-btn dense flat icon="pin" title="Нумерация проводов…" @click="$emit('wire-numbering')" />
+      <q-btn dense flat icon="table_chart" title="Таблица проводов…" @click="$emit('wire-table')" />
+      <q-btn dense flat :icon="showWireLabels ? 'label' : 'label_off'" title="Показать/скрыть номера проводов"
+        :color="showWireLabels ? 'primary' : undefined" @click="$emit('toggle-wire-labels')" />
+
+      <q-separator vertical inset />
+
       <div class="style-controls">
         <span class="ctrl-label">Обводка</span>
         <q-input :dark="dark" dense outlined type="color" class="color-input" :model-value="stroke"
@@ -81,6 +88,7 @@ const props = defineProps({
   zoom: { type: Number, default: 100 },
   showGrid: { type: Boolean, default: true },
   snapEnabled: { type: Boolean, default: true },
+  showWireLabels: { type: Boolean, default: true },
 });
 
 defineEmits([
@@ -89,6 +97,7 @@ defineEmits([
   'zoom-in', 'zoom-out', 'zoom-fit',
   'toggle-grid', 'toggle-snap', 'toggle-dark', 'settings',
   'align', 'distribute', 'group', 'ungroup',
+  'wire-numbering', 'wire-table', 'toggle-wire-labels',
 ]);
 
 const tools = [

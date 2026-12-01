@@ -183,6 +183,42 @@
       </q-list>
     </q-btn-dropdown>
 
+    <!-- Провода -->
+    <q-btn-dropdown flat no-caps label="Провода" class="menu-btn" content-class="menu-dropdown">
+      <q-list dense class="menu-list">
+        <q-item clickable v-close-popup @click="$emit('wire-numbering')">
+          <q-item-section avatar><q-icon name="pin" /></q-item-section>
+          <q-item-section>Нумерация проводов…</q-item-section>
+        </q-item>
+        <q-item clickable v-close-popup @click="$emit('wire-table')">
+          <q-item-section avatar><q-icon name="table_chart" /></q-item-section>
+          <q-item-section>Таблица проводов…</q-item-section>
+        </q-item>
+        <q-separator />
+        <q-item clickable v-close-popup :disable="!selectionCount" @click="$emit('renumber-selected')">
+          <q-item-section avatar><q-icon name="format_list_numbered" /></q-item-section>
+          <q-item-section>Перенумеровать выделенные</q-item-section>
+        </q-item>
+        <q-item clickable v-close-popup :disable="!selectionCount" @click="$emit('clear-wire-numbers')">
+          <q-item-section avatar><q-icon name="backspace" /></q-item-section>
+          <q-item-section>Очистить номера выделенных</q-item-section>
+        </q-item>
+        <q-item clickable v-close-popup @click="$emit('toggle-wire-labels')">
+          <q-item-section avatar><q-icon :name="showWireLabels ? 'check' : 'visibility_off'" /></q-item-section>
+          <q-item-section>Показать/скрыть номера</q-item-section>
+        </q-item>
+        <q-separator />
+        <q-item clickable v-close-popup :disable="!selectionCount" @click="$emit('merge-common-node')">
+          <q-item-section avatar><q-icon name="merge" /></q-item-section>
+          <q-item-section>Объединить в общий узел</q-item-section>
+        </q-item>
+        <q-item clickable v-close-popup :disable="!selectionCount" @click="$emit('split-common-node')">
+          <q-item-section avatar><q-icon name="call_split" /></q-item-section>
+          <q-item-section>Разъединить общий узел</q-item-section>
+        </q-item>
+      </q-list>
+    </q-btn-dropdown>
+
     <!-- Настройки -->
     <q-btn-dropdown flat no-caps label="Настройки" class="menu-btn" content-class="menu-dropdown">
       <q-list dense class="menu-list">
@@ -234,6 +270,7 @@ defineProps({
   selectionCount: { type: Number, default: 0 },
   canUndo: { type: Boolean, default: false },
   canRedo: { type: Boolean, default: false },
+  showWireLabels: { type: Boolean, default: true },
 });
 
 defineEmits([
@@ -243,6 +280,8 @@ defineEmits([
   'zoom-in', 'zoom-out', 'zoom-fit', 'show-components', 'show-layers',
   'tool', 'rotate', 'group', 'ungroup', 'align', 'distribute',
   'settings', 'create-component', 'help', 'about',
+  'wire-numbering', 'wire-table', 'renumber-selected', 'clear-wire-numbers',
+  'toggle-wire-labels', 'merge-common-node', 'split-common-node',
 ]);
 
 const tools = [

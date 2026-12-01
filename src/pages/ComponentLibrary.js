@@ -701,8 +701,26 @@ function normalizeVB(vb) {
   };
 }
 
+// Нормализация групп проходных выводов (клеммные блоки, шины, земля).
+// Поддерживает pinGroups: [['1','2'], ['3','4']] и throughPins: ['1','2'].
+function normalizePinGroups(raw) {
+  if (!raw) return [];
+  if (!Array.isArray(raw)) {
+    const single = [String(raw)].filter(Boolean);
+    return single.length >= 2 ? [single] : [];
+  }
+  const nested = raw.some((item) => Array.isArray(item));
+  const groups = nested ? raw : [raw];
+  return groups
+    .map((group) => (Array.isArray(group) ? group : [group])
+      .map((name) => String(name))
+      .filter((name) => name !== ''))
+    .filter((group) => group.length >= 2);
+}
+
 function makeDef(base) {
   const vb = normalizeVB(base.vb);
+  const pinGroups = normalizePinGroups(base.pinGroups || base.throughPins);
   const openElements = base.elements || parseSVGToElements(base.draw ? base.draw({ closed: false }) : '');
   const closedElements = base.draw
     ? parseSVGToElements(base.draw({ closed: true }))
@@ -734,6 +752,7 @@ function makeDef(base) {
     closedElements,
     terminals,
     pins,
+    pinGroups,
     defaultBcoPrefix: base.defaultBcoPrefix || base.prefix || '',
     isCustom: !!base.isCustom,
     hasOverride: !!base.hasOverride,
@@ -751,6 +770,7 @@ function registerCustom(cc) {
     elements: cc.elements || [],
     terminals: cc.terminals || [],
     pins: cc.pins || [],
+    pinGroups: normalizePinGroups(cc.pinGroups || cc.throughPins),
     defaultBcoPrefix: cc.defaultBcoPrefix || '',
     isCustom: true,
     customId: cc.id,
@@ -777,6 +797,7 @@ function applyOverride(type) {
     elements: ov.elements || [],
     terminals: ov.terminals || [],
     pins: ov.pins || [],
+    pinGroups: normalizePinGroups(ov.pinGroups || ov.throughPins || orig.pinGroups),
     defaultBcoPrefix: ov.defaultBcoPrefix || orig.defaultBcoPrefix || '',
     isCustom: false,
     hasOverride: true,
@@ -883,6 +904,7 @@ export function createCustomComponent(data) {
     elements: JSON.parse(JSON.stringify(data.elements || [])),
     terminals: JSON.parse(JSON.stringify(data.terminals || [])),
     pins: JSON.parse(JSON.stringify(data.pins || [])),
+    pinGroups: normalizePinGroups(data.pinGroups || data.throughPins),
     defaultBcoPrefix: data.defaultBcoPrefix || '',
   };
   customComps.push(cc);
@@ -903,6 +925,7 @@ export function updateCustomComponent(id, data) {
   cc.elements = JSON.parse(JSON.stringify(data.elements || []));
   cc.terminals = JSON.parse(JSON.stringify(data.terminals || []));
   cc.pins = JSON.parse(JSON.stringify(data.pins || []));
+  cc.pinGroups = normalizePinGroups(data.pinGroups || data.throughPins);
   cc.defaultBcoPrefix = data.defaultBcoPrefix || '';
   registerCustom(cc);
   persistCustom();
@@ -928,6 +951,7 @@ export function saveBuiltinOverride(type, data) {
     elements: JSON.parse(JSON.stringify(data.elements || [])),
     terminals: JSON.parse(JSON.stringify(data.terminals || [])),
     pins: JSON.parse(JSON.stringify(data.pins || [])),
+    pinGroups: normalizePinGroups(data.pinGroups || data.throughPins),
     defaultBcoPrefix: data.defaultBcoPrefix || originals.get(type).defaultBcoPrefix || '',
   };
   applyOverride(type);
