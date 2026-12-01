@@ -128,9 +128,10 @@ export class ExportManager {
         const def = getDefinition(shape.componentType);
         if (!def) return '';
         const inner = elementsToSVG(getElements(shape.componentType, shape.closed));
+        const bco = typeof shape.getBco === 'function' ? shape.getBco() : shape.label;
         let labels = '';
-        if (shape.label) {
-          labels += `<text class="cad-label" x="0" y="${def.labelY}" text-anchor="middle" transform="rotate(${-shape.rotation})">${escapeXML(shape.label)}</text>`;
+        if (bco) {
+          labels += `<text class="cad-label" x="0" y="${def.labelY}" text-anchor="middle" transform="rotate(${-shape.rotation})">${escapeXML(bco)}</text>`;
         }
         if (shape.value) {
           labels += `<text class="cad-value" x="0" y="${def.labelY + 13}" text-anchor="middle" transform="rotate(${-shape.rotation})">${escapeXML(shape.value)}</text>`;
@@ -256,6 +257,7 @@ export class ExportManager {
           elements: elements.map((s) => s.toJSON()),
         }],
         groups: [],
+        devices: [],
         view: {},
         library: data.library || null,
       };

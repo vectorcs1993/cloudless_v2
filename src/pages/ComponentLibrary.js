@@ -143,6 +143,55 @@ export const BUILTIN_DEFS = {
       <line class="sym" x1="18" y1="0" x2="30" y2="0"/>
       <text class="txt" x="0" y="4" text-anchor="middle" font-size="10">KM</text>`,
   },
+  // --- Составные аппараты: части (катушки и контакты) ----------------------
+  coil_km: {
+    name: 'Катушка', prefix: 'KM', defaultBcoPrefix: 'KM', cat: 'power', labelY: 34, vb: '-36 -26 72 52',
+    pins: [{ name: 'A1', x: -30, y: 0 }, { name: 'A2', x: 30, y: 0 }],
+    draw: () => `<line class="sym" x1="-30" y1="0" x2="-18" y2="0"/>
+      <rect class="sym" x="-18" y="-12" width="36" height="24" rx="2"/>
+      <line class="sym" x1="18" y1="0" x2="30" y2="0"/>`,
+  },
+  coil_k: {
+    name: 'Катушка реле', prefix: 'K', defaultBcoPrefix: 'K', cat: 'control', labelY: 34, vb: '-36 -26 72 52',
+    pins: [{ name: 'A1', x: -30, y: 0 }, { name: 'A2', x: 30, y: 0 }],
+    draw: () => `<line class="sym" x1="-30" y1="0" x2="-18" y2="0"/>
+      <rect class="sym" x="-18" y="-12" width="36" height="24" rx="2"/>
+      <line class="sym" x1="18" y1="0" x2="30" y2="0"/>`,
+  },
+  contact_no: {
+    name: 'Контакт NO', prefix: 'KM', defaultBcoPrefix: 'KM', cat: 'power', labelY: 34, vb: '-36 -26 72 52',
+    pins: [{ name: '1', x: -30, y: 0 }, { name: '2', x: 30, y: 0 }],
+    draw: () => `<line class="sym" x1="-30" y1="0" x2="-16" y2="0"/>
+      <circle class="sym-fill" cx="-16" cy="0" r="2.6"/>
+      <circle class="sym-fill" cx="16" cy="0" r="2.6"/>
+      <line class="sym" x1="-14" y1="-2" x2="14" y2="-15"/>
+      <line class="sym" x1="16" y1="0" x2="30" y2="0"/>`,
+  },
+  contact_nc: {
+    name: 'Контакт NC', prefix: 'KM', defaultBcoPrefix: 'KM', cat: 'power', labelY: 34, vb: '-36 -26 72 52',
+    pins: [{ name: '1', x: -30, y: 0 }, { name: '2', x: 30, y: 0 }],
+    draw: () => `<line class="sym" x1="-30" y1="0" x2="30" y2="0"/>
+      <circle class="sym-fill" cx="-16" cy="0" r="2.6"/>
+      <circle class="sym-fill" cx="16" cy="0" r="2.6"/>
+      <line class="sym" x1="0" y1="-16" x2="0" y2="-6"/>`,
+  },
+  contact_aux_no: {
+    name: 'Вспом. контакт NO', prefix: 'KM', defaultBcoPrefix: 'KM', cat: 'control', labelY: 34, vb: '-36 -26 72 52',
+    pins: [{ name: '13', x: -30, y: 0 }, { name: '14', x: 30, y: 0 }],
+    draw: () => `<line class="sym" x1="-30" y1="0" x2="-16" y2="0"/>
+      <circle class="sym-fill" cx="-16" cy="0" r="2.6"/>
+      <circle class="sym-fill" cx="16" cy="0" r="2.6"/>
+      <line class="sym" x1="-14" y1="-2" x2="14" y2="-15"/>
+      <line class="sym" x1="16" y1="0" x2="30" y2="0"/>`,
+  },
+  contact_aux_nc: {
+    name: 'Вспом. контакт NC', prefix: 'KM', defaultBcoPrefix: 'KM', cat: 'control', labelY: 34, vb: '-36 -26 72 52',
+    pins: [{ name: '13', x: -30, y: 0 }, { name: '14', x: 30, y: 0 }],
+    draw: () => `<line class="sym" x1="-30" y1="0" x2="30" y2="0"/>
+      <circle class="sym-fill" cx="-16" cy="0" r="2.6"/>
+      <circle class="sym-fill" cx="16" cy="0" r="2.6"/>
+      <line class="sym" x1="0" y1="-16" x2="0" y2="-6"/>`,
+  },
   breaker: {
     name: 'Автомат', prefix: 'QF', cat: 'power', labelY: 36, vb: '-36 -32 72 64',
     terminals: [{ x: -30, y: 0 }, { x: 30, y: 0 }],
@@ -626,12 +675,27 @@ function makeDef(base) {
   const closedElements = base.draw
     ? parseSVGToElements(base.draw({ closed: true }))
     : openElements;
+
+  // Источник истины для выводов — pins. Для старых символов с одними
+  // terminals имена генерируются автоматически: 1, 2, 3, ...
+  const sourcePins = Array.isArray(base.pins) && base.pins.length
+    ? base.pins
+    : (base.terminals || []).map((t, i) => ({ name: String(i + 1), x: t.x, y: t.y }));
+  const pins = sourcePins.map((p, i) => ({
+    name: String(p.name !== undefined && p.name !== null && p.name !== '' ? p.name : i + 1),
+    x: Number(p.x) || 0,
+    y: Number(p.y) || 0,
+  }));
+  const terminals = pins.map((p) => ({ x: p.x, y: p.y }));
+
   return {
     ...base,
     vb,
     elements: openElements,
     closedElements,
-    terminals: (base.terminals || []).map((t) => ({ x: Number(t.x) || 0, y: Number(t.y) || 0 })),
+    terminals,
+    pins,
+    defaultBcoPrefix: base.defaultBcoPrefix || base.prefix || '',
     isCustom: !!base.isCustom,
     hasOverride: !!base.hasOverride,
   };
@@ -647,6 +711,8 @@ function registerCustom(cc) {
     vb: cc.vb,
     elements: cc.elements || [],
     terminals: cc.terminals || [],
+    pins: cc.pins || [],
+    defaultBcoPrefix: cc.defaultBcoPrefix || '',
     isCustom: true,
     customId: cc.id,
   });
@@ -671,6 +737,8 @@ function applyOverride(type) {
     vb: ov.vb || orig.vb,
     elements: ov.elements || [],
     terminals: ov.terminals || [],
+    pins: ov.pins || [],
+    defaultBcoPrefix: ov.defaultBcoPrefix || orig.defaultBcoPrefix || '',
     isCustom: false,
     hasOverride: true,
   }));
@@ -775,6 +843,8 @@ export function createCustomComponent(data) {
     vb: normalizeVB(data.vb),
     elements: JSON.parse(JSON.stringify(data.elements || [])),
     terminals: JSON.parse(JSON.stringify(data.terminals || [])),
+    pins: JSON.parse(JSON.stringify(data.pins || [])),
+    defaultBcoPrefix: data.defaultBcoPrefix || '',
   };
   customComps.push(cc);
   registerCustom(cc);
@@ -793,6 +863,8 @@ export function updateCustomComponent(id, data) {
   cc.vb = normalizeVB(data.vb || cc.vb);
   cc.elements = JSON.parse(JSON.stringify(data.elements || []));
   cc.terminals = JSON.parse(JSON.stringify(data.terminals || []));
+  cc.pins = JSON.parse(JSON.stringify(data.pins || []));
+  cc.defaultBcoPrefix = data.defaultBcoPrefix || '';
   registerCustom(cc);
   persistCustom();
   notify();
@@ -816,6 +888,8 @@ export function saveBuiltinOverride(type, data) {
     vb: normalizeVB(data.vb || originals.get(type).vb),
     elements: JSON.parse(JSON.stringify(data.elements || [])),
     terminals: JSON.parse(JSON.stringify(data.terminals || [])),
+    pins: JSON.parse(JSON.stringify(data.pins || [])),
+    defaultBcoPrefix: data.defaultBcoPrefix || originals.get(type).defaultBcoPrefix || '',
   };
   applyOverride(type);
   persistOverrides();

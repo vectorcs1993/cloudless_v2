@@ -47,6 +47,15 @@
         <q-input :dark="dark" dense outlined type="number" label="Смещение подписи" v-model.number="labelY" />
       </div>
 
+      <div v-if="terminals.length" class="editor-pins">
+        <div class="pins-title">Имена выводов</div>
+        <div class="pins-grid">
+          <q-input v-for="(t, i) in terminals" :key="i" :dark="dark" dense outlined
+            :label="`Вывод ${i + 1}`" :model-value="t.name || String(i + 1)"
+            @update:model-value="(v) => setPinName(t, v)" />
+        </div>
+      </div>
+
       <div class="editor-actions">
         <q-btn v-if="canReset" outline color="warning" icon="restore" label="Сбросить к оригиналу" @click="$emit('reset', builtinType)" />
         <q-space />
@@ -130,7 +139,22 @@ function init() {
   cat.value = data.cat || 'basic';
   labelY.value = data.labelY !== undefined ? data.labelY : 30;
   elements.value = JSON.parse(JSON.stringify(data.elements || []));
-  terminals.value = JSON.parse(JSON.stringify(data.terminals || []));
+  const pins = Array.isArray(data.pins) ? data.pins : [];
+  terminals.value = (data.terminals || []).map((t, i) => ({
+    x: Number(t.x) || 0,
+    y: Number(t.y) || 0,
+    name: String(
+      t.name !== undefined && t.name !== null && t.name !== ''
+        ? t.name
+        : (pins[i]?.name !== undefined && pins[i]?.name !== null && pins[i]?.name !== ''
+          ? pins[i].name
+          : i + 1)
+    ),
+  }));
+}
+
+function setPinName(terminal, value) {
+  terminal.name = String(value || '').trim();
 }
 
 function selectTool(value) {
@@ -187,10 +211,11 @@ const markup = computed(() => {
   let html = '';
   for (const el of elements.value) html += renderElement(el, false);
   if (temp.value) html += renderElement(temp.value, true);
-  for (const t of terminals.value) {
+  terminals.value.forEach((t, i) => {
     html += `<circle cx="${t.x}" cy="${t.y}" r="4" fill="#ffffff" stroke="#2563eb" stroke-width="1.6"/>`;
     html += `<circle cx="${t.x}" cy="${t.y}" r="1.6" fill="#2563eb"/>`;
-  }
+    html += `<text x="${t.x}" y="${t.y - 7}" fill="#1d4ed8" style="font-size:7px" text-anchor="middle" font-family="sans-serif" font-weight="600">${escapeText(t.name || String(i + 1))}</text>`;
+  });
   if (pending.value) {
     html += `<circle cx="${pending.value.x}" cy="${pending.value.y}" r="2.2" fill="#2563eb"/>`;
   }
@@ -218,7 +243,13 @@ function onCanvasMouseDown(event) {
 
   if (tool.value === 'terminal') {
     const exists = terminals.value.some((t) => Math.hypot(t.x - p.x, t.y - p.y) < 4);
-    if (!exists) terminals.value.push({ x: p.x, y: p.y });
+    if (!exists) {
+      terminals.value.push({
+        x: p.x,
+        y: p.y,
+        name: String(terminals.value.length + 1),
+      });
+    }
     return;
   }
 
@@ -368,6 +399,11 @@ function onSave() {
     window.alert('Завершите текущее рисование');
     return;
   }
+  const pinNames = terminals.value.map((t, i) => String(t.name || String(i + 1)).trim() || String(i + 1));
+  if (new Set(pinNames).size !== pinNames.length) {
+    window.alert('Имена выводов должны быть уникальными');
+    return;
+  }
   emit('save', {
     mode: props.mode,
     builtinType: props.builtinType,
@@ -378,7 +414,13 @@ function onSave() {
       labelY: Number(labelY.value) || 30,
       vb: computeViewBox(),
       elements: JSON.parse(JSON.stringify(elements.value)),
-      terminals: JSON.parse(JSON.stringify(terminals.value)),
+      terminals: JSON.parse(JSON.stringify(terminals.value.map((t) => ({ x: t.x, y: t.y })))),
+      pins: terminals.value.map((t, i) => ({
+        name: String(t.name || String(i + 1)).trim() || String(i + 1),
+        x: Number(t.x) || 0,
+        y: Number(t.y) || 0,
+      })),
+      defaultBcoPrefix: prefix.value.trim(),
     },
   });
 }
@@ -449,6 +491,22 @@ function onSave() {
   grid-template-columns: 2fr 1fr 1.4fr 1fr;
   gap: 8px;
   padding: 10px 12px;
+}
+
+.editor-pins {
+  padding: 0 12px 10px;
+}
+
+.pins-title {
+  font-size: 11px;
+  color: #64748b;
+  margin-bottom: 4px;
+}
+
+.pins-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 6px;
 }
 
 .editor-actions {

@@ -23,12 +23,37 @@
 
       <!-- Компонент -->
       <template v-if="shape.type === 'component'">
-        <div class="info-tag">
-          {{ def?.name || shape.componentType }}
-          <span v-if="def?.isCustom" class="badge">свой</span>
-          <span v-if="def?.hasOverride" class="badge warn">изменён</span>
-        </div>
-        <q-input :dark="dark" dense outlined label="Обозначение" :model-value="shape.label" @update:model-value="(v) => upd('label', v)" />
+        <template v-if="device">
+          <div class="info-tag device-tag">
+            {{ device.bco }}
+            <span class="device-name">{{ device.name || deviceTemplate?.name }}</span>
+          </div>
+          <q-input :dark="dark" dense outlined label="БЦО аппарата" :model-value="device.bco"
+            @change="(v) => $emit('update-device', { bco: v })" />
+          <q-input :dark="dark" dense outlined label="Наименование аппарата" :model-value="device.name"
+            @change="(v) => $emit('update-device', { name: v })" />
+          <div class="muted">
+            Часть: <b>{{ partName }}</b><br>
+            Выводы: {{ activePins.join(', ') || 'все' }}<br>
+            Экземпляров аппарата: {{ deviceInstances.length }}
+          </div>
+          <div class="quick-row">
+            <q-btn dense outline color="primary" icon="add" label="Добавить часть" class="full-btn"
+              @click="$emit('add-part')" />
+          </div>
+          <q-btn dense outline color="secondary" icon="select_all" label="Выделить все части" class="full-btn"
+            @click="$emit('select-device-parts')" />
+          <q-btn outline color="negative" icon="delete" label="Удалить аппарат" class="full-btn"
+            @click="$emit('delete-device')" />
+        </template>
+        <template v-else>
+          <div class="info-tag">
+            {{ def?.name || shape.componentType }}
+            <span v-if="def?.isCustom" class="badge">свой</span>
+            <span v-if="def?.hasOverride" class="badge warn">изменён</span>
+          </div>
+          <q-input :dark="dark" dense outlined label="Обозначение" :model-value="shape.label" @update:model-value="(v) => upd('label', v)" />
+        </template>
         <q-input :dark="dark" dense outlined label="Номинал" :model-value="shape.value" @update:model-value="(v) => upd('value', v)" />
         <div class="row-block">
           <span class="label">Поворот</span>
@@ -43,7 +68,7 @@
         <q-btn outline color="primary" icon="edit" label="Редактировать символ" class="full-btn" :title="getPropsTooltip('edit')"
           @click="$emit('edit-symbol', shape.componentType)" />
         <div class="muted" :title="getPropsTooltip('componentHint')">
-          Терминалов: {{ def?.terminals?.length || 0 }}. Соединяйте кликом по терминалам.
+          Терминалов: {{ def?.pins?.length || def?.terminals?.length || 0 }}. Соединяйте кликом по терминалам.
         </div>
       </template>
 
@@ -184,11 +209,31 @@ const props = defineProps({
   shape: { type: Object, default: null },
   dark: { type: Boolean, default: false },
   selectionCount: { type: Number, default: 0 },
+  device: { type: Object, default: null },
+  deviceTemplate: { type: Object, default: null },
+  deviceInstances: { type: Array, default: () => [] },
 });
 
-const emit = defineEmits(['update', 'delete', 'duplicate', 'bring-front', 'send-back', 'edit-symbol', 'create-junction', 'add-waypoint']);
+const emit = defineEmits(['update', 'delete', 'duplicate', 'bring-front', 'send-back', 'edit-symbol',
+  'create-junction', 'add-waypoint', 'update-device', 'delete-device', 'add-part', 'select-device-parts']);
 
 const def = computed(() => (props.shape?.type === 'component' ? getDefinition(props.shape.componentType) : null));
+
+const devicePart = computed(() => {
+  if (!props.deviceTemplate || !props.shape?.partId) return null;
+  return (props.deviceTemplate.parts || []).find((p) => p.partId === props.shape.partId) || null;
+});
+
+const partName = computed(() => (
+  devicePart.value?.name || props.shape?.partId || 'Часть'
+));
+
+const activePins = computed(() => {
+  const list = props.shape?.pinList;
+  if (Array.isArray(list) && list.length) return list;
+  const pins = def.value?.pins || [];
+  return pins.map((p) => p.name);
+});
 
 const typeName = computed(() => {
   if (!props.shape) return '';

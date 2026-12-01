@@ -13,6 +13,12 @@ import {
 } from './ComponentLibrary.js';
 
 let _nextId = 1;
+let _deviceResolver = null;
+
+// Резолвер аппарата: (deviceId) => { deviceId, bco, name, templateId } | null
+export function setDeviceResolver(fn) {
+  _deviceResolver = fn;
+}
 
 export function resetShapeIdCounter(maxId = 0) {
   _nextId = Math.max(_nextId, (Number(maxId) || 0) + 1);
@@ -767,6 +773,15 @@ export class ComponentShape extends Shape {
     this.componentType = componentType;
     this.label = data.label || '';
     this.value = data.value || '';
+    // Составной аппарат: экземпляр части ссылается на логический Device
+    this.deviceId = data.deviceId || null;
+    this.partId = data.partId || null;
+    this.bco = data.bco || '';
+    this.pinList = Array.isArray(data.pinList) ? data.pinList.map(String) : [];
+    // Смещения подписей выводов в локальных координатах компонента
+    this.pinLabelOffsets = (data.pinLabelOffsets && typeof data.pinLabelOffsets === 'object')
+      ? JSON.parse(JSON.stringify(data.pinLabelOffsets))
+      : {};
     this.prefixOffsetX = Number(data.prefixOffsetX) || 0;
     this.prefixOffsetY = Number(data.prefixOffsetY) || 0;
     this.closed = data.closed === true;
@@ -779,6 +794,66 @@ export class ComponentShape extends Shape {
 
   getDef() {
     return getDefinition(this.componentType);
+  }
+
+  // БЦО берётся из родительского аппарата, кэш — резервный вариант
+  getBco() {
+    if (this.deviceId && _deviceResolver) {
+      const device = _deviceResolver(this.deviceId);
+      if (device && device.bco) return device.bco;
+    }
+    return this.bco || this.label || '';
+  }
+
+  // Все выводы, объявленные в УГО
+  getPins() {
+    const def = this.getDef();
+    if (!def) return [];
+    if (Array.isArray(def.pins) && def.pins.length) return def.pins;
+    return (def.terminals || []).map((t, i) => ({ name: String(i + 1), x: t.x, y: t.y }));
+  }
+
+  // Выводы, активные для данной части аппарата
+  getActivePins() {
+    const pins = this.getPins();
+    if (!this.pinList || !this.pinList.length) return pins;
+    const active = new Set(this.pinList.map(String));
+    const filtered = pins.filter((p) => active.has(String(p.name)));
+    return filtered.length ? filtered : pins;
+  }
+
+  getPinLabelOffset(pinName) {
+    const key = String(pinName);
+    const offset = this.pinLabelOffsets ? this.pinLabelOffsets[key] : null;
+    if (offset && Number.isFinite(Number(offset.x)) && Number.isFinite(Number(offset.y))) {
+      return { x: Number(offset.x), y: Number(offset.y) };
+    }
+    return { x: 0, y: -12 };
+  }
+
+  getPinLabelPosition(pinName) {
+    const pin = this.getPins().find((p) => String(p.name) === String(pinName));
+    if (!pin) return null;
+    const offset = this.getPinLabelOffset(pinName);
+    const localX = pin.x + offset.x;
+    const localY = pin.y + offset.y;
+    const rad = ((this.rotation || 0) * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    return {
+      x: this.x + localX * cos - localY * sin,
+      y: this.y + localX * sin + localY * cos,
+    };
+  }
+
+  getPinLabelHandles() {
+    return this.getActivePins()
+      .map((pin) => {
+        const pos = this.getPinLabelPosition(pin.name);
+        if (!pos) return null;
+        return { name: `pin:${pin.name}`, pinName: String(pin.name), x: pos.x, y: pos.y };
+      })
+      .filter(Boolean);
   }
 
   getPrefixPosition() {
@@ -808,14 +883,28 @@ export class ComponentShape extends Shape {
   }
 
   getTerminals() {
-    const def = this.getDef();
-    if (!def) return [];
-    return def.terminals.map((_, index) => this.getTerminalPosition(index));
+    return this.getPins()
+      .map((pin) => this.getTerminalPosition(pin.name))
+      .filter(Boolean);
   }
 
-  getTerminalPosition(index) {
-    const def = this.getDef();
-    return getTerminalWorldPosition(def, this.x, this.y, this.rotation, index);
+  // Поддерживает и индекс вывода, и его имя
+  getTerminalPosition(indexOrName) {
+    const pins = this.getPins();
+    let pin = null;
+    if (typeof indexOrName === 'string') {
+      pin = pins.find((p) => String(p.name) === indexOrName) || null;
+    } else {
+      pin = pins[Number(indexOrName)] || null;
+    }
+    if (!pin) return null;
+    const rad = ((this.rotation || 0) * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    return {
+      x: this.x + pin.x * cos - pin.y * sin,
+      y: this.y + pin.x * sin + pin.y * cos,
+    };
   }
 
   getSnapPoints() {
@@ -844,18 +933,31 @@ export class ComponentShape extends Shape {
 
     // Терминалы рисуем В ПОВЁРНУТОЙ системе координат (иначе они «отстают»)
     const active = isSelected || isHovered;
+    const pins = this.getActivePins();
     const r = (active ? 5 : 4) / (scale || 1);
     ctx.globalAlpha = active ? 1 : 0.5;
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = '#2563eb';
     ctx.lineWidth = 1.4 / (scale || 1);
-    for (const t of def.terminals) {
+    for (const pin of pins) {
       ctx.beginPath();
-      ctx.arc(t.x, t.y, r, 0, Math.PI * 2);
+      ctx.arc(pin.x, pin.y, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
+
+    // Имена выводов видны всегда; положение подписи можно перетаскивать
+    ctx.font = '500 9px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    for (const pin of pins) {
+      const offset = this.getPinLabelOffset(pin.name);
+      const labelX = pin.x + offset.x;
+      const labelY = pin.y + offset.y;
+      ctx.fillStyle = active ? '#1d4ed8' : '#2563eb';
+      ctx.fillText(String(pin.name), labelX, labelY);
+    }
 
     // Подписи рисуем без поворота
     ctx.rotate((-this.rotation * Math.PI) / 180);
@@ -865,9 +967,10 @@ export class ComponentShape extends Shape {
     const baseY = def.labelY;
     const ox = this.prefixOffsetX || 0;
     const oy = this.prefixOffsetY || 0;
-    if (this.label) {
+    const bco = this.getBco();
+    if (bco) {
       ctx.font = '600 12px sans-serif';
-      ctx.fillText(this.label, ox, baseY + oy);
+      ctx.fillText(bco, ox, baseY + oy);
     }
     if (this.value) {
       ctx.font = '11px sans-serif';
@@ -899,6 +1002,17 @@ export class ComponentShape extends Shape {
     if (data.componentType) this.componentType = data.componentType;
     if (data.label !== undefined) this.label = data.label;
     if (data.value !== undefined) this.value = data.value;
+    if (data.deviceId !== undefined) this.deviceId = data.deviceId || null;
+    if (data.partId !== undefined) this.partId = data.partId || null;
+    if (data.bco !== undefined) this.bco = data.bco || '';
+    if (data.pinList !== undefined) {
+      this.pinList = Array.isArray(data.pinList) ? data.pinList.map(String) : [];
+    }
+    if (data.pinLabelOffsets !== undefined) {
+      this.pinLabelOffsets = (data.pinLabelOffsets && typeof data.pinLabelOffsets === 'object')
+        ? JSON.parse(JSON.stringify(data.pinLabelOffsets))
+        : {};
+    }
     if (data.prefixOffsetX !== undefined) this.prefixOffsetX = Number(data.prefixOffsetX);
     if (data.prefixOffsetY !== undefined) this.prefixOffsetY = Number(data.prefixOffsetY);
     if (data.closed !== undefined) this.closed = !!data.closed;
@@ -910,6 +1024,11 @@ export class ComponentShape extends Shape {
       componentType: this.componentType,
       label: this.label,
       value: this.value,
+      deviceId: this.deviceId,
+      partId: this.partId,
+      bco: this.bco,
+      pinList: this.pinList,
+      pinLabelOffsets: this.pinLabelOffsets,
       prefixOffsetX: this.prefixOffsetX,
       prefixOffsetY: this.prefixOffsetY,
       closed: this.closed,
@@ -931,10 +1050,12 @@ function normalizeRef(ref) {
   if (!ref) return null;
   const shapeId = ref.shapeId !== undefined ? ref.shapeId : ref.c;
   if (shapeId !== undefined && shapeId !== null) {
-    return {
+    const out = {
       shapeId,
       terminal: ref.terminal !== undefined ? ref.terminal : ref.t,
     };
+    if (ref.pin !== undefined && ref.pin !== null) out.pin = ref.pin;
+    return out;
   }
   if (Number.isFinite(ref.x) && Number.isFinite(ref.y)) {
     return { x: Number(ref.x), y: Number(ref.y) };
@@ -970,7 +1091,7 @@ export class WireShape extends Shape {
       if (!_wireResolver) return null;
       const shape = _wireResolver(ref.shapeId);
       if (!shape || typeof shape.getTerminalPosition !== 'function') return null;
-      return shape.getTerminalPosition(ref.terminal);
+      return shape.getTerminalPosition(ref.pin !== undefined ? ref.pin : ref.terminal);
     }
     if (Number.isFinite(ref.x) && Number.isFinite(ref.y)) {
       return { x: ref.x, y: ref.y };
@@ -1270,4 +1391,14 @@ export function getPrefixHandle(shape, scale = 1) {
     y: pos.y,
     hitRadius: size * 2,
   };
+}
+
+export function getPinLabelHandles(shape, scale = 1) {
+  if (!shape || shape.type !== 'component' || typeof shape.getPinLabelHandles !== 'function') {
+    return [];
+  }
+  return shape.getPinLabelHandles().map((handle) => ({
+    ...handle,
+    hitRadius: 12 / (scale || 1),
+  }));
 }

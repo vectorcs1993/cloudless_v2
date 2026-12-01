@@ -28,7 +28,9 @@
             </q-tabs>
             <div class="left-content">
               <ComponentPalette v-show="leftTab === 'components'" :dark="isDarkTheme" :version="libraryVersion" @place="startPlaceComponent"
-                @edit="openEditComponent" @delete="onDeleteComponent" @create="openCreateComponent" />
+                @edit="openEditComponent" @delete="onDeleteComponent" @create="openCreateComponent"
+                @place-device="onPlaceDevice" @create-device-template="onCreateDeviceTemplate"
+                @edit-device-template="onEditDeviceTemplate" @delete-device-template="onDeleteDeviceTemplate" />
               <LayerPanel v-show="leftTab === 'layers'" :layers="layers" :groups="groups" :active-layer-id="activeLayerId"
                 :selected-ids="selectedShapes.map((s) => s.id)" :dark="isDarkTheme" @select-layer="selectLayer"
                 @toggle-visible="toggleLayerVisibility" @toggle-lock="toggleLayerLock" @add="addLayer" @remove="removeLayer" @rename="renameLayer"
@@ -62,9 +64,12 @@
 
             <template v-slot:after>
               <aside class="area-props">
-                <PropertiesPanel :shape="selectedShape" :dark="isDarkTheme" :selection-count="selectedShapes.length" @update="onShapeUpdate"
-                  @delete="deleteSelected" @duplicate="duplicateSelected" @bring-front="bringToFront" @send-back="sendToBack"
-                  @edit-symbol="openEditComponent" @create-junction="onCreateJunction" @add-waypoint="onAddWaypoint" />
+                <PropertiesPanel :shape="selectedShape" :dark="isDarkTheme" :selection-count="selectedShapes.length"
+                  :device="selectedDevice" :device-template="selectedDeviceTemplate" :device-instances="selectedDeviceInstances"
+                  @update="onShapeUpdate" @delete="deleteSelected" @duplicate="duplicateSelected" @bring-front="bringToFront"
+                  @send-back="sendToBack" @edit-symbol="openEditComponent" @create-junction="onCreateJunction"
+                  @add-waypoint="onAddWaypoint" @update-device="onDeviceUpdate" @delete-device="onDeleteDevice"
+                  @add-part="onAddPartRequested" @select-device-parts="onSelectDeviceParts" />
               </aside>
             </template>
           </q-splitter>
@@ -78,6 +83,15 @@
 
     <ComponentEditorDialog v-model="editorOpen" :mode="editorMode" :component-data="editorData" :builtin-type="editorBuiltinType"
       :can-reset="editorCanReset" :dark="isDarkTheme" @save="onEditorSave" @reset="onEditorReset" />
+
+    <DeviceDialog v-model="deviceDialogOpen" :mode="deviceDialogMode" :initial="deviceDraft" :dark="isDarkTheme"
+      @save="onDeviceDialogSave" />
+
+    <DeviceTemplateDialog v-model="deviceTemplateDialogOpen" :template-id="editingDeviceTemplateId" :dark="isDarkTheme"
+      @saved="onDeviceTemplateSaved" />
+
+    <AddPartDialog v-model="addPartDialogOpen" :device="addPartDevice" :template="addPartTemplate"
+      :instances="addPartInstances" :dark="isDarkTheme" @add="onAddPartChosen" />
 
     <q-dialog v-model="textDialog">
       <q-card :dark="isDarkTheme" style="min-width: 340px">
@@ -273,6 +287,9 @@ import LayerPanel from 'components/LayerPanel.vue';
 import PropertiesPanel from 'components/PropertiesPanel.vue';
 import StatusBar from 'components/StatusBar.vue';
 import ComponentEditorDialog from 'components/ComponentEditorDialog.vue';
+import DeviceDialog from 'components/DeviceDialog.vue';
+import DeviceTemplateDialog from 'components/DeviceTemplateDialog.vue';
+import AddPartDialog from 'components/AddPartDialog.vue';
 
 import { CanvasRenderer } from './CanvasRenderer.js';
 import { InteractionManager } from './InteractionManager.js';
@@ -288,6 +305,7 @@ import {
   createShapeFromJSON,
   resetShapeIdCounter,
   setWireResolver,
+  setDeviceResolver,
 } from './ShapeLibrary.js';
 import {
   initComponentLibrary,
@@ -302,6 +320,16 @@ import {
   nextLabelFor,
   subscribeLibrary,
 } from './ComponentLibrary.js';
+import {
+  initDeviceLibrary,
+  getDeviceTemplate,
+  getDeviceTemplatePart,
+  getDefaultDevicePart,
+  getDeviceTemplatesSnapshot,
+  restoreDeviceTemplatesSnapshot,
+  deleteDeviceTemplate,
+} from './DeviceLibrary.js';
+import { DeviceManager, normalizeDevice } from './DeviceManager.js';
 import { globalScale } from './GlobalScale.js';
 
 document.title = 'Редактор электрических схем';
@@ -339,6 +367,8 @@ const panY = ref(0);
 const layers = ref([makeLayer('layer_1', 'Слой 1')]);
 const activeLayerId = ref('layer_1');
 const groups = ref([]);
+const devices = ref([]);
+const deviceManager = new DeviceManager(devices);
 const selectedShapes = ref([]);
 const cursorWorld = ref({ x: 0, y: 0 });
 const snapInfo = ref({ snapped: false, type: null });
@@ -387,6 +417,17 @@ const editorData = ref(null);
 const editorBuiltinType = ref('');
 const editorCanReset = ref(false);
 
+// Составные аппараты
+const deviceDialogOpen = ref(false);
+const deviceDialogMode = ref('create');
+const deviceDraft = ref(null);
+const deviceTemplateDialogOpen = ref(false);
+const editingDeviceTemplateId = ref('');
+const addPartDialogOpen = ref(false);
+const addPartDeviceId = ref('');
+let pendingDeviceTemplateId = null;
+let pendingDevicePart = null;
+
 function makeLayer(id, name) {
   return { id, name, visible: true, locked: false, color: '#3f51b5', elements: [] };
 }
@@ -395,6 +436,8 @@ function makeLayer(id, name) {
 // Менеджеры
 // ===========================================================================
 initComponentLibrary();
+initDeviceLibrary();
+setDeviceResolver((deviceId) => deviceManager.getById(deviceId));
 
 const layerManager = new LayerManager(layers, activeLayerId);
 const groupManager = new GroupManager(groups);
@@ -422,6 +465,23 @@ let unsubscribeLibrary = null;
 
 const selectedShape = computed(() => (selectedShapes.value.length === 1 ? selectedShapes.value[0] : null));
 const totalShapes = computed(() => layers.value.reduce((sum, layer) => sum + layer.elements.length, 0));
+
+const selectedDevice = computed(() => (
+  selectedShape.value?.deviceId ? deviceManager.getById(selectedShape.value.deviceId) : null
+));
+const selectedDeviceTemplate = computed(() => (
+  selectedDevice.value ? getDeviceTemplate(selectedDevice.value.templateId) : null
+));
+const selectedDeviceInstances = computed(() => (
+  selectedDevice.value ? getDeviceInstances(selectedDevice.value.deviceId) : []
+));
+const addPartDevice = computed(() => deviceManager.getById(addPartDeviceId.value));
+const addPartTemplate = computed(() => (
+  addPartDevice.value ? getDeviceTemplate(addPartDevice.value.templateId) : null
+));
+const addPartInstances = computed(() => (
+  addPartDevice.value ? getDeviceInstances(addPartDevice.value.deviceId) : []
+));
 
 const renderOptions = {
   scale,
@@ -472,6 +532,7 @@ function snapshot() {
   return JSON.stringify({
     layers: serializeLayers(),
     groups: groupManager.toJSON(),
+    devices: deviceManager.toJSON(),
     activeLayerId: activeLayerId.value,
   });
 }
@@ -508,6 +569,7 @@ function applySnapshot(serialized) {
   }));
   if (!layers.value.length) layers.value = [makeLayer('layer_1', 'Слой 1')];
   groups.value = Array.isArray(data.groups) ? data.groups : [];
+  devices.value = Array.isArray(data.devices) ? data.devices.map(normalizeDevice) : [];
   activeLayerId.value = data.activeLayerId || layers.value[0].id;
   recomputeIds();
   setSelection([]);
@@ -592,8 +654,243 @@ function labelsForType(type) {
     .filter(Boolean);
 }
 
+// ---------------------------------------------------------------------------
+// Составные аппараты
+// ---------------------------------------------------------------------------
+function getDeviceInstances(deviceId) {
+  if (!deviceId) return [];
+  return layerManager
+    .getAllShapes()
+    .filter((s) => s.type === 'component' && s.deviceId === deviceId);
+}
+
+function createDevicePartInstance(device, part, x, y) {
+  if (!device || !part) return null;
+  const shape = new ComponentShape({
+    componentType: part.symbolId,
+    x,
+    y,
+    label: device.bco,
+    bco: device.bco,
+    deviceId: device.deviceId,
+    partId: part.partId,
+    pinList: Array.isArray(part.activePins) ? part.activePins : [],
+  });
+  if (!layerManager.addShape(shape)) return null;
+  return shape;
+}
+
+function syncDeviceToInstances(device) {
+  if (!device) return;
+  for (const shape of getDeviceInstances(device.deviceId)) {
+    shape.bco = device.bco;
+    shape.label = device.bco;
+  }
+}
+
+function openCreateDeviceDialog(templateId, x, y) {
+  const template = getDeviceTemplate(templateId);
+  if (!template) return;
+  const part = getDefaultDevicePart(template);
+  deviceDraft.value = {
+    templateId,
+    bco: deviceManager.nextBco(template.defaultBcoPrefix),
+    name: template.name,
+    x,
+    y,
+    partId: part ? part.partId : '',
+    placeAll: false,
+  };
+  deviceDialogMode.value = 'create';
+  deviceDialogOpen.value = true;
+}
+
+function onPlaceDevice(templateId) {
+  const template = getDeviceTemplate(templateId);
+  if (!template) return;
+  const part = getDefaultDevicePart(template);
+  if (!part) {
+    notify('В шаблоне нет частей', 'warning');
+    return;
+  }
+  pendingDevicePart = null;
+  pendingDeviceTemplateId = templateId;
+  interaction?.startComponentPlacement(part.symbolId);
+  leftTab.value = 'components';
+}
+
+function onDeviceDialogSave(payload = {}) {
+  const draft = deviceDraft.value;
+  if (!draft) return;
+
+  if (deviceDialogMode.value === 'rename') {
+    const result = deviceManager.rename(draft.deviceId, payload.bco, payload.name);
+    if (!result.ok) {
+      notify(result.error, 'negative');
+      return;
+    }
+    pushHistory();
+    syncDeviceToInstances(result.device);
+    deviceDialogOpen.value = false;
+    deviceDraft.value = null;
+    scheduleRender();
+    return;
+  }
+
+  const template = getDeviceTemplate(draft.templateId);
+  if (!template) return;
+  pushHistory();
+  const result = deviceManager.create({
+    templateId: draft.templateId,
+    bco: payload.bco,
+    name: payload.name,
+    defaultPrefix: template.defaultBcoPrefix,
+  });
+  if (!result.ok) {
+    notify(result.error, 'negative');
+    return;
+  }
+
+  const parts = payload.placeAll
+    ? template.parts
+    : template.parts.filter((p) => p.partId === draft.partId);
+  const list = parts.length ? parts : [getDefaultDevicePart(template)].filter(Boolean);
+  let offset = 0;
+  let firstShape = null;
+  for (const part of list) {
+    const shape = createDevicePartInstance(result.device, part, draft.x + offset, draft.y);
+    if (shape && !firstShape) firstShape = shape;
+    offset += 90;
+  }
+
+  deviceDialogOpen.value = false;
+  deviceDraft.value = null;
+  if (firstShape) setSelection([firstShape]);
+  scheduleRender();
+}
+
+function onDeviceUpdate(patch = {}) {
+  const shape = selectedShape.value;
+  const device = shape?.deviceId ? deviceManager.getById(shape.deviceId) : null;
+  if (!device) return;
+  if (patch.bco !== undefined && !deviceManager.isBcoUnique(patch.bco, device.deviceId)) {
+    notify(`БЦО «${patch.bco}» уже используется`, 'negative');
+    return;
+  }
+  pushHistory();
+  const result = deviceManager.rename(
+    device.deviceId,
+    patch.bco !== undefined ? patch.bco : device.bco,
+    patch.name !== undefined ? patch.name : device.name
+  );
+  if (!result.ok) {
+    notify(result.error, 'negative');
+    return;
+  }
+  syncDeviceToInstances(result.device);
+  scheduleRender();
+}
+
+function onDeleteDevice() {
+  const shape = selectedShape.value;
+  const device = shape?.deviceId ? deviceManager.getById(shape.deviceId) : null;
+  if (!device) return;
+  const instances = getDeviceInstances(device.deviceId);
+  if (!window.confirm(`Удалить аппарат «${device.bco}» и все его части (${instances.length})?`)) return;
+  pushHistory();
+  const ids = new Set(instances.map((s) => s.id));
+  const wires = layerManager.getAllShapes().filter(
+    (s) => s.type === 'wire' && (ids.has(s.a?.shapeId) || ids.has(s.b?.shapeId))
+  );
+  const all = [...instances, ...wires];
+  layerManager.removeShapes(all);
+  groupManager.removeShapesFromGroups(all.map((s) => s.id));
+  deviceManager.remove(device.deviceId);
+  setSelection([]);
+  scheduleRender();
+}
+
+function onSelectDeviceParts() {
+  const device = selectedDevice.value;
+  if (!device) return;
+  setSelection(getDeviceInstances(device.deviceId));
+}
+
+function onAddPartRequested() {
+  const device = selectedDevice.value;
+  if (!device) return;
+  addPartDeviceId.value = device.deviceId;
+  addPartDialogOpen.value = true;
+}
+
+function onAddPartChosen(partId) {
+  const device = addPartDevice.value;
+  const template = addPartTemplate.value;
+  addPartDialogOpen.value = false;
+  if (!device || !template) return;
+  const part = getDeviceTemplatePart(template, partId);
+  if (!part) return;
+  pendingDeviceTemplateId = null;
+  pendingDevicePart = { deviceId: device.deviceId, part };
+  interaction?.startComponentPlacement(part.symbolId);
+}
+
+function onCreateDeviceTemplate() {
+  editingDeviceTemplateId.value = '';
+  deviceTemplateDialogOpen.value = true;
+}
+
+function onEditDeviceTemplate(templateId) {
+  editingDeviceTemplateId.value = templateId || '';
+  deviceTemplateDialogOpen.value = true;
+}
+
+function onDeviceTemplateSaved() {
+  deviceTemplateDialogOpen.value = false;
+  scheduleRender();
+}
+
+function onDeleteDeviceTemplate(templateId) {
+  const used = deviceManager.getAll().some((d) => d.templateId === templateId);
+  if (used) {
+    notify('Шаблон используется аппаратами проекта', 'warning');
+    return;
+  }
+  if (!window.confirm('Удалить шаблон аппарата?')) return;
+  if (!deleteDeviceTemplate(templateId)) {
+    notify('Встроенный шаблон нельзя удалить', 'warning');
+    return;
+  }
+}
+
 function placeComponent(type, x, y) {
   if (!getDefinition(type)) return;
+
+  // Размещение аппарата: сначала создаём Device и запрашиваем БЦО
+  if (pendingDeviceTemplateId) {
+    const templateId = pendingDeviceTemplateId;
+    pendingDeviceTemplateId = null;
+    openCreateDeviceDialog(templateId, x, y);
+    return;
+  }
+
+  // Размещение дополнительной части существующего аппарата
+  if (pendingDevicePart) {
+    const ctx = pendingDevicePart;
+    pendingDevicePart = null;
+    const device = deviceManager.getById(ctx.deviceId);
+    if (!device) return;
+    pushHistory();
+    const shape = createDevicePartInstance(device, ctx.part, x, y);
+    if (!shape) {
+      notify('Слой заблокирован', 'warning');
+      return;
+    }
+    setSelection([shape]);
+    scheduleRender();
+    return;
+  }
+
   pushHistory();
   const label = nextLabelFor(type, labelsForType(type));
   const shape = new ComponentShape({ componentType: type, x, y, label });
@@ -608,7 +905,9 @@ function placeComponent(type, x, y) {
 function sameRef(a, b) {
   if (!a || !b) return false;
   if (a.shapeId !== undefined && b.shapeId !== undefined) {
-    return a.shapeId === b.shapeId && a.terminal === b.terminal;
+    const aKey = a.pin !== undefined ? a.pin : a.terminal;
+    const bKey = b.pin !== undefined ? b.pin : b.terminal;
+    return a.shapeId === b.shapeId && aKey === bKey;
   }
   if (a.x !== undefined && b.x !== undefined) {
     return Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5;
@@ -621,7 +920,7 @@ function refPoint(ref) {
   if (ref.shapeId !== undefined && ref.shapeId !== null) {
     const shape = layerManager.getShapeById(ref.shapeId);
     if (!shape || typeof shape.getTerminalPosition !== 'function') return null;
-    return shape.getTerminalPosition(ref.terminal);
+    return shape.getTerminalPosition(ref.pin !== undefined ? ref.pin : ref.terminal);
   }
   if (Number.isFinite(ref.x) && Number.isFinite(ref.y)) return { x: ref.x, y: ref.y };
   return null;
@@ -1118,7 +1417,8 @@ function confirmText() {
 // ===========================================================================
 function buildProjectData() {
   return {
-    version: '2.0',
+    version: '3.0',
+    formatVersion: 3,
     savedAt: new Date().toISOString(),
     settings: {
       gridStep: gridStep.value,
@@ -1142,8 +1442,12 @@ function buildProjectData() {
     },
     layers: serializeLayers(),
     groups: groupManager.toJSON(),
+    devices: deviceManager.toJSON(),
     view: { panX: panX.value, panY: panY.value, scale: scale.value },
-    library: getLibrarySnapshot(),
+    library: {
+      ...getLibrarySnapshot(),
+      deviceTemplates: getDeviceTemplatesSnapshot(),
+    },
   };
 }
 
@@ -1161,6 +1465,9 @@ function applyProjectData(rawData) {
   if (!data) return false;
 
   if (data.library) restoreLibrarySnapshot(data.library);
+  if (data.library && data.library.deviceTemplates) {
+    restoreDeviceTemplatesSnapshot(data.library.deviceTemplates);
+  }
 
   const settings = data.settings || {};
   if (settings.gridStep !== undefined) gridStep.value = Number(settings.gridStep) || 50;
@@ -1207,6 +1514,7 @@ function applyProjectData(rawData) {
       memberIds: Array.isArray(g.memberIds) ? [...g.memberIds] : [],
     }))
     : [];
+  devices.value = Array.isArray(data.devices) ? data.devices.map(normalizeDevice) : [];
   activeLayerId.value = layers.value[0].id;
 
   if (data.view) {
@@ -1257,6 +1565,7 @@ function newProject() {
   layers.value = [makeLayer('layer_1', 'Слой 1')];
   activeLayerId.value = 'layer_1';
   groups.value = [];
+  devices.value = [];
   setSelection([]);
   panX.value = 0;
   panY.value = 0;
@@ -1375,12 +1684,16 @@ function toggleDark() {
 // ===========================================================================
 function setTool(tool) {
   interaction?.cancel();
+  pendingDeviceTemplateId = null;
+  pendingDevicePart = null;
   currentTool.value = tool;
   scheduleRender();
 }
 
 function startPlaceComponent(type) {
   if (!getDefinition(type)) return;
+  pendingDeviceTemplateId = null;
+  pendingDevicePart = null;
   interaction?.startComponentPlacement(type);
   leftTab.value = 'components';
 }
@@ -1495,7 +1808,26 @@ function onDragOver(e) {
 
 function onDrop(e) {
   e.preventDefault();
-  const type = e.dataTransfer?.getData('text/plain');
+  const raw = e.dataTransfer?.getData('text/plain') || '';
+
+  // Перетаскивание шаблона аппарата
+  if (raw.startsWith('device:')) {
+    const templateId = raw.slice('device:'.length);
+    const template = getDeviceTemplate(templateId);
+    if (!template) return;
+    const part = getDefaultDevicePart(template);
+    const def = part ? getDefinition(part.symbolId) : null;
+    const world = renderer.screenToWorld(e.clientX, e.clientY);
+    const snap = def
+      ? snapper.snapComponentToTerminal(world.x, world.y, def.terminals, [], renderer.scale)
+      : world;
+    pendingDeviceTemplateId = null;
+    pendingDevicePart = null;
+    openCreateDeviceDialog(templateId, snap.x, snap.y);
+    return;
+  }
+
+  const type = raw;
   if (!type || !getDefinition(type)) return;
   const world = renderer.screenToWorld(e.clientX, e.clientY);
   const def = getDefinition(type);

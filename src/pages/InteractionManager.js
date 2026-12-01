@@ -18,6 +18,7 @@ import {
   createShapeFromJSON,
   getHandlesForShape,
   getPrefixHandle,
+  getPinLabelHandles,
   getNextShapeId,
   buildOrthogonalRoute,
 } from './ShapeLibrary.js';
@@ -61,6 +62,7 @@ export class InteractionManager {
     this.resizing = null;
     this.rotating = null;
     this.prefixDragging = null;
+    this.pinLabelDragging = null;
 
     // Черновик прокладки провода (ортогональная трассировка)
     this.wireDraft = null;
@@ -244,6 +246,34 @@ export class InteractionManager {
     return null;
   }
 
+  hitPinLabel(world) {
+    const selected = this.getSelected();
+    if (selected.length !== 1 || selected[0].type !== 'component') return null;
+    const shape = selected[0];
+    const handles = getPinLabelHandles(shape, this.scale);
+    for (const handle of handles) {
+      if (Math.hypot(handle.x - world.x, handle.y - world.y) <= handle.hitRadius) {
+        return { shape, pinName: handle.pinName };
+      }
+    }
+    return null;
+  }
+
+  findComponentByPinLabel(world) {
+    const shapes = this.deps.layerManager.getInteractiveShapes();
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const shape = shapes[i];
+      if (shape.type !== 'component') continue;
+      const handles = getPinLabelHandles(shape, this.scale);
+      for (const handle of handles) {
+        if (Math.hypot(handle.x - world.x, handle.y - world.y) <= handle.hitRadius) {
+          return { shape, pinName: handle.pinName };
+        }
+      }
+    }
+    return null;
+  }
+
   terminalPosition(ref) {
     if (!ref || ref.shapeId === undefined || ref.shapeId === null) return null;
     const shape = this.deps.layerManager.getShapeById(ref.shapeId);
@@ -344,6 +374,21 @@ export class InteractionManager {
         this.startPrefixDrag(prefixShape, world);
         return;
       }
+      // Клик по подписи вывода выделенного компонента
+      const pinLabelHit = this.hitPinLabel(world);
+      if (pinLabelHit) {
+        this.deps.onBeforeChange?.();
+        this.startPinLabelDrag(pinLabelHit.shape, pinLabelHit.pinName, world);
+        return;
+      }
+      // Клик по подписи вывода невыделенного — выделить и начать drag
+      const pinLabelShape = this.findComponentByPinLabel(world);
+      if (pinLabelShape) {
+        this.deps.onBeforeChange?.();
+        this.setSelection([pinLabelShape.shape]);
+        this.startPinLabelDrag(pinLabelShape.shape, pinLabelShape.pinName, world);
+        return;
+      }
       this.handleSelectDown(e, world);
       return;
     }
@@ -394,6 +439,11 @@ export class InteractionManager {
       return;
     }
 
+    if (this.pinLabelDragging) {
+      this.updatePinLabelDrag(world);
+      return;
+    }
+
     if (this.waypointDragging) {
       this.updateWaypointDrag(world);
       return;
@@ -427,14 +477,18 @@ export class InteractionManager {
       const handle = this.hitHandle(world);
       const prefixHit = this.hitPrefix(world);
       const waypointHit = this.hitWaypoint(world);
+      const pinLabelHit = this.hitPinLabel(world);
       const shape = this.findShapeAt(world);
       const prefixShape = this.findComponentByPrefix(world);
+      const pinLabelShape = this.findComponentByPinLabel(world);
       let cursor = 'default';
       let hovered = null;
       if (terminal) cursor = 'crosshair';
       else if (handle) { cursor = HANDLE_CURSORS[handle.name] || 'move'; hovered = handle.shape; }
       else if (prefixHit) { cursor = 'grab'; hovered = prefixHit.shape; }
       else if (prefixShape) { cursor = 'grab'; hovered = prefixShape; }
+      else if (pinLabelHit) { cursor = 'grab'; hovered = pinLabelHit.shape; }
+      else if (pinLabelShape) { cursor = 'grab'; hovered = pinLabelShape.shape; }
       else if (waypointHit) { cursor = 'move'; hovered = waypointHit.shape; }
       else if (shape) { cursor = 'move'; hovered = shape; }
       this.setCursor(cursor);
@@ -482,6 +536,12 @@ export class InteractionManager {
       this.onChange();
       return;
     }
+    if (this.pinLabelDragging) {
+      this.pinLabelDragging = null;
+      this.setCursor('default');
+      this.onChange();
+      return;
+    }
     if (this.waypointDragging) {
       this.waypointDragging = null;
       this.renderer.setSnapPoint(null);
@@ -521,6 +581,7 @@ export class InteractionManager {
     if (this.resizing) this.resizing = null;
     if (this.rotating) this.rotating = null;
     if (this.prefixDragging) this.prefixDragging = null;
+    if (this.pinLabelDragging) this.pinLabelDragging = null;
     if (this.waypointDragging) {
       this.waypointDragging = null;
       this.renderer.setSnapPoint(null);
@@ -891,6 +952,40 @@ export class InteractionManager {
     // Вычисляем новый оффсет относительно позиции компонента
     shape.prefixOffsetX = newPx - shape.x;
     shape.prefixOffsetY = newPy - shape.y - baseY;
+    this.onChange();
+  }
+
+  // -------------------------------------------------------------------------
+  // Перемещение подписи вывода
+  // -------------------------------------------------------------------------
+  startPinLabelDrag(shape, pinName, world) {
+    const offset = shape.getPinLabelOffset(pinName);
+    this.pinLabelDragging = {
+      shape,
+      pinName: String(pinName),
+      startWorld: { x: world.x, y: world.y },
+      startOffset: { x: offset.x, y: offset.y },
+    };
+    this.setCursor('grabbing');
+  }
+
+  updatePinLabelDrag(world) {
+    const state = this.pinLabelDragging;
+    if (!state) return;
+    const { shape, pinName, startWorld, startOffset } = state;
+    const dx = world.x - startWorld.x;
+    const dy = world.y - startWorld.y;
+    // Переводим мировую дельту в локальные координаты компонента
+    const rad = ((shape.rotation || 0) * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const localDx = dx * cos + dy * sin;
+    const localDy = -dx * sin + dy * cos;
+    if (!shape.pinLabelOffsets) shape.pinLabelOffsets = {};
+    shape.pinLabelOffsets[pinName] = {
+      x: startOffset.x + localDx,
+      y: startOffset.y + localDy,
+    };
     this.onChange();
   }
 
@@ -1535,6 +1630,7 @@ export class InteractionManager {
     this.resizing = null;
     this.rotating = null;
     this.prefixDragging = null;
+    this.pinLabelDragging = null;
     this.waypointDragging = null;
     this.dragSnapOffset = null;
     this.dragSnapType = null;

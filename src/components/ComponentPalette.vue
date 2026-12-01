@@ -1,15 +1,22 @@
 <template>
   <div class="component-palette" :class="{ 'theme-dark': dark }">
     <div class="palette-head">
-      <q-input :dark="dark" dense outlined placeholder="Поиск компонента" clearable v-model="search" class="search-input"
-        :title="getPaletteTooltip('search')">
+      <q-input :dark="dark" dense outlined :placeholder="paletteMode === 'symbols' ? 'Поиск компонента' : 'Поиск аппарата'"
+        clearable v-model="search" class="search-input" :title="getPaletteTooltip('search')">
         <template #prepend>
           <q-icon name="search" size="16px" />
         </template>
       </q-input>
-      <q-btn dense outline color="primary" icon="add" label="Создать компонент" class="create-btn" :title="getPaletteTooltip('create')"
-        @click="$emit('create')" />
+      <q-btn dense outline color="primary" icon="add"
+        :label="paletteMode === 'symbols' ? 'Создать компонент' : 'Создать аппарат'"
+        class="create-btn" :title="getPaletteTooltip('create')" @click="onCreateClick" />
     </div>
+
+    <q-tabs v-model="paletteMode" dense align="left" no-caps :dark="dark" class="palette-tabs"
+      active-color="primary" indicator-color="primary">
+      <q-tab name="symbols" label="УГО" />
+      <q-tab name="devices" label="Аппараты" />
+    </q-tabs>
 
     <div class="category-filter">
       <q-btn v-for="c in categories" :key="c.id" dense flat no-caps size="sm" :color="activeCat === c.id ? 'primary' : undefined"
@@ -18,7 +25,7 @@
       </q-btn>
     </div>
 
-    <div class="palette-grid">
+    <div v-if="paletteMode === 'symbols'" class="palette-grid">
       <div v-for="item in filteredItems" :key="item.type" class="palette-item" :class="{ overridden: item.overridden, custom: item.isCustom }"
         :title="item.name + (item.isCustom ? ' (свой)' : '')" draggable="true" @dragstart="onDragStart($event, item.type)"
         @dblclick="$emit('place', item.type)">
@@ -36,19 +43,51 @@
       </div>
     </div>
 
-    <div v-if="!filteredItems.length" class="empty-hint">Ничего не найдено</div>
+    <div v-else class="palette-grid">
+      <div v-for="item in filteredDevices" :key="item.templateId" class="palette-item device"
+        :class="{ custom: !item.isBuiltin }" :title="item.name" draggable="true"
+        @dragstart="onDragDevice($event, item.templateId)" @dblclick="$emit('place-device', item.templateId)">
+        <div class="item-actions">
+          <button class="action-btn edit" title="Редактировать шаблон" @click.stop="$emit('edit-device-template', item.templateId)">
+            ✎
+          </button>
+          <button v-if="!item.isBuiltin" class="action-btn delete" title="Удалить шаблон"
+            @click.stop="$emit('delete-device-template', item.templateId)">
+            ×
+          </button>
+        </div>
+        <div class="item-preview" v-html="item.preview"></div>
+        <span class="item-name">{{ item.name }}</span>
+        <span class="item-parts">{{ item.parts.length }} частей</span>
+      </div>
+    </div>
+
+    <div v-if="!hasVisibleItems" class="empty-hint">Ничего не найдено</div>
 
     <div class="palette-help" :title="getPaletteTooltip('help')">
-      <b>Двойной клик</b> — разместить компонент.<br>
-      <b>Провод:</b> клик по холсту/терминалу — начало, второй клик — конец.<br>
-      <b>Тяните сегмент провода</b> — сдвиг по X или Y без лишних точек.
+      <template v-if="paletteMode === 'symbols'">
+        <b>Двойной клик</b> — разместить компонент.<br>
+        <b>Провод:</b> клик по холсту/терминалу — начало, второй клик — конец.<br>
+        <b>Тяните сегмент провода</b> — сдвиг по X или Y без лишних точек.
+      </template>
+      <template v-else>
+        <b>Двойной клик</b> — создать аппарат и разместить его катушку.<br>
+        <b>Добавить часть</b> — выделите часть аппарата и используйте панель свойств.<br>
+        Все части аппарата получают общее БЦО автоматически.
+      </template>
     </div>
   </div>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue';
-import { getAllDefinitions, getPreviewSVG, CATEGORIES } from '../pages/ComponentLibrary.js';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { getAllDefinitions, getDefinition, getPreviewSVG, CATEGORIES } from '../pages/ComponentLibrary.js';
+import {
+  getAllDeviceTemplates,
+  getDefaultDevicePart,
+  subscribeDeviceTemplates,
+  DEVICE_CATEGORIES,
+} from '../pages/DeviceLibrary.js';
 import { getPaletteTooltip } from './Tooltips';
 
 const props = defineProps({
@@ -56,11 +95,31 @@ const props = defineProps({
   version: { type: Number, default: 0 },
 });
 
-defineEmits(['place', 'edit', 'delete', 'create']);
+const emit = defineEmits(['place', 'edit', 'delete', 'create', 'place-device',
+  'create-device-template', 'edit-device-template', 'delete-device-template']);
 
 const search = ref('');
 const activeCat = ref('all');
-const categories = CATEGORIES;
+const paletteMode = ref('symbols');
+const deviceVersion = ref(0);
+
+let unsubscribeDevices = null;
+onMounted(() => {
+  unsubscribeDevices = subscribeDeviceTemplates(() => {
+    deviceVersion.value += 1;
+  });
+});
+onBeforeUnmount(() => {
+  if (unsubscribeDevices) unsubscribeDevices();
+});
+
+const categories = computed(() => (
+  paletteMode.value === 'symbols' ? CATEGORIES : DEVICE_CATEGORIES
+));
+
+watch(paletteMode, () => {
+  activeCat.value = 'all';
+});
 
 const items = computed(() => {
   void props.version;
@@ -84,8 +143,49 @@ const filteredItems = computed(() => {
   });
 });
 
+const deviceItems = computed(() => {
+  void props.version;
+  void deviceVersion.value;
+  return getAllDeviceTemplates().map((template) => {
+    const part = getDefaultDevicePart(template);
+    const def = part ? getDefinition(part.symbolId) : null;
+    return {
+      templateId: template.templateId,
+      name: template.name,
+      cat: template.category || 'power',
+      isBuiltin: template.isBuiltin === true,
+      parts: template.parts || [],
+      preview: def ? getPreviewSVG(def.type) : '',
+    };
+  });
+});
+
+const filteredDevices = computed(() => {
+  const q = search.value.trim().toLowerCase();
+  return deviceItems.value.filter((item) => {
+    if (activeCat.value === 'custom' && item.isBuiltin) return false;
+    if (activeCat.value !== 'all' && activeCat.value !== 'custom' && item.cat !== activeCat.value) return false;
+    if (q && !item.name.toLowerCase().includes(q)) return false;
+    return true;
+  });
+});
+
+const hasVisibleItems = computed(() => (
+  paletteMode.value === 'symbols' ? filteredItems.value.length > 0 : filteredDevices.value.length > 0
+));
+
+function onCreateClick() {
+  if (paletteMode.value === 'symbols') emit('create');
+  else emit('create-device-template');
+}
+
 function onDragStart(event, type) {
   event.dataTransfer.setData('text/plain', type);
+  event.dataTransfer.effectAllowed = 'copy';
+}
+
+function onDragDevice(event, templateId) {
+  event.dataTransfer.setData('text/plain', `device:${templateId}`);
   event.dataTransfer.effectAllowed = 'copy';
 }
 </script>
@@ -115,6 +215,11 @@ function onDragStart(event, type) {
 
 .create-btn {
   font-size: 11px;
+}
+
+.palette-tabs {
+  flex-shrink: 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.25);
 }
 
 .category-filter {
@@ -217,6 +322,12 @@ function onDragStart(event, type) {
   text-align: center;
   color: #475569;
   padding: 0 2px;
+}
+
+.item-parts {
+  font-size: 8.5px;
+  color: #94a3b8;
+  line-height: 1;
 }
 
 .theme-dark .item-name {
