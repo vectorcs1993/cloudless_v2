@@ -27,6 +27,8 @@
           <q-input :dark="dark" dense outlined type="number" v-model.number="settings.padding" label="Ширина (нули)" />
           <q-input :dark="dark" dense outlined v-model="settings.prefix" label="Префикс по умолчанию" />
           <q-input :dark="dark" dense outlined v-model="settings.suffix" label="Суффикс" />
+          <q-input :dark="dark" dense outlined v-model="settings.template" label="Шаблон БЦО"
+            :error="!templateValid" :error-message="templateError" />
         </div>
         <div class="toggles">
           <q-toggle :dark="dark" v-model="settings.preserveExisting" label="Сохранять существующие БЦО" />
@@ -36,60 +38,9 @@
           Предпросмотр: <b>{{ preview }}</b>
         </div>
 
-        <div class="section-title row items-center">
-          <span>Профили и шаблоны</span>
-          <q-space />
-          <q-btn dense flat icon="add" label="Добавить" @click="addProfile" />
-          <q-btn dense flat icon="restart_alt" label="Сброс" @click="resetProfiles" />
-        </div>
-
-        <div class="profiles">
-          <q-expansion-item v-for="(profile, index) in profiles" :key="profile.id" dense
-            :dark="dark" :label="profile.name" :caption="`приоритет ${profile.priority} · ${profile.template}`"
-            :default-opened="index === 0">
-            <div class="profile-body">
-              <div class="grid2">
-                <q-input :dark="dark" dense outlined v-model="profile.name" label="Название" />
-                <q-input :dark="dark" dense outlined type="number" v-model.number="profile.priority" label="Приоритет" />
-                <q-select :dark="dark" dense outlined v-model="profile.mode" :options="profileModeOptions"
-                  option-label="label" option-value="value" emit-value map-options label="Режим профиля" />
-                <q-select :dark="dark" dense outlined v-model="profile.reset" :options="DEVICE_RESET_MODES"
-                  option-label="label" option-value="value" emit-value map-options label="Сброс профиля" />
-                <q-input :dark="dark" dense outlined v-model="profile.prefix" label="Префикс" />
-                <q-input :dark="dark" dense outlined v-model="profile.suffix" label="Суффикс" />
-                <q-input :dark="dark" dense outlined type="number" v-model.number="profile.start" label="Старт" />
-                <q-input :dark="dark" dense outlined type="number" v-model.number="profile.step" label="Шаг" />
-                <q-input :dark="dark" dense outlined type="number" v-model.number="profile.padding" label="Ширина" />
-                <q-input :dark="dark" dense outlined
-                  :model-value="(profile.matcher.templateIds || []).join(', ')"
-                  @update:model-value="(v) => setList(profile, 'templateIds', v)"
-                  label="Шаблон (id через запятую)" />
-                <q-input :dark="dark" dense outlined
-                  :model-value="(profile.matcher.categories || []).join(', ')"
-                  @update:model-value="(v) => setList(profile, 'categories', v)"
-                  label="Категории (power, control через запятую)" />
-                <q-input :dark="dark" dense outlined
-                  :model-value="(profile.matcher.prefixes || []).join(', ')"
-                  @update:model-value="(v) => setList(profile, 'prefixes', v)"
-                  label="Префиксы БЦО (KM, K через запятую)" />
-              </div>
-              <q-input :dark="dark" dense outlined v-model="profile.template" label="Шаблон БЦО"
-                :error="!templateValid(profile)" :error-message="templateError(profile)" />
-              <div class="tokens">
-                Токены: {number} {number:03} {prefix} {suffix} {device} {index} {count} {custom:tag}<br>
-                Префикс берётся из шаблона аппарата (KM, K, FU и т.д.) или задаётся в профиле/настройках.
-              </div>
-              <div class="profile-preview">
-                Пример: <b>{{ profilePreview(profile) || '—' }}</b>
-              </div>
-              <div class="profile-actions">
-                <q-toggle :dark="dark" v-model="profile.enabled" label="Включён" />
-                <q-space />
-                <q-btn dense flat icon="content_copy" label="Дублировать" @click="duplicateProfile(profile)" />
-                <q-btn dense flat icon="delete" color="negative" label="Удалить" @click="removeProfile(profile)" />
-              </div>
-            </div>
-          </q-expansion-item>
+        <div class="tokens">
+          Токены шаблона: {number} {number:03} {prefix} {suffix} {device} {index} {count} {custom:tag}<br>
+          Префикс берётся из шаблона аппарата (KM, K, FU и т.д.) или задаётся в настройках.
         </div>
       </q-card-section>
 
@@ -111,9 +62,6 @@ import {
   DEVICE_RESET_MODES,
   DEVICE_CONFLICT_POLICIES,
   normalizeDeviceSettings,
-  normalizeDeviceProfiles,
-  normalizeDeviceProfile,
-  createDefaultDeviceProfile,
   previewDeviceNumber,
 } from '../pages/DeviceNumbering.js';
 import { validateTemplate } from '../pages/MarkingCore.js';
@@ -129,12 +77,6 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'apply']);
 
 const settings = ref(normalizeDeviceSettings({}));
-const profiles = ref(normalizeDeviceProfiles([]));
-
-const profileModeOptions = computed(() => [
-  { label: 'Как в настройках', value: null },
-  ...DEVICE_NUMBERING_MODES,
-]);
 
 const scopeOptions = computed(() => [
   { label: 'Весь проект', value: 'all' },
@@ -142,79 +84,25 @@ const scopeOptions = computed(() => [
   { label: `Активный слой${props.activeLayerName ? `: ${props.activeLayerName}` : ''}`, value: 'layer' },
 ]);
 
-const preview = computed(() => previewDeviceNumber(settings.value, profiles.value, settings.value.start, {
+const preview = computed(() => previewDeviceNumber(settings.value, settings.value.start, {
   layer: props.activeLayerName,
   templatePrefix: 'KM',
 }));
 
+const templateValid = computed(() => validateTemplate(settings.value.template).ok);
+const templateError = computed(() => {
+  const result = validateTemplate(settings.value.template);
+  return result.ok ? '' : `Неизвестные токены: ${result.unknown.join(', ')}`;
+});
+
 watch(() => props.modelValue, (open) => {
   if (!open) return;
   settings.value = normalizeDeviceSettings(props.state?.settings || {});
-  profiles.value = normalizeDeviceProfiles(props.state?.profiles || []);
 });
-
-function setList(profile, key, value) {
-  if (!profile.matcher) profile.matcher = {};
-  profile.matcher[key] = String(value || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-function templateValid(profile) {
-  return validateTemplate(profile.template).ok;
-}
-
-function templateError(profile) {
-  const result = validateTemplate(profile.template);
-  return result.ok ? '' : `Неизвестные токены: ${result.unknown.join(', ')}`;
-}
-
-function profilePreview(profile) {
-  if (profile.enabled === false) return '';
-  return previewDeviceNumber(settings.value, [profile], Number(profile.start) || 1, {
-    layer: props.activeLayerName,
-    templatePrefix: 'KM',
-  });
-}
-
-function addProfile() {
-  const profile = normalizeDeviceProfile({
-    id: `dprofile_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-    name: `Профиль ${profiles.value.length + 1}`,
-    priority: profiles.value.length,
-    template: '{prefix}{number}',
-    mode: settings.value.mode,
-    reset: settings.value.reset,
-  }, profiles.value.length);
-  profiles.value.push(profile);
-}
-
-function duplicateProfile(profile) {
-  const copy = normalizeDeviceProfile({
-    ...JSON.parse(JSON.stringify(profile)),
-    id: `dprofile_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-    name: `${profile.name} (копия)`,
-  }, profiles.value.length);
-  profiles.value.push(copy);
-}
-
-function removeProfile(profile) {
-  if (profiles.value.length <= 1) {
-    resetProfiles();
-    return;
-  }
-  profiles.value = profiles.value.filter((p) => p.id !== profile.id);
-}
-
-function resetProfiles() {
-  profiles.value = normalizeDeviceProfiles([createDefaultDeviceProfile()]);
-}
 
 function apply() {
   emit('apply', {
     settings: normalizeDeviceSettings(settings.value),
-    profiles: normalizeDeviceProfiles(profiles.value),
     scope: settings.value.scope,
   });
 }
@@ -245,10 +133,6 @@ function apply() {
 .numbering-card.theme-dark .preview-hint,
 .numbering-card.theme-dark .tokens {
   color: #64748b;
-}
-
-.numbering-card.theme-dark .profile-preview {
-  color: #cbd5e1;
 }
 
 .numbering-body {
@@ -287,33 +171,9 @@ function apply() {
   color: #1d4ed8;
 }
 
-.profile-preview {
-  font-size: 12px;
-  color: #475569;
-}
-
 .tokens {
   font-size: 11px;
   color: #94a3b8;
   line-height: 1.5;
-}
-
-.profile-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.profiles {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.profile-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px 4px;
 }
 </style>

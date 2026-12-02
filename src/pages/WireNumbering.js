@@ -1,6 +1,6 @@
 // ============================================================================
-// WireNumbering.js — нумерация проводов: настройки, профили, правила,
-// шаблоны, режимы (perWire / perNet / perSegment / perChain), конфликты.
+// WireNumbering.js — нумерация проводов: настройки, шаблоны,
+// режимы (perWire / perNet / perSegment / perChain), конфликты.
 // ============================================================================
 
 import { getWireFullNumber } from './WireGraph.js';
@@ -9,8 +9,6 @@ import {
   validateTemplate,
   formatTemplate,
   effectiveTemplate,
-  profileMatches,
-  selectProfile,
   num,
   KNOWN_TOKENS,
 } from './MarkingCore.js';
@@ -55,6 +53,7 @@ export function createDefaultSettings() {
     prefix: '',
     suffix: '',
     separator: '',
+    template: '{number}',
     reset: 'none',
     order: 'leftRight',
     preserveExisting: true,
@@ -64,113 +63,12 @@ export function createDefaultSettings() {
     // Размер и цвет как у подписей выводов / префикса компонента
     fontSize: 9,
     labelColor: '#1d4ed8',
-    defaultProfileId: 'default',
-  };
-}
-
-export function createDefaultProfile() {
-  return {
-    id: 'default',
-    name: 'По умолчанию',
-    description: 'Базовый профиль нумерации',
-    enabled: true,
-    priority: 0,
-    matcher: {
-      layerIds: [],
-      componentPrefixes: [],
-      netClasses: [],
-      colors: [],
-      minStrokeWidth: null,
-      maxStrokeWidth: null,
-      customTags: [],
-    },
-    template: '{number}',
-    prefix: '',
-    suffix: '',
-    start: 1,
-    step: 1,
-    padding: 0,
-    reset: 'none',
-    // null — наследовать режим из общих настроек
-    mode: null,
-  };
-}
-
-export function createDefaultTableState() {
-  return {
-    columns: [
-      'number', 'netId', 'commonNode', 'start', 'end', 'layer',
-      'section', 'color', 'phase', 'length', 'note', 'locked', 'status',
-    ],
-    hiddenColumns: [],
-    sort: { key: 'number', descending: false },
-    filters: { status: 'all', layerId: null, hasNumber: null, locked: null },
-    groupBy: 'net',
-    search: '',
   };
 }
 
 // ---------------------------------------------------------------------------
 // Нормализация
 // ---------------------------------------------------------------------------
-
-export function normalizeMatcher(raw) {
-  const src = raw && typeof raw === 'object' ? raw : {};
-  const arr = (v) => (Array.isArray(v) ? v.map(String) : []);
-  return {
-    layerIds: arr(src.layerIds),
-    componentPrefixes: arr(src.componentPrefixes),
-    netClasses: arr(src.netClasses),
-    colors: arr(src.colors),
-    minStrokeWidth: src.minStrokeWidth === undefined || src.minStrokeWidth === null || src.minStrokeWidth === ''
-      ? null
-      : num(src.minStrokeWidth, null),
-    maxStrokeWidth: src.maxStrokeWidth === undefined || src.maxStrokeWidth === null || src.maxStrokeWidth === ''
-      ? null
-      : num(src.maxStrokeWidth, null),
-    customTags: arr(src.customTags),
-  };
-}
-
-export function normalizeProfile(raw, index = 0) {
-  const base = createDefaultProfile();
-  const src = raw && typeof raw === 'object' ? raw : {};
-  const matcher = normalizeMatcher(src.matcher);
-  const template = typeof src.template === 'string' && src.template ? src.template : base.template;
-  return {
-    id: src.id ? String(src.id) : `profile_${Date.now()}_${index}`,
-    name: src.name ? String(src.name) : `Профиль ${index + 1}`,
-    description: src.description ? String(src.description) : '',
-    enabled: src.enabled !== false,
-    priority: num(src.priority, 0),
-    matcher,
-    template,
-    prefix: src.prefix !== undefined ? String(src.prefix) : '',
-    suffix: src.suffix !== undefined ? String(src.suffix) : '',
-    start: num(src.start, 1),
-    step: num(src.step, 1) || 1,
-    padding: Math.max(0, Math.trunc(num(src.padding, 0))),
-    reset: RESET_MODES.some((r) => r.value === src.reset) ? src.reset : 'none',
-    // null — наследовать режим из настроек (по умолчанию perNet)
-    mode: NUMBERING_MODES.some((m) => m.value === src.mode) ? src.mode : null,
-  };
-}
-
-export function normalizeProfiles(raw) {
-  if (!Array.isArray(raw) || !raw.length) return [createDefaultProfile()];
-  const list = raw.map((p, i) => normalizeProfile(p, i));
-  const ids = new Set();
-  for (const p of list) {
-    let id = p.id;
-    let n = 1;
-    while (ids.has(id)) {
-      id = `${p.id}_${n++}`;
-    }
-    p.id = id;
-    ids.add(id);
-  }
-  return list;
-}
 
 export function normalizeSettings(raw) {
   const base = createDefaultSettings();
@@ -184,6 +82,7 @@ export function normalizeSettings(raw) {
     prefix: src.prefix !== undefined ? String(src.prefix) : base.prefix,
     suffix: src.suffix !== undefined ? String(src.suffix) : base.suffix,
     separator: src.separator !== undefined ? String(src.separator) : base.separator,
+    template: typeof src.template === 'string' && src.template ? src.template : base.template,
     reset: RESET_MODES.some((r) => r.value === src.reset) ? src.reset : base.reset,
     order: ORDER_MODES.some((o) => o.value === src.order) ? src.order : base.order,
     preserveExisting: src.preserveExisting !== false,
@@ -194,7 +93,6 @@ export function normalizeSettings(raw) {
     showLabels: src.showLabels !== false,
     fontSize: Math.max(8, num(src.fontSize, base.fontSize)),
     labelColor: src.labelColor ? String(src.labelColor) : base.labelColor,
-    defaultProfileId: src.defaultProfileId ? String(src.defaultProfileId) : base.defaultProfileId,
   };
 }
 
@@ -209,7 +107,6 @@ export function normalizeNet(raw) {
     attributes: src.attributes && typeof src.attributes === 'object' ? { ...src.attributes } : {},
     number: src.number !== undefined ? String(src.number) : '',
     numberLocked: src.numberLocked === true,
-    profileId: src.profileId ? String(src.profileId) : null,
   };
 }
 
@@ -225,6 +122,20 @@ export function normalizeCommonNode(raw, index = 0) {
     number: src.number !== undefined ? String(src.number) : '',
     numberLocked: src.numberLocked === true,
     note: src.note !== undefined ? String(src.note) : '',
+  };
+}
+
+export function createDefaultTableState() {
+  return {
+    columns: [
+      'number', 'netId', 'commonNode', 'start', 'end', 'layer',
+      'section', 'color', 'phase', 'length', 'note', 'locked', 'status',
+    ],
+    hiddenColumns: [],
+    sort: { key: 'number', descending: false },
+    filters: { status: 'all', layerId: null, hasNumber: null, locked: null },
+    groupBy: 'net',
+    search: '',
   };
 }
 
@@ -253,14 +164,8 @@ export function normalizeTableState(raw) {
  */
 export function createWireNumberingState(raw = {}) {
   const src = raw && typeof raw === 'object' ? raw : {};
-  const settings = normalizeSettings(src.settings);
-  const profiles = normalizeProfiles(src.profiles);
-  if (!profiles.some((p) => p.id === settings.defaultProfileId)) {
-    settings.defaultProfileId = profiles[0]?.id || 'default';
-  }
   return {
-    settings,
-    profiles,
+    settings: normalizeSettings(src.settings),
     nets: Array.isArray(src.nets) ? src.nets.map(normalizeNet).filter((n) => n.netId) : [],
     commonNodes: Array.isArray(src.commonNodes) ? src.commonNodes.map(normalizeCommonNode) : [],
     table: normalizeTableState(src.table),
@@ -277,17 +182,11 @@ export {
   validateTemplate,
   formatTemplate,
   effectiveTemplate,
-  profileMatches,
-  selectProfile,
 };
 
 // ---------------------------------------------------------------------------
 // Нумерация
 // ---------------------------------------------------------------------------
-
-function profileMode(profile, settings) {
-  return (profile && profile.mode) || settings.mode || 'perNet';
-}
 
 function resetKey(settings, net, wire) {
   const reset = settings.reset || 'none';
@@ -329,7 +228,6 @@ export function numberWires({
   wires = [],
   nets = [],
   settings: rawSettings,
-  profiles: rawProfiles,
   scope = null,
   selectedIds = [],
   activeLayerId = null,
@@ -337,7 +235,6 @@ export function numberWires({
   netPrefixes = new Map(),
 } = {}) {
   const settings = normalizeSettings(rawSettings);
-  const profiles = normalizeProfiles(rawProfiles);
   const effectiveScope = scope || settings.scope || 'all';
   const wireById = new Map((wires || []).map((w) => [w.id, w]));
   const selected = new Set(selectedIds || []);
@@ -389,10 +286,10 @@ export function numberWires({
     if (!netWires.length) continue;
     const firstWire = netWires[0];
     const context = netContext(net, firstWire, { componentPrefixes: netPrefixes.get(net.netId) || [] });
-    const profile = selectProfile(profiles, context, settings.defaultProfileId) || createDefaultProfile();
-    const mode = profileMode(profile, settings);
+    const mode = settings.mode || 'perNet';
     const groupKey = resetKey(settings, net, firstWire);
     const count = netWires.length;
+    const baseTemplate = effectiveTemplate(settings.template, settings.prefix, settings.suffix);
 
     // Режим perNet: вся цепь (все провода на одном узле/потенциале) — ОДИН номер.
     // Если у проводов цепи разные существующие номера, они объединяются в один.
@@ -412,8 +309,8 @@ export function numberWires({
         } else {
           const wire = firstWire;
           const wirePrefix = String(wire.numberPrefix || '');
-          const effectivePrefix = wirePrefix || profile.prefix || settings.prefix || '';
-          const effectiveSuffix = profile.suffix || settings.suffix || '';
+          const effectivePrefix = wirePrefix || settings.prefix || '';
+          const effectiveSuffix = settings.suffix || '';
           const ctx = {
             ...context,
             number: 0,
@@ -430,20 +327,17 @@ export function numberWires({
             count,
             custom: wire.customTags && typeof wire.customTags === 'object' ? wire.customTags : {},
           };
-          const start = Number.isFinite(Number(profile.start)) ? Number(profile.start) : settings.start;
-          const step = Number(profile.step) || settings.step || 1;
-          let value = counters.has(groupKey) ? counters.get(groupKey) : start;
-          if (settings.fillGaps) value = Math.min(value, start);
-          const baseTemplate = effectiveTemplate(profile.template, effectivePrefix, effectiveSuffix);
+          let value = counters.has(groupKey) ? counters.get(groupKey) : settings.start;
+          if (settings.fillGaps) value = Math.min(value, settings.start);
           for (let guard = 0; guard < 100000; guard++) {
             ctx.number = value;
             let candidate = formatTemplate(baseTemplate, ctx);
             if (!candidate) {
-              candidate = `${effectivePrefix}${formatNumberValue(value, profile.padding || settings.padding)}${effectiveSuffix}`;
+              candidate = `${effectivePrefix}${formatNumberValue(value, settings.padding)}${effectiveSuffix}`;
             }
             if (!used.has(candidate)) {
               netNumber = candidate;
-              counters.set(groupKey, value + step);
+              counters.set(groupKey, value + settings.step);
               break;
             }
             if (settings.conflictPolicy === 'suffix') {
@@ -454,15 +348,15 @@ export function numberWires({
                 suffixed = `${candidate}-${n}`;
               }
               netNumber = suffixed;
-              counters.set(groupKey, value + step);
+              counters.set(groupKey, value + settings.step);
               break;
             }
             if (settings.conflictPolicy === 'error') {
               conflicts.push({ type: 'duplicate', number: candidate, netId: net.netId, wireId: firstWire.id });
-              counters.set(groupKey, value + step);
+              counters.set(groupKey, value + settings.step);
               break;
             }
-            value += step;
+            value += settings.step;
           }
           if (netNumber) {
             used.add(netNumber);
@@ -470,7 +364,6 @@ export function numberWires({
               wireId: firstWire.id,
               netId: net.netId,
               number: netNumber,
-              profileId: profile.id,
               locked: false,
               perNet: true,
             });
@@ -479,7 +372,7 @@ export function numberWires({
       }
 
       if (netNumber) {
-        netNumbers.push({ netId: net.netId, number: netNumber, profileId: profile.id });
+        netNumbers.push({ netId: net.netId, number: netNumber });
       }
       continue;
     }
@@ -494,25 +387,14 @@ export function numberWires({
         if (!netNumber && existing) netNumber = existing;
         continue;
       }
-      if (mode === 'perNet') {
-        if (existing && settings.preserveExisting && netWires.every((w) => !w.number || w.number === existing)) {
-          netNumber = existing;
-          continue;
-        }
-      }
-      if (existing && settings.preserveExisting && mode !== 'perNet') {
+      if (existing && settings.preserveExisting) {
         if (!netNumber) netNumber = existing;
         continue;
       }
-      if (existing && settings.preserveExisting && mode === 'perNet' && netNumber) {
-        // Разные номера внутри цепи при perNet — оставляем как есть
-        continue;
-      }
 
-      // Приоритет префикса: провод → профиль → настройки
       const wirePrefix = String(wire.numberPrefix || '');
-      const effectivePrefix = wirePrefix || profile.prefix || settings.prefix || '';
-      const effectiveSuffix = profile.suffix || settings.suffix || '';
+      const effectivePrefix = wirePrefix || settings.prefix || '';
+      const effectiveSuffix = settings.suffix || '';
       const ctx = {
         ...context,
         number: 0,
@@ -534,21 +416,17 @@ export function numberWires({
       if (mode === 'perNet' && netNumber) {
         number = netNumber;
       } else {
-        const start = Number.isFinite(Number(profile.start)) ? Number(profile.start) : settings.start;
-        const step = Number(profile.step) || settings.step || 1;
-        let value = counters.has(groupKey) ? counters.get(groupKey) : start;
-        if (settings.fillGaps) value = Math.min(value, start);
-        const baseTemplate = effectiveTemplate(profile.template, effectivePrefix, effectiveSuffix);
+        let value = counters.has(groupKey) ? counters.get(groupKey) : settings.start;
+        if (settings.fillGaps) value = Math.min(value, settings.start);
         for (let guard = 0; guard < 100000; guard++) {
           ctx.number = value;
           let candidate = formatTemplate(baseTemplate, ctx);
           if (!candidate) {
-            const padded = formatNumberValue(value, profile.padding || settings.padding);
-            candidate = `${effectivePrefix}${padded}${effectiveSuffix}`;
+            candidate = `${effectivePrefix}${formatNumberValue(value, settings.padding)}${effectiveSuffix}`;
           }
           if (!used.has(candidate)) {
             number = candidate;
-            counters.set(groupKey, value + step);
+            counters.set(groupKey, value + settings.step);
             break;
           }
           if (settings.conflictPolicy === 'suffix') {
@@ -559,15 +437,15 @@ export function numberWires({
               suffixed = `${candidate}-${n}`;
             }
             number = suffixed;
-            counters.set(groupKey, value + step);
+            counters.set(groupKey, value + settings.step);
             break;
           }
           if (settings.conflictPolicy === 'error') {
             conflicts.push({ type: 'duplicate', number: candidate, netId: net.netId, wireId: wire.id });
-            counters.set(groupKey, value + step);
+            counters.set(groupKey, value + settings.step);
             break;
           }
-          value += step;
+          value += settings.step;
         }
       }
 
@@ -577,7 +455,6 @@ export function numberWires({
         wireId: wire.id,
         netId: net.netId,
         number,
-        profileId: profile.id,
         locked: false,
         perNet: mode === 'perNet',
       });
@@ -586,7 +463,7 @@ export function numberWires({
     }
 
     if (netNumber) {
-      netNumbers.push({ netId: net.netId, number: netNumber, profileId: profile.id });
+      netNumbers.push({ netId: net.netId, number: netNumber });
     }
   }
 
@@ -610,13 +487,10 @@ export function numberWires({
 /**
  * Предпросмотр номера для диалога настроек.
  */
-export function previewNumber(settings, profiles, value = 1, extra = {}) {
+export function previewNumber(settings, value = 1, extra = {}) {
   const normalizedSettings = normalizeSettings(settings);
-  const normalizedProfiles = normalizeProfiles(profiles);
-  const profile = selectProfile(normalizedProfiles, extra, normalizedSettings.defaultProfileId)
-    || createDefaultProfile();
-  const prefix = extra.prefix || profile.prefix || normalizedSettings.prefix || '';
-  const suffix = profile.suffix || normalizedSettings.suffix || '';
+  const prefix = extra.prefix || normalizedSettings.prefix || '';
+  const suffix = normalizedSettings.suffix || '';
   const ctx = {
     number: value,
     prefix,
@@ -632,7 +506,7 @@ export function previewNumber(settings, profiles, value = 1, extra = {}) {
     count: extra.count || 1,
     custom: extra.custom || {},
   };
-  const template = effectiveTemplate(profile.template, prefix, suffix);
+  const template = effectiveTemplate(normalizedSettings.template, prefix, suffix);
   const text = formatTemplate(template, ctx);
   if (text) return text;
   return `${prefix}${formatNumberValue(value, normalizedSettings.padding)}${suffix}`;

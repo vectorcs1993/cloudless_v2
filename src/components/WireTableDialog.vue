@@ -24,13 +24,8 @@
         <q-select :dark="dark" dense outlined v-model="groupBy" :options="groupOptions"
           option-label="label" option-value="value" emit-value map-options label="Группировка"
           class="filter-select" @update:model-value="(v) => updateTable({ groupBy: v })" />
-        <q-select :dark="dark" dense outlined v-model="profileId" :options="profileOptions"
-          option-label="label" option-value="value" emit-value map-options label="Профиль"
-          class="filter-select" />
         <q-btn dense outline color="primary" icon="format_list_numbered" label="Нумеровать"
-          :disable="!selected.length" @click="$emit('renumber', { ids: selected, profileId })" />
-        <q-btn dense outline color="primary" icon="tune" label="Применить профиль"
-          :disable="!selected.length || !profileId" @click="$emit('apply-profile', { ids: selected, profileId })" />
+          :disable="!selected.length" @click="$emit('renumber', selected)" />
         <q-btn dense outline color="secondary" icon="backspace" label="Очистить"
           :disable="!selected.length" @click="$emit('clear', selected)" />
         <q-btn dense outline color="warning" icon="merge" label="В общий узел"
@@ -157,14 +152,13 @@ const props = defineProps({
   stats: { type: Object, default: () => ({ total: 0, nets: 0, noNumber: 0, duplicates: 0, locked: 0 }) },
   tableState: { type: Object, default: null },
   commonNodes: { type: Array, default: () => [] },
-  profiles: { type: Array, default: () => [] },
   selectedIds: { type: Array, default: () => [] },
 });
 
 const emit = defineEmits([
   'update:modelValue', 'update:selected-ids', 'update:table-state',
   'update-number', 'update-field', 'toggle-lock', 'clear', 'renumber',
-  'apply-profile', 'merge', 'split', 'focus-wire', 'select-wires', 'export-csv',
+  'merge', 'split', 'focus-wire', 'select-wires', 'export-csv',
 ]);
 
 const statusOptions = [
@@ -185,7 +179,6 @@ const search = ref('');
 const status = ref('all');
 const groupBy = ref('net');
 const hiddenColumns = ref([]);
-const profileId = ref(null);
 
 watch(() => props.tableState, (state) => {
   if (!state) return;
@@ -193,19 +186,10 @@ watch(() => props.tableState, (state) => {
   status.value = state.filters?.status || 'all';
   groupBy.value = state.groupBy || 'net';
   hiddenColumns.value = Array.isArray(state.hiddenColumns) ? [...state.hiddenColumns] : [];
-  if (!profileId.value && props.profiles.length) {
-    profileId.value = props.profiles.find((p) => p.enabled !== false)?.id || props.profiles[0].id;
-  }
 }, { immediate: true, deep: true });
-
-watch(() => props.profiles, (list) => {
-  if (!profileId.value && list && list.length) profileId.value = list[0].id;
-}, { immediate: true });
 
 const sortKey = computed(() => props.tableState?.sort?.key || 'number');
 const sortDesc = computed(() => props.tableState?.sort?.descending === true);
-
-const profileOptions = computed(() => (props.profiles || []).map((p) => ({ label: p.name, value: p.id })));
 
 const FIELD_ALIASES = { layer: 'layerName', commonNode: 'commonNodeName' };
 

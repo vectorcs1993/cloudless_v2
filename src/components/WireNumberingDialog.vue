@@ -28,6 +28,8 @@
           <q-input :dark="dark" dense outlined v-model="settings.prefix" label="Префикс" />
           <q-input :dark="dark" dense outlined v-model="settings.suffix" label="Суффикс" />
           <q-input :dark="dark" dense outlined v-model="settings.separator" label="Разделитель" />
+          <q-input :dark="dark" dense outlined v-model="settings.template" label="Шаблон"
+            :error="!templateValid" :error-message="templateError" />
           <q-input :dark="dark" dense outlined type="number" v-model.number="settings.fontSize" label="Размер шрифта" />
         </div>
         <div class="toggles">
@@ -41,60 +43,11 @@
           <span class="preview-hint">({{ settings.mode === 'perNet' ? 'одна цепь — один номер' : settings.mode }})</span>
         </div>
 
-        <div class="section-title row items-center">
-          <span>Профили и шаблоны</span>
-          <q-space />
-          <q-btn dense flat icon="add" label="Добавить" @click="addProfile" />
-          <q-btn dense flat icon="restart_alt" label="Сброс" @click="resetProfiles" />
-          <q-btn dense flat icon="file_download" label="JSON" @click="exportProfiles" />
-          <q-btn dense flat icon="file_upload" label="Импорт" @click="importProfiles" />
-        </div>
-
-        <div class="profiles">
-          <q-expansion-item v-for="(profile, index) in profiles" :key="profile.id" dense
-            :dark="dark" :label="profile.name" :caption="`приоритет ${profile.priority} · ${profile.template}`"
-            :default-opened="index === 0">
-            <div class="profile-body">
-              <div class="grid2">
-                <q-input :dark="dark" dense outlined v-model="profile.name" label="Название" />
-                <q-input :dark="dark" dense outlined type="number" v-model.number="profile.priority" label="Приоритет" />
-                <q-select :dark="dark" dense outlined v-model="profile.mode" :options="profileModeOptions"
-                  option-label="label" option-value="value" emit-value map-options label="Режим профиля" />
-                <q-select :dark="dark" dense outlined v-model="profile.reset" :options="RESET_MODES"
-                  option-label="label" option-value="value" emit-value map-options label="Сброс профиля" />
-                <q-input :dark="dark" dense outlined v-model="profile.prefix" label="Префикс" />
-                <q-input :dark="dark" dense outlined v-model="profile.suffix" label="Суффикс" />
-                <q-input :dark="dark" dense outlined type="number" v-model.number="profile.start" label="Старт" />
-                <q-input :dark="dark" dense outlined type="number" v-model.number="profile.step" label="Шаг" />
-                <q-input :dark="dark" dense outlined type="number" v-model.number="profile.padding" label="Ширина" />
-                <q-input :dark="dark" dense outlined
-                  :model-value="(profile.matcher.layerIds || []).join(', ')"
-                  @update:model-value="(v) => setList(profile, 'layerIds', v)"
-                  label="Слои (id через запятую)" />
-                <q-input :dark="dark" dense outlined
-                  :model-value="(profile.matcher.customTags || []).join(', ')"
-                  @update:model-value="(v) => setList(profile, 'customTags', v)"
-                  label="Метки custom (через запятую)" />
-              </div>
-              <q-input :dark="dark" dense outlined v-model="profile.template" label="Шаблон"
-                :error="!templateValid(profile)" :error-message="templateError(profile)" />
-              <div class="tokens">
-                Токены: {number} {number:03} {prefix} {suffix} {layer} {section} {net} {device} {pin}
-                {phase} {potential} {index} {count} {custom:tag}<br>
-                Префикс отдельного провода (L1, L2, L3…) задаётся в свойствах провода или в таблице
-                и имеет приоритет над префиксом профиля и настроек.
-              </div>
-              <div class="profile-preview">
-                Пример: <b>{{ profilePreview(profile) || '—' }}</b>
-              </div>
-              <div class="profile-actions">
-                <q-toggle :dark="dark" v-model="profile.enabled" label="Включён" />
-                <q-space />
-                <q-btn dense flat icon="content_copy" label="Дублировать" @click="duplicateProfile(profile)" />
-                <q-btn dense flat icon="delete" color="negative" label="Удалить" @click="removeProfile(profile)" />
-              </div>
-            </div>
-          </q-expansion-item>
+        <div class="tokens">
+          Токены шаблона: {number} {number:03} {prefix} {suffix} {layer} {section} {net} {device} {pin}
+          {phase} {potential} {index} {count} {custom:tag}<br>
+          Префикс отдельного провода (L1, L2, L3…) задаётся в свойствах провода или в таблице
+          и имеет приоритет над префиксом настроек.
         </div>
       </q-card-section>
 
@@ -116,13 +69,9 @@ import {
   ORDER_MODES,
   CONFLICT_POLICIES,
   normalizeSettings,
-  normalizeProfiles,
-  normalizeProfile,
-  createDefaultProfile,
   previewNumber,
   validateTemplate,
 } from '../pages/WireNumbering.js';
-import { ExportManager } from '../pages/ExportManager.js';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -135,12 +84,6 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'apply']);
 
 const settings = ref(normalizeSettings({}));
-const profiles = ref(normalizeProfiles([]));
-
-const profileModeOptions = computed(() => [
-  { label: 'Как в настройках', value: null },
-  ...NUMBERING_MODES,
-]);
 
 const scopeOptions = computed(() => [
   { label: 'Весь проект', value: 'all' },
@@ -148,101 +91,24 @@ const scopeOptions = computed(() => [
   { label: `Активный слой${props.activeLayerName ? `: ${props.activeLayerName}` : ''}`, value: 'layer' },
 ]);
 
-const preview = computed(() => previewNumber(settings.value, profiles.value, settings.value.start, {
+const preview = computed(() => previewNumber(settings.value, settings.value.start, {
   layer: props.activeLayerName,
 }));
+
+const templateValid = computed(() => validateTemplate(settings.value.template).ok);
+const templateError = computed(() => {
+  const result = validateTemplate(settings.value.template);
+  return result.ok ? '' : `Неизвестные токены: ${result.unknown.join(', ')}`;
+});
 
 watch(() => props.modelValue, (open) => {
   if (!open) return;
   settings.value = normalizeSettings(props.state?.settings || {});
-  profiles.value = normalizeProfiles(props.state?.profiles || []);
 });
-
-function setList(profile, key, value) {
-  if (!profile.matcher) profile.matcher = {};
-  profile.matcher[key] = String(value || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-function templateValid(profile) {
-  return validateTemplate(profile.template).ok;
-}
-
-function templateError(profile) {
-  const result = validateTemplate(profile.template);
-  return result.ok ? '' : `Неизвестные токены: ${result.unknown.join(', ')}`;
-}
-
-function profilePreview(profile) {
-  if (profile.enabled === false) return '';
-  return previewNumber(settings.value, [profile], Number(profile.start) || 1, {
-    layer: props.activeLayerName,
-  });
-}
-
-function addProfile() {
-  const profile = normalizeProfile({
-    id: `profile_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-    name: `Профиль ${profiles.value.length + 1}`,
-    priority: profiles.value.length,
-    template: '{prefix}{number}{suffix}',
-    mode: settings.value.mode,
-    reset: settings.value.reset,
-  }, profiles.value.length);
-  profiles.value.push(profile);
-}
-
-function duplicateProfile(profile) {
-  const copy = normalizeProfile({
-    ...JSON.parse(JSON.stringify(profile)),
-    id: `profile_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-    name: `${profile.name} (копия)`,
-  }, profiles.value.length);
-  profiles.value.push(copy);
-}
-
-function removeProfile(profile) {
-  if (profiles.value.length <= 1) {
-    resetProfiles();
-    return;
-  }
-  profiles.value = profiles.value.filter((p) => p.id !== profile.id);
-}
-
-function resetProfiles() {
-  profiles.value = normalizeProfiles([createDefaultProfile()]);
-}
-
-function exportProfiles() {
-  ExportManager.exportProfilesJSON(profiles.value);
-}
-
-function importProfiles() {
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.accept = '.json,application/json';
-  input.onchange = async () => {
-    const file = input.files?.[0];
-    if (!file) return;
-    try {
-      const data = await ExportManager.readJSONFile(file);
-      const list = Array.isArray(data) ? data : data?.profiles;
-      if (Array.isArray(list) && list.length) {
-        profiles.value = normalizeProfiles(list);
-      }
-    } catch (e) {
-      // Импорт не удался — оставляем текущие профили
-    }
-  };
-  input.click();
-}
 
 function apply() {
   emit('apply', {
     settings: normalizeSettings(settings.value),
-    profiles: normalizeProfiles(profiles.value),
     scope: settings.value.scope,
   });
 }
@@ -273,10 +139,6 @@ function apply() {
 .numbering-card.theme-dark .preview-hint,
 .numbering-card.theme-dark .tokens {
   color: #64748b;
-}
-
-.numbering-card.theme-dark .profile-preview {
-  color: #cbd5e1;
 }
 
 .numbering-body {
@@ -320,33 +182,9 @@ function apply() {
   color: #64748b;
 }
 
-.profiles {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.profile-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px 4px;
-}
-
 .tokens {
   font-size: 11px;
   color: #94a3b8;
   line-height: 1.5;
-}
-
-.profile-preview {
-  font-size: 12px;
-  color: #475569;
-}
-
-.profile-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 </style>

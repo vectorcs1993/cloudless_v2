@@ -1,11 +1,7 @@
 // ============================================================================
 // DeviceNumbering.js — автомаркировка аппаратов (БЦО)
-//  • настройки: префикс, начальный номер, шаг, ширина (нули), сохранение
-//    существующих, порядок обхода, политика конфликтов
-//  • профили: правила для разных типов аппаратов (по шаблону, категории)
-//  • шаблоны: {number}, {prefix}, {suffix}, {device}, {index}, {count},
-//    {custom:tag} и другие
-//  • основная функция markDevices() — возвращает назначения БЦО
+//  • настройки: префикс, начальный номер, шаг, ширина (нули), шаблон,
+//    сохранение существующих, порядок обхода, политика конфликтов
 // ============================================================================
 
 import {
@@ -13,8 +9,6 @@ import {
   validateTemplate,
   formatTemplate,
   effectiveTemplate,
-  profileMatches,
-  selectProfile,
   num,
 } from './MarkingCore.js';
 
@@ -63,91 +57,17 @@ export function createDefaultDeviceSettings() {
     prefix: '',
     suffix: '',
     separator: '',
+    template: '{prefix}{number}',
     reset: 'none',
     order: 'leftRight',
     preserveExisting: true,
     conflictPolicy: 'nextFree',
-    defaultProfileId: 'default',
-  };
-}
-
-export function createDefaultDeviceProfile() {
-  return {
-    id: 'default',
-    name: 'По умолчанию',
-    description: 'Базовый профиль маркировки аппаратов',
-    enabled: true,
-    priority: 0,
-    matcher: {
-      templateIds: [],
-      categories: [],
-      prefixes: [],
-      layerIds: [],
-    },
-    template: '{prefix}{number}',
-    prefix: '',
-    suffix: '',
-    start: 1,
-    step: 1,
-    padding: 0,
-    reset: 'none',
-    mode: null,
   };
 }
 
 // ---------------------------------------------------------------------------
 // Нормализация
 // ---------------------------------------------------------------------------
-
-export function normalizeDeviceMatcher(raw) {
-  const src = raw && typeof raw === 'object' ? raw : {};
-  const arr = (v) => (Array.isArray(v) ? v.map(String) : []);
-  return {
-    templateIds: arr(src.templateIds),
-    categories: arr(src.categories),
-    prefixes: arr(src.prefixes),
-    layerIds: arr(src.layerIds),
-  };
-}
-
-export function normalizeDeviceProfile(raw, index = 0) {
-  const base = createDefaultDeviceProfile();
-  const src = raw && typeof raw === 'object' ? raw : {};
-  const matcher = normalizeDeviceMatcher(src.matcher);
-  const template = typeof src.template === 'string' && src.template ? src.template : base.template;
-  return {
-    id: src.id ? String(src.id) : `dprofile_${Date.now()}_${index}`,
-    name: src.name ? String(src.name) : `Профиль ${index + 1}`,
-    description: src.description ? String(src.description) : '',
-    enabled: src.enabled !== false,
-    priority: num(src.priority, 0),
-    matcher,
-    template,
-    prefix: src.prefix !== undefined ? String(src.prefix) : '',
-    suffix: src.suffix !== undefined ? String(src.suffix) : '',
-    start: num(src.start, 1),
-    step: num(src.step, 1) || 1,
-    padding: Math.max(0, Math.trunc(num(src.padding, 0))),
-    reset: DEVICE_RESET_MODES.some((r) => r.value === src.reset) ? src.reset : 'none',
-    mode: DEVICE_NUMBERING_MODES.some((m) => m.value === src.mode) ? src.mode : null,
-  };
-}
-
-export function normalizeDeviceProfiles(raw) {
-  if (!Array.isArray(raw) || !raw.length) return [createDefaultDeviceProfile()];
-  const list = raw.map((p, i) => normalizeDeviceProfile(p, i));
-  const ids = new Set();
-  for (const p of list) {
-    let id = p.id;
-    let n = 1;
-    while (ids.has(id)) {
-      id = `${p.id}_${n++}`;
-    }
-    p.id = id;
-    ids.add(id);
-  }
-  return list;
-}
 
 export function normalizeDeviceSettings(raw) {
   const base = createDefaultDeviceSettings();
@@ -161,13 +81,13 @@ export function normalizeDeviceSettings(raw) {
     prefix: src.prefix !== undefined ? String(src.prefix) : base.prefix,
     suffix: src.suffix !== undefined ? String(src.suffix) : base.suffix,
     separator: src.separator !== undefined ? String(src.separator) : base.separator,
+    template: typeof src.template === 'string' && src.template ? src.template : base.template,
     reset: DEVICE_RESET_MODES.some((r) => r.value === src.reset) ? src.reset : base.reset,
     order: DEVICE_ORDER_MODES.some((o) => o.value === src.order) ? src.order : base.order,
     preserveExisting: src.preserveExisting !== false,
     conflictPolicy: DEVICE_CONFLICT_POLICIES.some((c) => c.value === src.conflictPolicy)
       ? src.conflictPolicy
       : base.conflictPolicy,
-    defaultProfileId: src.defaultProfileId ? String(src.defaultProfileId) : base.defaultProfileId,
   };
 }
 
@@ -176,27 +96,17 @@ export function normalizeDeviceSettings(raw) {
  */
 export function createDeviceNumberingState(raw = {}) {
   const src = raw && typeof raw === 'object' ? raw : {};
-  const settings = normalizeDeviceSettings(src.settings);
-  const profiles = normalizeDeviceProfiles(src.profiles);
-  if (!profiles.some((p) => p.id === settings.defaultProfileId)) {
-    settings.defaultProfileId = profiles[0]?.id || 'default';
-  }
   return {
-    settings,
-    profiles,
+    settings: normalizeDeviceSettings(src.settings),
   };
 }
 
 // ---------------------------------------------------------------------------
-// Режим профиля
+// Режим сброса
 // ---------------------------------------------------------------------------
 
-function deviceProfileMode(profile, settings) {
-  return (profile && profile.mode) || settings.mode || 'sequential';
-}
-
-function deviceResetKey(settings, device, profile) {
-  const reset = (profile && profile.reset) || settings.reset || 'none';
+function deviceResetKey(settings, device) {
+  const reset = settings.reset || 'none';
   if (reset === 'template') return String(device.templateId || '');
   if (reset === 'category') {
     const tpl = device._template;
@@ -239,22 +149,6 @@ function compareDevices(order) {
 }
 
 // ---------------------------------------------------------------------------
-// Контекст для профиля
-// ---------------------------------------------------------------------------
-
-function deviceContext(device, template) {
-  return {
-    layerId: device._layerId || '',
-    componentPrefixes: [template?.defaultBcoPrefix || 'X'],
-    colors: [],
-    strokeWidth: 0,
-    customTags: [],
-    category: template?.category || 'power',
-    templateId: device.templateId || '',
-  };
-}
-
-// ---------------------------------------------------------------------------
 // Основная функция маркировки аппаратов
 // ---------------------------------------------------------------------------
 
@@ -263,7 +157,6 @@ function deviceContext(device, template) {
  *
  * @param {Array} devices - массив устройств (Device) с дополнительными полями _x, _y, _layerId, _template, _templateName
  * @param {Object} settings - настройки маркировки
- * @param {Array} profiles - профили маркировки
  * @param {string} scope - область: 'all', 'selection', 'layer'
  * @param {Array} selectedIds - ID выделенных устройств
  * @param {string} activeLayerId - ID активного слоя
@@ -272,13 +165,11 @@ function deviceContext(device, template) {
 export function markDevices({
   devices = [],
   settings: rawSettings,
-  profiles: rawProfiles,
   scope = null,
   selectedIds = [],
   activeLayerId = null,
 } = {}) {
   const settings = normalizeDeviceSettings(rawSettings);
-  const profiles = normalizeDeviceProfiles(rawProfiles);
   const effectiveScope = scope || settings.scope || 'all';
   const deviceById = new Map(devices.map((d) => [d.deviceId, d]));
   const selected = new Set(selectedIds || []);
@@ -314,10 +205,7 @@ export function markDevices({
 
   for (const device of sorted) {
     const template = device._template || {};
-    const context = deviceContext(device, template);
-    const profile = selectProfile(profiles, context, settings.defaultProfileId) || createDefaultDeviceProfile();
-    const mode = deviceProfileMode(profile, settings);
-    const groupKey = deviceResetKey(settings, device, profile);
+    const groupKey = deviceResetKey(settings, device);
 
     const existingBco = String(device.bco || '').trim();
 
@@ -331,39 +219,37 @@ export function markDevices({
       continue;
     }
 
-    // Определяем префикс: профиль → шаблон → настройки
-    const profilePrefix = String(profile.prefix || '');
+    // Определяем префикс: шаблон → настройки
     const templatePrefix = String(template.defaultBcoPrefix || 'X');
     const settingsPrefix = String(settings.prefix || '');
-    const effectivePrefix = profilePrefix || templatePrefix || settingsPrefix || 'X';
+    const effectivePrefix = templatePrefix || settingsPrefix || 'X';
 
-    const start = Number.isFinite(Number(profile.start)) ? Number(profile.start) : settings.start;
-    const step = Number(profile.step) || settings.step || 1;
-    let value = counters.has(groupKey) ? counters.get(groupKey) : start;
-    if (settings.fillGaps) value = Math.min(value, start);
+    const baseTpl = effectiveTemplate(settings.template, effectivePrefix, settings.suffix || '');
+
+    let value = counters.has(groupKey) ? counters.get(groupKey) : settings.start;
+    if (settings.fillGaps) value = Math.min(value, settings.start);
 
     let bco = '';
     for (let guard = 0; guard < 100000; guard++) {
       const ctx = {
         number: value,
         prefix: effectivePrefix,
-        suffix: profile.suffix || settings.suffix || '',
+        suffix: settings.suffix || '',
         layer: device._layerName || device._layerId || '',
         device: template.name || '',
         index: value,
         count: sorted.length,
         custom: {},
       };
-      const baseTpl = effectiveTemplate(profile.template, effectivePrefix, profile.suffix || settings.suffix || '');
       let candidate = formatTemplate(baseTpl, ctx);
       if (!candidate) {
-        candidate = `${effectivePrefix}${formatNumberValue(value, profile.padding || settings.padding)}${profile.suffix || settings.suffix || ''}`;
+        candidate = `${effectivePrefix}${formatNumberValue(value, settings.padding)}${settings.suffix || ''}`;
       }
 
       const upperCandidate = candidate.toUpperCase();
       if (!used.has(upperCandidate)) {
         bco = candidate;
-        counters.set(groupKey, value + step);
+        counters.set(groupKey, value + settings.step);
         used.add(upperCandidate);
         break;
       }
@@ -376,16 +262,16 @@ export function markDevices({
           suffixed = `${candidate}-${n}`;
         }
         bco = suffixed;
-        counters.set(groupKey, value + step);
+        counters.set(groupKey, value + settings.step);
         used.add(bco.toUpperCase());
         break;
       }
       if (settings.conflictPolicy === 'error') {
         conflicts.push({ type: 'duplicate', bco: candidate, deviceId: device.deviceId });
-        counters.set(groupKey, value + step);
+        counters.set(groupKey, value + settings.step);
         break;
       }
-      value += step;
+      value += settings.step;
     }
 
     if (!bco) continue;
@@ -393,7 +279,6 @@ export function markDevices({
     assignments.push({
       deviceId: device.deviceId,
       bco,
-      profileId: profile.id,
     });
   }
 
@@ -409,13 +294,10 @@ export function markDevices({
 // Предпросмотр номера для диалога настроек
 // ---------------------------------------------------------------------------
 
-export function previewDeviceNumber(settings, profiles, value = 1, extra = {}) {
+export function previewDeviceNumber(settings, value = 1, extra = {}) {
   const normalizedSettings = normalizeDeviceSettings(settings);
-  const normalizedProfiles = normalizeDeviceProfiles(profiles);
-  const profile = selectProfile(normalizedProfiles, extra, normalizedSettings.defaultProfileId)
-    || createDefaultDeviceProfile();
-  const templatePrefix = String(extra.templatePrefix || profile.prefix || normalizedSettings.prefix || 'X');
-  const suffix = profile.suffix || normalizedSettings.suffix || '';
+  const templatePrefix = String(extra.templatePrefix || normalizedSettings.prefix || 'X');
+  const suffix = normalizedSettings.suffix || '';
   const ctx = {
     number: value,
     prefix: templatePrefix,
@@ -426,7 +308,7 @@ export function previewDeviceNumber(settings, profiles, value = 1, extra = {}) {
     count: extra.count || 1,
     custom: extra.custom || {},
   };
-  const template = effectiveTemplate(profile.template, templatePrefix, suffix);
+  const template = effectiveTemplate(normalizedSettings.template, templatePrefix, suffix);
   const text = formatTemplate(template, ctx);
   if (text) return text;
   return `${templatePrefix}${formatNumberValue(value, normalizedSettings.padding)}${suffix}`;

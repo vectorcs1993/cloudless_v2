@@ -127,11 +127,11 @@
 
     <WireTableDialog v-model="wireTableDialogOpen" :dark="isDarkTheme" :groups="wireTableData.groups"
       :columns="wireTableData.columns" :stats="wireTableData.stats" :table-state="wireNumbering.table"
-      :common-nodes="wireNumbering.commonNodes" :profiles="wireNumbering.profiles"
+      :common-nodes="wireNumbering.commonNodes"
       :selected-ids="tableSelectedIds" @update:selected-ids="tableSelectedIds = $event"
       @update:table-state="onTableStateUpdate" @update-number="onTableNumberUpdate"
       @update-field="onTableFieldUpdate" @toggle-lock="onTableToggleLock" @clear="onTableClearNumbers"
-      @renumber="onTableRenumber" @apply-profile="onTableApplyProfile" @merge="onTableMergeCommonNode"
+      @renumber="onTableRenumber" @merge="onTableMergeCommonNode"
       @split="onTableSplitCommonNode" @focus-wire="focusWire" @select-wires="selectWiresByIds"
       @export-csv="exportWireTableCSV" />
 
@@ -361,14 +361,11 @@ import { buildWireGraph, applyGraphToWires, applyWireFullNumber } from './WireGr
 import {
   createWireNumberingState,
   normalizeSettings,
-  normalizeProfiles,
-  normalizeMatcher,
   numberWires,
 } from './WireNumbering.js';
 import {
   createDeviceNumberingState,
   normalizeDeviceSettings,
-  normalizeDeviceProfiles,
   markDevices,
 } from './DeviceNumbering.js';
 import { buildWireTable, filterRows, sortRows, groupRows, collectNetPrefixes } from './WireTable.js';
@@ -410,7 +407,7 @@ import {
 import { DeviceManager, normalizeDevice } from './DeviceManager.js';
 import { globalScale } from './GlobalScale.js';
 
-document.title = 'Редактор электрических схем';
+document.title = 'Схемодельник';
 
 // ===========================================================================
 // Состояние
@@ -1326,7 +1323,6 @@ function createJunctionOnWire(wire, segIndex, point) {
       number: wire.number || '',
       numberPrefix: wire.numberPrefix || '',
       numberLocked: wire.numberLocked === true,
-      numberProfileId: wire.numberProfileId || null,
       labelOffset: { ...(wire.labelOffset || { x: 0, y: 0 }) },
       labelVisible: wire.labelVisible !== false,
       phase: wire.phase || '',
@@ -1616,7 +1612,6 @@ function recomputeWireNets() {
       ...net,
       number: previous && previous.number ? previous.number : net.number || '',
       numberLocked: previous ? previous.numberLocked === true : net.numberLocked === true,
-      profileId: previous?.profileId || net.profileId || null,
     };
   });
   wireNumbering.value.nets = nets;
@@ -1647,7 +1642,6 @@ function applyNumberingResult(result) {
     for (const wire of targets) {
       if (wire.numberLocked) continue;
       applyWireFullNumber(wire, assignment.number);
-      wire.numberProfileId = assignment.profileId || null;
       wire.labelVisible = true;
     }
   }
@@ -1656,14 +1650,12 @@ function applyNumberingResult(result) {
     const net = netById.get(item.netId);
     if (!net) continue;
     net.number = item.number;
-    net.profileId = item.profileId || null;
   }
   scheduleRender();
 }
 
 function applyWireNumbering(payload = {}) {
   const settings = normalizeSettings(payload.settings || wireNumbering.value.settings);
-  const profiles = normalizeProfiles(payload.profiles || wireNumbering.value.profiles);
   const scope = payload.scope || settings.scope || 'all';
   const allShapes = layerManager.getAllShapes();
   const wires = allShapes.filter((s) => s.type === 'wire');
@@ -1673,12 +1665,10 @@ function applyWireNumbering(payload = {}) {
   }
   pushHistory();
   wireNumbering.value.settings = settings;
-  wireNumbering.value.profiles = profiles;
   const result = numberWires({
     wires,
     nets: wireNumbering.value.nets,
     settings,
-    profiles,
     scope,
     selectedIds: selectedShapes.value.filter((s) => s.type === 'wire').map((s) => s.id),
     activeLayerId: activeLayerId.value,
@@ -1694,7 +1684,16 @@ function applyWireNumbering(payload = {}) {
   }
 }
 
-function applyNumberingToWires(wireIds, profileId = null) {
+function renumberSelected() {
+  const ids = selectedShapes.value.filter((s) => s.type === 'wire').map((s) => s.id);
+  if (!ids.length) {
+    notify('Выберите провода', 'warning');
+    return;
+  }
+  applyNumberingToWires(ids);
+}
+
+function applyNumberingToWires(wireIds) {
   const ids = Array.isArray(wireIds) ? wireIds.filter((id) => id !== null && id !== undefined) : [];
   if (!ids.length) {
     notify('Не выбраны провода', 'warning');
@@ -1702,13 +1701,6 @@ function applyNumberingToWires(wireIds, profileId = null) {
   }
   const allShapes = layerManager.getAllShapes();
   const wires = allShapes.filter((s) => s.type === 'wire');
-  let profiles = wireNumbering.value.profiles;
-  if (profileId) {
-    const profile = profiles.find((p) => p.id === profileId);
-    if (profile) {
-      profiles = [{ ...profile, priority: 1e9, matcher: normalizeMatcher({}) }];
-    }
-  }
   pushHistory();
   const result = numberWires({
     wires,
@@ -1716,9 +1708,7 @@ function applyNumberingToWires(wireIds, profileId = null) {
     settings: {
       ...wireNumbering.value.settings,
       scope: 'selection',
-      defaultProfileId: profileId || wireNumbering.value.settings.defaultProfileId,
     },
-    profiles,
     scope: 'selection',
     selectedIds: ids,
     activeLayerId: activeLayerId.value,
@@ -1730,15 +1720,6 @@ function applyNumberingToWires(wireIds, profileId = null) {
   else notify(`Пронумеровано: ${result.assignments.length}`, 'positive');
 }
 
-function renumberSelected() {
-  const ids = selectedShapes.value.filter((s) => s.type === 'wire').map((s) => s.id);
-  if (!ids.length) {
-    notify('Выберите провода', 'warning');
-    return;
-  }
-  applyNumberingToWires(ids, null);
-}
-
 function clearNumbersForIds(ids) {
   const set = new Set(ids || []);
   if (!set.size) return;
@@ -1747,7 +1728,6 @@ function clearNumbersForIds(ids) {
   for (const wire of getWires()) {
     if (!set.has(wire.id) || wire.numberLocked) continue;
     wire.number = '';
-    wire.numberProfileId = null;
     if (wire.netId) netIds.add(wire.netId);
   }
   for (const net of wireNumbering.value.nets) {
@@ -1772,7 +1752,6 @@ function clearNumbersSelected() {
 // ===========================================================================
 function applyDeviceNumbering(payload = {}) {
   const settings = normalizeDeviceSettings(payload.settings || deviceNumbering.value.settings);
-  const profiles = normalizeDeviceProfiles(payload.profiles || deviceNumbering.value.profiles);
   const scope = payload.scope || settings.scope || 'all';
   const activeLayer = layers.value.find((l) => l.id === activeLayerId.value);
 
@@ -1808,12 +1787,10 @@ function applyDeviceNumbering(payload = {}) {
 
   pushHistory();
   deviceNumbering.value.settings = settings;
-  deviceNumbering.value.profiles = profiles;
 
   const result = markDevices({
     devices: devicesWithMeta,
     settings,
-    profiles,
     scope,
     selectedIds: selectedShapes.value
       .filter((s) => s.deviceId)
@@ -1846,7 +1823,6 @@ function setWireNumber(wireId, value) {
   if (!wire || wire.type !== 'wire') return;
   pushHistory();
   wire.number = String(value === undefined || value === null ? '' : value);
-  wire.numberProfileId = wireNumbering.value.settings.defaultProfileId || null;
   const net = wireNumbering.value.nets.find((n) => n.netId === wire.netId);
   if (net && !net.numberLocked) net.number = wire.number;
   scheduleRender();
@@ -2028,12 +2004,7 @@ function onTableClearNumbers(ids) {
 
 function onTableRenumber(payload) {
   const ids = Array.isArray(payload) ? payload : (payload?.ids || []);
-  const profileId = Array.isArray(payload) ? null : (payload?.profileId || null);
-  applyNumberingToWires(ids, profileId);
-}
-
-function onTableApplyProfile(payload) {
-  onTableRenumber(payload);
+  applyNumberingToWires(ids);
 }
 
 function onTableMergeCommonNode(ids) {

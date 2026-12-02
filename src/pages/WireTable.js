@@ -107,7 +107,6 @@ export function buildWireTable({
       numberLocked: wire.numberLocked === true,
       netId: wire.netId || '',
       netNumber: net ? net.number || '' : '',
-      profileId: wire.numberProfileId || null,
       commonNodeId: wire.commonNodeId || '',
       commonNodeName: commonNode ? commonNode.name : '',
       start: start.text,

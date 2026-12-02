@@ -77,11 +77,6 @@ export class ExportManager {
     return csv;
   }
 
-  // Экспорт профилей нумерации в JSON
-  static exportProfilesJSON(profiles, filename = 'wire-numbering-profiles.json') {
-    this.downloadJSON({ version: 1, profiles: profiles || [] }, filename);
-  }
-
   static downloadText(text, filename, mime = 'text/plain') {
     download(new Blob([text], { type: mime }), filename);
   }

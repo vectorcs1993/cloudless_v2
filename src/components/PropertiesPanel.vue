@@ -83,9 +83,6 @@
         </div>
         <q-toggle :dark="dark" :model-value="shape.numberLocked" label="Блокировка номера"
           @update:model-value="() => $emit('toggle-number-lock')" />
-        <q-select v-if="profileOptions.length" :dark="dark" dense outlined :model-value="shape.numberProfileId || ''"
-          :options="profileOptions" label="Профиль нумерации" emit-value map-options
-          @update:model-value="(v) => upd('numberProfileId', v || null)" />
         <q-btn dense outline color="primary" icon="tag" label="Присвоить номер" class="full-btn"
           @click="$emit('assign-number')" />
         <div class="grid2">
@@ -280,10 +277,6 @@ const typeName = computed(() => {
 });
 
 const supportsFill = computed(() => ['rectangle', 'circle', 'ellipse', 'polyline'].includes(props.shape?.type));
-
-const profileOptions = computed(() => (
-  (props.wireNumbering?.profiles || []).map((p) => ({ label: p.name, value: p.id }))
-));
 
 function round(value) {
   const n = Number(value);

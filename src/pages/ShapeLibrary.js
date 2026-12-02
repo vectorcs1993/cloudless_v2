@@ -1128,7 +1128,6 @@ export class WireShape extends Shape {
       ? String(data.numberPrefix)
       : '';
     this.numberLocked = data.numberLocked === true;
-    this.numberProfileId = data.numberProfileId ? String(data.numberProfileId) : null;
     this.netId = data.netId ? String(data.netId) : null;
     this.commonNodeId = data.commonNodeId ? String(data.commonNodeId) : null;
     const labelOffset = data.labelOffset && typeof data.labelOffset === 'object' ? data.labelOffset : {};
@@ -1367,7 +1366,6 @@ export class WireShape extends Shape {
       ? String(data.numberPrefix)
       : '';
     this.numberLocked = data.numberLocked === true;
-    this.numberProfileId = data.numberProfileId ? String(data.numberProfileId) : null;
     this.netId = data.netId ? String(data.netId) : null;
     this.commonNodeId = data.commonNodeId ? String(data.commonNodeId) : null;
     const labelOffset = data.labelOffset && typeof data.labelOffset === 'object' ? data.labelOffset : {};
@@ -1399,7 +1397,6 @@ export class WireShape extends Shape {
       number: this.number,
       numberPrefix: this.numberPrefix,
       numberLocked: this.numberLocked,
-      numberProfileId: this.numberProfileId,
       netId: this.netId,
       commonNodeId: this.commonNodeId,
       labelOffset: { x: this.labelOffset.x, y: this.labelOffset.y },

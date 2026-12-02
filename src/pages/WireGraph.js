@@ -364,12 +364,10 @@ export function buildWireGraph(shapes, options = {}) {
       raw.netId = best.cand.net.netId;
       raw.number = best.cand.net.number || '';
       raw.numberLocked = best.cand.net.numberLocked === true;
-      raw.profileId = best.cand.net.profileId || null;
     } else {
       raw.netId = null;
       raw.number = '';
       raw.numberLocked = false;
-      raw.profileId = null;
       pending.push(raw);
     }
   }
@@ -394,7 +392,6 @@ export function buildWireGraph(shapes, options = {}) {
     attributes: raw.attributes,
     number: raw.number || '',
     numberLocked: raw.numberLocked === true,
-    profileId: raw.profileId || null,
   }));
 
   for (const net of nets) {

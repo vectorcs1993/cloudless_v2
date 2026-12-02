@@ -96,56 +96,6 @@ export function effectiveTemplate(template, prefix, suffix) {
 }
 
 // ---------------------------------------------------------------------------
-// Профили и правила совпадения
-// ---------------------------------------------------------------------------
-
-export function profileMatches(profile, context = {}) {
-  if (!profile || profile.enabled === false) return false;
-  const m = profile.matcher || {};
-  const ctx = context || {};
-  if (Array.isArray(m.layerIds) && m.layerIds.length) {
-    if (!ctx.layerId || !m.layerIds.includes(String(ctx.layerId))) return false;
-  }
-  if (Array.isArray(m.componentPrefixes) && m.componentPrefixes.length) {
-    const prefixes = (ctx.componentPrefixes || []).map(String);
-    if (!prefixes.some((p) => m.componentPrefixes.includes(p))) return false;
-  }
-  if (Array.isArray(m.colors) && m.colors.length) {
-    const colors = (ctx.colors || []).map((c) => String(c).toLowerCase());
-    const wanted = m.colors.map((c) => String(c).toLowerCase());
-    if (!wanted.some((c) => colors.includes(c))) return false;
-  }
-  const sw = Number(ctx.strokeWidth);
-  if (m.minStrokeWidth !== null && m.minStrokeWidth !== undefined && Number.isFinite(sw)) {
-    if (sw < Number(m.minStrokeWidth)) return false;
-  }
-  if (m.maxStrokeWidth !== null && m.maxStrokeWidth !== undefined && Number(m.maxStrokeWidth) > 0) {
-    if (Number.isFinite(sw) && sw > Number(m.maxStrokeWidth)) return false;
-  }
-  if (Array.isArray(m.customTags) && m.customTags.length) {
-    const tags = (ctx.customTags || []).map(String);
-    if (!m.customTags.some((t) => tags.includes(String(t)))) return false;
-  }
-  return true;
-}
-
-/**
- * Выбор профиля по приоритету: первое совпадение выигрывает.
- */
-export function selectProfile(profiles, context = {}, fallbackId = null) {
-  const list = (Array.isArray(profiles) ? profiles : []).filter((p) => p && p.enabled !== false);
-  const sorted = [...list].sort((a, b) => (Number(b.priority) || 0) - (Number(a.priority) || 0));
-  for (const profile of sorted) {
-    if (profileMatches(profile, context)) return profile;
-  }
-  if (fallbackId) {
-    const found = list.find((p) => p.id === fallbackId);
-    if (found) return found;
-  }
-  return list[0] || null;
-}
-
-// ---------------------------------------------------------------------------
 // Утилиты
 // ---------------------------------------------------------------------------
 
