@@ -1,22 +1,20 @@
 <template>
   <div class="component-palette" :class="{ 'theme-dark': dark }">
+    <q-tabs v-model="paletteMode" dense align="left" no-caps :dark="dark" class="palette-tabs" active-color="primary" indicator-color="primary">
+      <q-tab name="symbols" label="УГО" />
+      <q-tab name="devices" label="Аппараты" />
+    </q-tabs>
     <div class="palette-head">
-      <q-input :dark="dark" dense outlined :placeholder="paletteMode === 'symbols' ? 'Поиск компонента' : 'Поиск аппарата'"
-        clearable v-model="search" class="search-input" :title="getPaletteTooltip('search')">
+      <q-btn dense outline color="primary" icon="add" :label="paletteMode === 'symbols' ? 'Создать компонент' : 'Создать аппарат'" class="create-btn"
+        :title="getPaletteTooltip('create')" @click="onCreateClick" />
+      <q-input :dark="dark" dense outlined :placeholder="paletteMode === 'symbols' ? 'Поиск' : 'Поиск'" clearable v-model="search"
+        class="search-input" :title="getPaletteTooltip('search')">
         <template #prepend>
           <q-icon name="search" size="16px" />
         </template>
       </q-input>
-      <q-btn dense outline color="primary" icon="add"
-        :label="paletteMode === 'symbols' ? 'Создать компонент' : 'Создать аппарат'"
-        class="create-btn" :title="getPaletteTooltip('create')" @click="onCreateClick" />
-    </div>
 
-    <q-tabs v-model="paletteMode" dense align="left" no-caps :dark="dark" class="palette-tabs"
-      active-color="primary" indicator-color="primary">
-      <q-tab name="symbols" label="УГО" />
-      <q-tab name="devices" label="Аппараты" />
-    </q-tabs>
+    </div>
 
     <div class="category-filter">
       <q-btn v-for="c in categories" :key="c.id" dense flat no-caps size="sm" :color="activeCat === c.id ? 'primary' : undefined"
@@ -44,9 +42,8 @@
     </div>
 
     <div v-else class="palette-grid">
-      <div v-for="item in filteredDevices" :key="item.templateId" class="palette-item device"
-        :class="{ custom: !item.isBuiltin }" :title="item.name" draggable="true"
-        @dragstart="onDragDevice($event, item.templateId)" @dblclick="$emit('place-device', item.templateId)">
+      <div v-for="item in filteredDevices" :key="item.templateId" class="palette-item device" :class="{ custom: !item.isBuiltin }" :title="item.name"
+        draggable="true" @dragstart="onDragDevice($event, item.templateId)" @dblclick="$emit('place-device', item.templateId)">
         <div class="item-actions">
           <button class="action-btn edit" title="Редактировать шаблон" @click.stop="$emit('edit-device-template', item.templateId)">
             ✎

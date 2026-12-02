@@ -34,11 +34,11 @@
           <aside class="area-left">
             <q-tabs v-model="leftTab" dense align="left" no-caps class="left-tabs" :dark="isDarkTheme" active-color="primary"
               indicator-color="primary">
-              <q-tab name="components" label="Компоненты" />
+              <q-tab name="library" label="Библиотека" />
               <q-tab name="layers" label="Слои" />
             </q-tabs>
             <div class="left-content">
-              <ComponentPalette v-show="leftTab === 'components'" :dark="isDarkTheme" :version="libraryVersion" @place="startPlaceComponent"
+              <ComponentPalette v-show="leftTab === 'library'" :dark="isDarkTheme" :version="libraryVersion" @place="startPlaceComponent"
                 @edit="openEditComponent" @delete="onDeleteComponent" @create="openCreateComponent"
                 @place-device="onPlaceDevice" @create-device-template="onCreateDeviceTemplate"
                 @edit-device-template="onEditDeviceTemplate" @delete-device-template="onDeleteDeviceTemplate" />
@@ -433,7 +433,7 @@ const currentFill = ref('none');
 const currentStrokeWidth = ref(2);
 const fontSize = ref(20);
 const currentTool = ref('select');
-const leftTab = ref('components');
+const leftTab = ref('library');
 
 const scale = ref(1);
 const panX = ref(0);
@@ -853,7 +853,7 @@ function onPlaceDevice(templateId) {
   pendingDevicePart = null;
   pendingDeviceTemplateId = templateId;
   interaction?.startComponentPlacement(part.symbolId);
-  leftTab.value = 'components';
+  leftTab.value = 'library';
 }
 
 function onDeviceDialogSave(payload = {}) {
@@ -2516,11 +2516,11 @@ function startPlaceComponent(type) {
   pendingDeviceTemplateId = null;
   pendingDevicePart = null;
   interaction?.startComponentPlacement(type);
-  leftTab.value = 'components';
-}
+  leftTab.value = 'library';
+ }
 
 function showComponents() {
-  leftTab.value = 'components';
+  leftTab.value = 'library';
 }
 
 function showLayers() {
