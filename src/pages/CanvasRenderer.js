@@ -269,7 +269,7 @@ export class CanvasRenderer {
       const wire = wires.find((w) => w.id === label.wireId);
       if (!wire) continue;
       const hl = selectedIds.has(label.wireId) || (this.hoveredElement && this.hoveredElement.id === label.wireId);
-      ctx.font = `${hl ? '600' : '500'} ${label.fontSize}px sans-serif`;
+      ctx.font = `${label.fontSize}px sans-serif`;
       ctx.fillStyle = wireColor(wire);
       ctx.fillText(label.text, label.x, label.y);
     }

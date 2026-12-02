@@ -1240,7 +1240,6 @@ export class WireShape extends Shape {
     if (isSelected) {
       ctx.strokeStyle = SELECT_COLOR;
     } else if (isHovered) {
-      ctx.lineWidth = this.strokeWidth + 1;
       ctx.strokeStyle = HOVER_COLOR;
     }
     ctx.stroke();
