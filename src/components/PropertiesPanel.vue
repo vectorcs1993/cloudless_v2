@@ -112,52 +112,51 @@
         </div>
 
         <!-- Менеджмент точек изгиба -->
-        <div class="wp-manager">
-          <div class="wp-header">
-            <span class="wp-title">Точки изгиба (waypoints)</span>
-            <div class="wp-actions">
-              <q-btn dense flat size="xs" icon="add" color="primary" @click="$emit('wp-add')" :title="'Добавить точку изгиба'">
-                <q-tooltip>Добавить точку изгиба</q-tooltip>
-              </q-btn>
-              <q-btn dense flat size="xs" icon="filter_list" color="primary" @click="$emit('wp-add-mid')" :title="'Добавить в середину'">
-                <q-tooltip>Добавить точку изгиба в середину маршрута</q-tooltip>
-              </q-btn>
+        <q-card :dark="dark" flat section class="wp-card">
+          <q-card-section>
+            <div class="text-subtitle2 text-primary">Точки изгиба</div>
+          </q-card-section>
+
+          <q-separator />
+
+          <q-card-section v-if="waypoints.length === 0" class="text-center">
+            <q-icon name="route" size="24px" />
+            <div class="text-caption text-grey-7 q-mt-xs">
+              Нет точек изгиба. Добавьте через кнопку + или двойной клик по проводу.
             </div>
-          </div>
+          </q-card-section>
 
-          <div v-if="waypoints.length === 0" class="wp-empty">
-            <q-icon name="route" size="16px" />
-            <span>Нет точек изгиба. Добавьте через кнопку + или двойной клик по проводу.</span>
-          </div>
+          <q-list v-else separator>
+            <q-item v-for="(wp, idx) in waypoints" :key="idx" clickable dense :class="{ 'wp-item--selected': wpSelectedIndex === idx }"
+              @click="$emit('wp-highlight', idx)">
+              <q-item-section avatar>
+                <q-badge :label="`#${idx + 1}`" color="primary" outline />
+              </q-item-section>
 
-          <div v-else class="wp-list">
-            <div
-              v-for="(wp, idx) in waypoints"
-              :key="idx"
-              class="wp-item"
-              :class="{ 'wp-item--selected': wpSelectedIndex === idx }"
-              @click="$emit('wp-highlight', idx)"
-            >
-              <div class="wp-item-info">
-                <span class="wp-item-index">#{{ idx + 1 }}</span>
-                <span class="wp-item-coords">
-                  X: {{ round(wp.x) }}, Y: {{ round(wp.y) }}
-                </span>
-              </div>
-              <div class="wp-item-controls">
-                <q-btn dense flat size="xs" icon="highlight_off" color="negative" @click.stop="$emit('wp-remove', idx)"
-                  :title="'Удалить точку изгиба'">
+              <q-item-section>
+                <q-item-label class="text-body2">X: {{ round(wp.x) }}, Y: {{ round(wp.y) }}</q-item-label>
+              </q-item-section>
+
+              <q-item-section side>
+                <q-btn dense flat round icon="delete" color="negative" size="sm" @click.stop="$emit('wp-remove', idx)">
                   <q-tooltip>Удалить точку изгиба #{{ idx + 1 }}</q-tooltip>
                 </q-btn>
-              </div>
-            </div>
-          </div>
+              </q-item-section>
+            </q-item>
+          </q-list>
 
-          <div class="wp-hint">
-            <q-icon name="info" size="12px" />
-            <span>Клик — подсветить на холсте. Drag — переместить. Delete — удалить.</span>
-          </div>
-        </div>
+          <q-card-section class="text-caption text-grey-7">
+            <q-icon name="info" size="14px" class="q-mr-xs" />
+            Клик — подсветить на холсте. Drag — переместить. Delete — удалить.
+          </q-card-section>
+
+          <q-separator />
+
+          <q-card-actions align="right">
+            <q-btn dense outline color="primary" icon="add" label="Добавить" @click="$emit('wp-add')" />
+          </q-card-actions>
+        </q-card>
+
         <q-btn dense outline color="primary" icon="link" label="Создать узел" class="full-btn" @click="$emit('create-junction')" />
       </template>
 
@@ -290,7 +289,7 @@ const props = defineProps({
 const emit = defineEmits(['update', 'delete', 'duplicate', 'bring-front', 'send-back', 'edit-symbol',
   'create-junction', 'add-waypoint', 'update-device', 'delete-device', 'add-part', 'select-device-parts',
   'assign-number', 'clear-number', 'toggle-number-lock', 'open-wire-table',
-  'wp-add', 'wp-add-mid', 'wp-remove', 'wp-highlight']);
+  'wp-add', 'wp-remove', 'wp-highlight']);
 
 const def = computed(() => (props.shape?.type === 'component' ? getDefinition(props.shape.componentType) : null));
 
@@ -483,150 +482,15 @@ function upd(key, value) {
   width: 60px;
 }
 
-/* Менеджмент точек изгиба */
-.wp-manager {
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  border-radius: 8px;
-  padding: 8px;
-  background: rgba(241, 245, 249, 0.5);
-}
-
-.theme-dark .wp-manager {
-  background: rgba(30, 41, 59, 0.5);
-  border-color: rgba(71, 85, 105, 0.5);
-}
-
-.wp-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 6px;
-}
-
-.wp-title {
-  font-size: 11px;
-  font-weight: 700;
-  color: #475569;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.theme-dark .wp-title {
-  color: #94a3b8;
-}
-
-.wp-actions {
-  display: flex;
-  gap: 2px;
-}
-
-.wp-empty {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 4px;
-  font-size: 11px;
-  color: #94a3b8;
-  text-align: center;
-  justify-content: center;
-}
-
-.wp-list {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  max-height: 180px;
-  overflow-y: auto;
-}
-
-.wp-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 4px 6px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  background: #ffffff;
-}
-
-.theme-dark .wp-item {
-  background: #334155;
-}
-
-.wp-item:hover {
-  border-color: rgba(33, 150, 243, 0.3);
-  background: rgba(219, 234, 254, 0.5);
-}
-
-.theme-dark .wp-item:hover {
-  background: #475569;
+.wp-card {
+  margin-top: 4px;
 }
 
 .wp-item--selected {
-  border-color: #2196f3;
-  background: rgba(33, 150, 243, 0.1);
-  box-shadow: 0 0 0 1px rgba(33, 150, 243, 0.2);
+  background: rgba(33, 150, 243, 0.08);
 }
 
-.theme-dark .wp-item--selected {
-  background: rgba(33, 150, 243, 0.2);
-}
-
-.wp-item-info {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.wp-item-index {
-  font-size: 10px;
-  font-weight: 700;
-  color: #2196f3;
-  background: rgba(33, 150, 243, 0.1);
-  padding: 1px 5px;
-  border-radius: 4px;
-  white-space: nowrap;
-}
-
-.theme-dark .wp-item-index {
-  background: rgba(33, 150, 243, 0.2);
-  color: #93c5fd;
-}
-
-.wp-item-coords {
-  font-size: 10px;
-  color: #64748b;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.theme-dark .wp-item-coords {
-  color: #94a3b8;
-}
-
-.wp-item-controls {
-  display: flex;
-  gap: 1px;
-  flex-shrink: 0;
-  margin-left: 4px;
-}
-
-.wp-hint {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid rgba(148, 163, 184, 0.15);
-  font-size: 10px;
-  color: #94a3b8;
-}
-
-.theme-dark .wp-hint {
-  border-color: rgba(71, 85, 105, 0.3);
+.properties-panel.theme-dark .wp-item--selected {
+  background: rgba(96, 165, 250, 0.15);
 }
 </style>

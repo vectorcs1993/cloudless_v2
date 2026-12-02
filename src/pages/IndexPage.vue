@@ -79,7 +79,7 @@
                   @create-junction="onCreateJunction" @add-waypoint="onAddWaypoint" @update-device="onDeviceUpdate" @delete-device="onDeleteDevice"
                   @add-part="onAddPartRequested" @select-device-parts="onSelectDeviceParts" @assign-number="onAssignNumber"
                   @clear-number="onClearNumber" @toggle-number-lock="onToggleNumberLock" @open-wire-table="wireTableDialogOpen = true"
-                  @wp-add="onWpAdd" @wp-add-mid="onWpAddMid" @wp-remove="onWpRemove" @wp-highlight="highlightWaypoint" />
+                  @wp-add="onWpAdd" @wp-remove="onWpRemove" @wp-highlight="highlightWaypoint" />
               </aside>
             </template>
           </q-splitter>
@@ -1554,19 +1554,6 @@ function onWpAdd() {
   const wp = { x: mid?.point?.x || 0, y: mid?.point?.y || 0 };
   wps.push(wp);
   wire.waypoints = wps;
-  scheduleRender();
-}
-
-function onWpAddMid() {
-  const wire = selectedShape.value;
-  if (!wire || wire.type !== 'wire') return;
-  pushHistory();
-  const mid = midpointOnWire(wire);
-  if (!mid) return;
-  if (!wire.insertWaypointOnSegment(mid.segIndex, mid.point)) {
-    notify('Не удалось добавить точку изгиба', 'warning');
-    return;
-  }
   scheduleRender();
 }
 
