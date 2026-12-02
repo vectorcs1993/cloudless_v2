@@ -268,7 +268,7 @@ export class Shape {
     ctx.lineWidth = this.strokeWidth;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = isSelected ? '#2196f3' : isHovered ? '#4fc3f7' : (strokeOverride || this.stroke);
+    ctx.strokeStyle = isSelected ? SELECT_COLOR : isHovered ? HOVER_COLOR : (strokeOverride || this.stroke);
     this.render(ctx, scale, isSelected, isHovered, strokeOverride);
     ctx.restore();
   }
@@ -612,7 +612,7 @@ export class TextShape extends Shape {
   render(ctx, scale, isSelected, isHovered, strokeOverride) {
     ctx.font = `${this.fontSize}px ${this.fontFamily}`;
     ctx.textBaseline = 'top';
-    ctx.fillStyle = isSelected ? '#2196f3' : isHovered ? '#4fc3f7' : (strokeOverride || this.stroke);
+    ctx.fillStyle = isSelected ? SELECT_COLOR : isHovered ? HOVER_COLOR : (strokeOverride || this.stroke);
     const lines = this.getLines();
     lines.forEach((line, i) => {
       ctx.fillText(line, this.x, this.y + i * this.fontSize * 1.25);
@@ -954,9 +954,10 @@ export class ComponentShape extends Shape {
     const def = this.getDef();
     if (!def || !this.visible) return;
     const baseColor = strokeOverride || this.stroke;
-    const color = isSelected ? '#2196f3' : isHovered ? '#4fc3f7' : baseColor;
-    const labelColor = isSelected ? '#2196f3' : (strokeOverride ? '#93c5fd' : '#1d4ed8');
-    const valueColor = isSelected ? '#2196f3' : (strokeOverride ? '#cbd5e1' : '#64748b');
+    const color = isSelected ? SELECT_COLOR : isHovered ? HOVER_COLOR : baseColor;
+    // Единый цвет меток — как у самого компонента (включая ховер)
+    const labelColor = isSelected ? SELECT_COLOR : isHovered ? HOVER_COLOR : baseColor;
+    const valueColor = isSelected ? SELECT_COLOR : isHovered ? HOVER_COLOR : baseColor;
 
     ctx.save();
     ctx.translate(this.x, this.y);
@@ -972,7 +973,7 @@ export class ComponentShape extends Shape {
     const r = (active ? 5 : 4) / (scale || 1);
     ctx.globalAlpha = active ? 1 : 0.5;
     ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = '#2563eb';
+    ctx.strokeStyle = color;
     ctx.lineWidth = 1.4 / (scale || 1);
     for (const pin of pins) {
       ctx.beginPath();
@@ -997,7 +998,7 @@ export class ComponentShape extends Shape {
         const offset = this.getPinLabelOffset(pin.name);
         const pinX = pin.x * cos - pin.y * sin;
         const pinY = pin.x * sin + pin.y * cos;
-        ctx.fillStyle = active ? '#1d4ed8' : '#2563eb';
+        ctx.fillStyle = labelColor;
         ctx.fillText(String(pin.name), pinX + offset.x, pinY + offset.y);
       }
     }
@@ -1235,10 +1236,12 @@ export class WireShape extends Shape {
     ctx.beginPath();
     ctx.moveTo(pts[0].x, pts[0].y);
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-    // Подсветка при наведении — чуть толще и ярче
-    if (isHovered && !isSelected) {
-      ctx.lineWidth = (this.strokeWidth + 2) / (scale || 1);
-      ctx.strokeStyle = '#2196f3';
+    // Единый стиль выделения: isSelected → SELECT_COLOR, isHovered → HOVER_COLOR
+    if (isSelected) {
+      ctx.strokeStyle = SELECT_COLOR;
+    } else if (isHovered) {
+      ctx.lineWidth = this.strokeWidth + 1;
+      ctx.strokeStyle = HOVER_COLOR;
     }
     ctx.stroke();
   }
@@ -1479,15 +1482,50 @@ export function getHandlesForShape(shape, scale = 1) {
   return handles;
 }
 
+// Единые акцентные цвета: выделение и наведение (элементы и их метки)
+export const SELECT_COLOR = '#2196f3';
+export const HOVER_COLOR = '#4fc3f7';
+
+// Единый размер ручки маркировки (экранных пикселей) и отступ от текста
+export const MARKING_HANDLE_SIZE = 8;
+export const MARKING_HANDLE_GAP = 2;
+
+// y-координата центра ручки под текстом заданной высоты
+export function markingHandleY(textBottomY, scale = 1) {
+  const size = MARKING_HANDLE_SIZE / (scale || 1);
+  return textBottomY + size / 2 + MARKING_HANDLE_GAP / (scale || 1);
+}
+
+// Прямоугольный хитбокс [x0,y0,x1,y1] вокруг мира.точки с учётом масштаба
+function worldBox(cx, cy, halfW, halfH, s) {
+  return { x0: cx - halfW / s, y0: cy - halfH / s, x1: cx + halfW / s, y1: cy + halfH / s };
+}
+
+/** Точечное попадание в прямоугольник (мировые координаты). */
+export function pointInWorldBox(box, wx, wy) {
+  return !!box && wx >= box.x0 && wx <= box.x1 && wy >= box.y0 && wy <= box.y1;
+}
+
 export function getPrefixHandle(shape, scale = 1) {
   if (!shape || shape.type !== 'component') return null;
   const pos = shape.getPrefixPosition();
-  const size = 10 / (scale || 1);
+  const s = scale || 1;
+  // Текст префикса рисуется шрифтом 12px с baseline 'top' → занимает pos.y..pos.y+12
+  const handleY = markingHandleY(pos.y + 12, s);
+  const size = MARKING_HANDLE_SIZE / s;
+  const bco = typeof shape.getBco === 'function' ? shape.getBco() : shape.label || '';
+  const textHalfW = Math.max(14, (String(bco).length * 12 * 0.62) / 2);
+  // Хитбокс охватывает только реальные видимые области: строку текста и квадрат ручки
+  const textHit = worldBox(pos.x, pos.y + 6, textHalfW, 7, s);
+  const handleHit = worldBox(pos.x, handleY, size / 2 + 3, size / 2 + 3, s);
   return {
     name: 'prefix',
     x: pos.x,
     y: pos.y,
-    hitRadius: size * 2,
+    // Центр видимой ручки — под текстом
+    handleX: pos.x,
+    handleY,
+    hitBoxes: [textHit, handleHit],
   };
 }
 
@@ -1495,8 +1533,18 @@ export function getPinLabelHandles(shape, scale = 1) {
   if (!shape || shape.type !== 'component' || typeof shape.getPinLabelHandles !== 'function') {
     return [];
   }
-  return shape.getPinLabelHandles().map((handle) => ({
-    ...handle,
-    hitRadius: 12 / (scale || 1),
-  }));
+  const s = scale || 1;
+  const size = MARKING_HANDLE_SIZE / s;
+  return shape.getPinLabelHandles().map((handle) => {
+    // Подпись вывода рисуется шрифтом 9px с baseline 'bottom' → низ текста на handle.y
+    const handleY = markingHandleY(handle.y, s);
+    return {
+      ...handle,
+      handleX: handle.x,
+      handleY,
+      // Строка номера вывода (высота ~9px над точкой якоря) + квадрат ручки под ней
+      textHit: worldBox(handle.x, handle.y - 4.5, 8, 5, s),
+      handleHit: worldBox(handle.x, handleY, size / 2 + 3, size / 2 + 3, s),
+    };
+  });
 }

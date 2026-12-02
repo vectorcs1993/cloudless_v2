@@ -19,6 +19,7 @@ import {
   getHandlesForShape,
   getPrefixHandle,
   getPinLabelHandles,
+  pointInWorldBox,
   getNextShapeId,
   buildOrthogonalRoute,
 } from './ShapeLibrary.js';
@@ -209,8 +210,10 @@ export class InteractionManager {
     if (selected.length === 1 && selected[0].type === 'component') {
       const handle = getPrefixHandle(selected[0], this.scale);
       if (handle) {
-        if (Math.hypot(handle.x - world.x, handle.y - world.y) <= handle.hitRadius) {
-          return { shape: selected[0] };
+        for (const box of handle.hitBoxes || []) {
+          if (pointInWorldBox(box, world.x, world.y)) {
+            return { shape: selected[0] };
+          }
         }
       }
     }
@@ -247,8 +250,10 @@ export class InteractionManager {
       if (shape.type !== 'component') continue;
       const handle = getPrefixHandle(shape, this.scale);
       if (!handle) continue;
-      if (Math.hypot(handle.x - world.x, handle.y - world.y) <= handle.hitRadius) {
-        return shape;
+      for (const box of handle.hitBoxes || []) {
+        if (pointInWorldBox(box, world.x, world.y)) {
+          return shape;
+        }
       }
     }
     return null;
@@ -261,7 +266,8 @@ export class InteractionManager {
     const shape = selected[0];
     const handles = getPinLabelHandles(shape, this.scale);
     for (const handle of handles) {
-      if (Math.hypot(handle.x - world.x, handle.y - world.y) <= handle.hitRadius) {
+      if (pointInWorldBox(handle.textHit, world.x, world.y) ||
+        pointInWorldBox(handle.handleHit, world.x, world.y)) {
         return { shape, pinName: handle.pinName };
       }
     }
@@ -276,7 +282,8 @@ export class InteractionManager {
       if (shape.type !== 'component') continue;
       const handles = getPinLabelHandles(shape, this.scale);
       for (const handle of handles) {
-        if (Math.hypot(handle.x - world.x, handle.y - world.y) <= handle.hitRadius) {
+        if (pointInWorldBox(handle.textHit, world.x, world.y) ||
+          pointInWorldBox(handle.handleHit, world.x, world.y)) {
           return { shape, pinName: handle.pinName };
         }
       }

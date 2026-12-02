@@ -6,7 +6,7 @@
 //  • выделение, ручки, preview, ghost, привязки
 // ============================================================================
 
-import { getHandlesForShape, getPrefixHandle, getPinLabelHandles, routeWirePoints } from './ShapeLibrary.js';
+import { getHandlesForShape, getPrefixHandle, getPinLabelHandles, routeWirePoints, MARKING_HANDLE_SIZE, MARKING_HANDLE_GAP, pointInWorldBox, SELECT_COLOR, HOVER_COLOR } from './ShapeLibrary.js';
 import { getDefinition, drawComponentElements, getElements } from './ComponentLibrary.js';
 import { computeLabelLayout, hitTestLabels } from './WireLabelLayout.js';
 import { getWireFullNumber } from './WireGraph.js';
@@ -255,16 +255,22 @@ export class CanvasRenderer {
       fontSize: settings.fontSize || 9,
     });
     const selectedIds = new Set(this.selectedElements.map((s) => s && s.id));
-    const isDark = this.isDark();
+    // Единый цвет метки — как у самого провода (включая ховер)
+    const wireColor = (shape) => {
+      if (selectedIds.has(shape.id)) return '#2196f3';
+      if (this.hoveredElement && this.hoveredElement.id === shape.id) return '#4fc3f7';
+      const override = this.getStrokeOverride(shape);
+      return override || shape.stroke || '#0f172a';
+    };
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (const label of layout) {
-      const selected = selectedIds.has(label.wireId);
-      // Размер и цвет как у подписей выводов / префикса компонента
-      ctx.font = `${selected ? '600' : '500'} ${label.fontSize}px sans-serif`;
-      // Без обводки текста
-      ctx.fillStyle = selected ? '#2196f3' : (isDark ? '#93c5fd' : '#1d4ed8');
+      const wire = wires.find((w) => w.id === label.wireId);
+      if (!wire) continue;
+      const hl = selectedIds.has(label.wireId) || (this.hoveredElement && this.hoveredElement.id === label.wireId);
+      ctx.font = `${hl ? '600' : '500'} ${label.fontSize}px sans-serif`;
+      ctx.fillStyle = wireColor(wire);
       ctx.fillText(label.text, label.x, label.y);
     }
     ctx.restore();
@@ -272,7 +278,7 @@ export class CanvasRenderer {
     this.drawWireLabelHandles(ctx);
   }
 
-  // Ручки маркировки провода — как у подписей выводов и префикса
+  // Ручки маркировки провода — единый стиль: синий квадрат ниже текста
   drawWireLabelHandles(ctx) {
     this.wireLabelHandles = [];
     if (!this.wireLabels.length) return;
@@ -280,32 +286,24 @@ export class CanvasRenderer {
       this.selectedElements.filter((s) => s && s.type === 'wire').map((s) => s.id)
     );
     if (!selectedIds.size) return;
-    const r = 5 / this.scale;
+    const size = MARKING_HANDLE_SIZE / this.scale;
     ctx.save();
     for (const label of this.wireLabels) {
       if (!selectedIds.has(label.wireId)) continue;
       const x = label.x;
-      const y = label.y - label.height / 2 - r - 2 / this.scale;
-      this.wireLabelHandles.push({ wireId: label.wireId, x, y, hitRadius: r + 6 / this.scale });
-      ctx.strokeStyle = '#f59e0b';
-      ctx.fillStyle = '#f59e0b';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.stroke();
-      const s = r * 0.45;
-      ctx.beginPath();
-      ctx.moveTo(x, y - s);
-      ctx.lineTo(x - s * 0.6, y);
-      ctx.lineTo(x + s * 0.6, y);
-      ctx.closePath();
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(x, y + s);
-      ctx.lineTo(x - s * 0.6, y);
-      ctx.lineTo(x + s * 0.6, y);
-      ctx.closePath();
-      ctx.fill();
+      const y = label.y + label.height / 2 + size / 2 + MARKING_HANDLE_GAP / this.scale;
+      const hitH = MARKING_HANDLE_SIZE / this.scale;
+      this.wireLabelHandles.push({
+        wireId: label.wireId,
+        // Прямоугольный хитбокс: текст + квадрат ручки
+        textHit: { x0: x - label.width / 2 - 1, y0: label.y - label.height / 2 - 1, x1: x + label.width / 2 + 1, y1: label.y + label.height / 2 + 1 },
+        handleHit: { x0: x - hitH / 2 - 3, y0: y - hitH / 2 - 3, x1: x + hitH / 2 + 3, y1: y + hitH / 2 + 3 },
+      });
+      ctx.fillStyle = '#2196f3';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5 / this.scale;
+      ctx.fillRect(x - size / 2, y - size / 2, size, size);
+      ctx.strokeRect(x - size / 2, y - size / 2, size, size);
     }
     ctx.restore();
   }
@@ -342,14 +340,16 @@ export class CanvasRenderer {
   }
 
   /** Подпись номера или её ручка под мировой точкой (перетаскивание / редактирование). */
-  hitWireLabel(worldX, worldY, padding = 3) {
+  hitWireLabel(worldX, worldY) {
     for (const handle of this.wireLabelHandles || []) {
-      if (Math.hypot(handle.x - worldX, handle.y - worldY) <= handle.hitRadius) {
+      if (pointInWorldBox(handle.handleHit, worldX, worldY) ||
+        pointInWorldBox(handle.textHit, worldX, worldY)) {
         const label = this.wireLabels.find((l) => l.wireId === handle.wireId);
         if (label) return label;
       }
     }
-    return hitTestLabels(this.wireLabels, worldX, worldY, padding);
+    // Без выделения — захват по прямоугольнику самой подписи
+    return hitTestLabels(this.wireLabels, worldX, worldY, 1);
   }
 
   getStrokeOverride(shape) {
@@ -531,88 +531,29 @@ export class CanvasRenderer {
   }
 
   // -------------------------------------------------------------------------
-  // Ручка префикса — отрисовка (вынесена в отдельный метод)
+  // Единая ручка маркировки — синий квадрат ниже текста
   // -------------------------------------------------------------------------
+  drawMarkingHandle(ctx, x, y) {
+    const size = MARKING_HANDLE_SIZE / this.scale;
+    ctx.save();
+    ctx.fillStyle = '#2196f3';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5 / this.scale;
+    ctx.fillRect(x - size / 2, y - size / 2, size, size);
+    ctx.strokeRect(x - size / 2, y - size / 2, size, size);
+    ctx.restore();
+  }
+
   drawPrefixHandle(ctx, shape) {
     const prefixHandle = getPrefixHandle(shape, this.scale);
     if (!prefixHandle) return;
-    const phCenter = { x: prefixHandle.x, y: prefixHandle.y };
-    const phR = 7 / this.scale;
-    const phStroke = 1.5 / this.scale;
-    const isHovered = this.hoveredElement && this.hoveredElement.id === shape.id;
-
-    ctx.save();
-    if (isHovered) {
-      ctx.shadowColor = 'rgba(245, 158, 11, 0.5)';
-      ctx.shadowBlur = 8 / this.scale;
-    } else {
-      ctx.shadowColor = 'rgba(245, 158, 11, 0.3)';
-      ctx.shadowBlur = 5 / this.scale;
-    }
-    ctx.strokeStyle = isHovered ? '#fbbf24' : '#f59e0b';
-    ctx.lineWidth = phStroke;
-    ctx.beginPath();
-    ctx.arc(phCenter.x, phCenter.y, phR, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
-    // Иконка — два треугольника (вверх/вниз)
-    const isDark = this.isDark();
-    ctx.fillStyle = isHovered ? '#fbbf24' : '#f59e0b';
-    const s = phR * 0.45;
-    ctx.beginPath();
-    ctx.moveTo(phCenter.x, phCenter.y - s);
-    ctx.lineTo(phCenter.x - s * 0.6, phCenter.y);
-    ctx.lineTo(phCenter.x + s * 0.6, phCenter.y);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(phCenter.x, phCenter.y + s);
-    ctx.lineTo(phCenter.x - s * 0.6, phCenter.y);
-    ctx.lineTo(phCenter.x + s * 0.6, phCenter.y);
-    ctx.closePath();
-    ctx.fill();
+    this.drawMarkingHandle(ctx, prefixHandle.handleX, prefixHandle.handleY);
   }
 
   drawPinLabelHandles(ctx, shape) {
     const handles = getPinLabelHandles(shape, this.scale);
-    if (!handles.length) return;
-    const isHovered = this.hoveredElement && this.hoveredElement.id === shape.id;
-    // Тот же стиль, что у ручки префикса, но в 1,5 раза меньше
-    const r = (7 / 1.5) / this.scale;
-    const stroke = (1.5 / 1.5) / this.scale;
-
     for (const handle of handles) {
-      ctx.save();
-      if (isHovered) {
-        ctx.shadowColor = 'rgba(245, 158, 11, 0.5)';
-        ctx.shadowBlur = 8 / this.scale;
-      } else {
-        ctx.shadowColor = 'rgba(245, 158, 11, 0.3)';
-        ctx.shadowBlur = 5 / this.scale;
-      }
-      ctx.strokeStyle = isHovered ? '#fbbf24' : '#f59e0b';
-      ctx.lineWidth = stroke;
-      ctx.beginPath();
-      ctx.arc(handle.x, handle.y, r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-
-      // Иконка — два треугольника вверх/вниз, как у префикса
-      ctx.fillStyle = isHovered ? '#fbbf24' : '#f59e0b';
-      const s = r * 0.45;
-      ctx.beginPath();
-      ctx.moveTo(handle.x, handle.y - s);
-      ctx.lineTo(handle.x - s * 0.6, handle.y);
-      ctx.lineTo(handle.x + s * 0.6, handle.y);
-      ctx.closePath();
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(handle.x, handle.y + s);
-      ctx.lineTo(handle.x - s * 0.6, handle.y);
-      ctx.lineTo(handle.x + s * 0.6, handle.y);
-      ctx.closePath();
-      ctx.fill();
+      this.drawMarkingHandle(ctx, handle.handleX, handle.handleY);
     }
   }
 
