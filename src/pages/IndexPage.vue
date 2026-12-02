@@ -1,32 +1,29 @@
 <template>
   <div class="cad-app" :class="{ 'theme-dark': isDarkTheme }">
     <MenuBar class="area-menubar" :dark="isDarkTheme" :show-grid="showGrid" :snap-enabled="snapEnabled" :tool="currentTool"
-      :selection-count="selectedShapes.length" :can-undo="canUndo" :can-redo="canRedo"
-      :show-wire-labels="wireNumbering.settings.showLabels"
-      @new="newProject" @import="importFile" @save="saveProject()"
-      @export-json="exportJSON" @export-svg="exportSVG" @export-png="exportPNG" @undo="undo" @redo="redo" @copy="copySelected" @paste="pasteClipboard"
-      @duplicate="duplicateSelected" @select-all="selectAll" @delete="deleteSelected" @toggle-grid="toggleGrid" @toggle-snap="toggleSnap"
-      @toggle-dark="toggleDark" @zoom-in="zoomBy(1.2)" @zoom-out="zoomBy(1 / 1.2)" @zoom-fit="zoomFit" @show-components="showComponents"
-      @show-layers="showLayers" @tool="setTool" @rotate="rotateSelected" @group="groupSelected" @ungroup="ungroupSelected" @align="alignSelected"
-      @distribute="distributeSelected" @settings="settingsOpen = true" @create-component="openCreateComponent" @help="helpOpen = true"
-      @about="aboutOpen = true"       @wire-numbering="numberingDialogOpen = true" @wire-table="wireTableDialogOpen = true"
-      @renumber-selected="renumberSelected" @clear-wire-numbers="clearNumbersSelected" @toggle-wire-labels="toggleWireLabels"
-      @merge-common-node="mergeSelectedIntoCommonNode" @split-common-node="splitSelectedCommonNode"
-      @device-table="deviceTableDialogOpen = true" @device-create="openCreateDeviceFromMenu"
-      @device-create-template="onCreateDeviceTemplate"
-      @device-rename-selected="onRenameSelectedDevices" @device-select-all-parts="onSelectAllParts"
+      :selection-count="selectedShapes.length" :can-undo="canUndo" :can-redo="canRedo" :show-wire-labels="wireNumbering.settings.showLabels"
+      @new="newProject" @import="importFile" @save="saveProject()" @export-json="exportJSON" @export-svg="exportSVG" @export-png="exportPNG"
+      @undo="undo" @redo="redo" @copy="copySelected" @paste="pasteClipboard" @duplicate="duplicateSelected" @select-all="selectAll"
+      @delete="deleteSelected" @toggle-grid="toggleGrid" @toggle-snap="toggleSnap" @toggle-dark="toggleDark" @zoom-in="zoomBy(1.2)"
+      @zoom-out="zoomBy(1 / 1.2)" @zoom-fit="zoomFit" @show-components="showComponents" @show-layers="showLayers" @tool="setTool"
+      @rotate="rotateSelected" @group="groupSelected" @ungroup="ungroupSelected" @align="alignSelected" @distribute="distributeSelected"
+      @settings="settingsOpen = true" @create-component="openCreateComponent" @help="helpOpen = true" @about="aboutOpen = true"
+      @wire-numbering="numberingDialogOpen = true" @wire-table="wireTableDialogOpen = true" @renumber-selected="renumberSelected"
+      @clear-wire-numbers="clearNumbersSelected" @toggle-wire-labels="toggleWireLabels" @merge-common-node="mergeSelectedIntoCommonNode"
+      @split-common-node="splitSelectedCommonNode" @device-table="deviceTableDialogOpen = true" @device-create="openCreateDeviceFromMenu"
+      @device-create-template="onCreateDeviceTemplate" @device-rename-selected="onRenameSelectedDevices" @device-select-all-parts="onSelectAllParts"
       @device-numbering="deviceNumberingDialogOpen = true" />
 
     <ToolbarPanel class="area-toolbar" :tool="currentTool" :dark="isDarkTheme" :stroke="currentStroke" :stroke-width="currentStrokeWidth"
       :fill="currentFill" :can-undo="canUndo" :can-redo="canRedo" :selection-count="selectedShapes.length" :zoom="Math.round(scale * 100)"
       :show-grid="showGrid" :snap-enabled="snapEnabled" :show-wire-labels="wireNumbering.settings.showLabels"
-      @tool="setTool" @update:stroke="currentStroke = $event"
+      :show-device-labels="deviceNumbering.settings.showLabels" @tool="setTool" @update:stroke="currentStroke = $event"
       @update:strokeWidth="currentStrokeWidth = $event" @update:fill="currentFill = $event" @undo="undo" @redo="redo" @rotate="rotateSelected"
       @duplicate="duplicateSelected" @delete="deleteSelected" @zoom-in="zoomBy(1.2)" @zoom-out="zoomBy(1 / 1.2)" @zoom-fit="zoomFit"
       @toggle-grid="toggleGrid" @toggle-snap="toggleSnap" @toggle-dark="toggleDark" @align="alignSelected" @distribute="distributeSelected"
-      @group="groupSelected" @ungroup="ungroupSelected" @settings="settingsOpen = true"
-      @wire-numbering="numberingDialogOpen = true" @wire-table="wireTableDialogOpen = true" @toggle-wire-labels="toggleWireLabels"
-      @device-table="deviceTableDialogOpen = true" @device-numbering="deviceNumberingDialogOpen = true" />
+      @group="groupSelected" @ungroup="ungroupSelected" @settings="settingsOpen = true" @wire-numbering="numberingDialogOpen = true"
+      @wire-table="wireTableDialogOpen = true" @toggle-wire-labels="toggleWireLabels" @device-table="deviceTableDialogOpen = true"
+      @device-numbering="deviceNumberingDialogOpen = true" @toggle-device-labels="toggleDeviceLabels" />
 
     <div class="workspace">
       <q-splitter v-model="splitLeft" :limits="[12, 45]" :dark="isDarkTheme" class="workspace-splitter">
@@ -39,9 +36,9 @@
             </q-tabs>
             <div class="left-content">
               <ComponentPalette v-show="leftTab === 'library'" :dark="isDarkTheme" :version="libraryVersion" @place="startPlaceComponent"
-                @edit="openEditComponent" @delete="onDeleteComponent" @create="openCreateComponent"
-                @place-device="onPlaceDevice" @create-device-template="onCreateDeviceTemplate"
-                @edit-device-template="onEditDeviceTemplate" @delete-device-template="onDeleteDeviceTemplate" />
+                @edit="openEditComponent" @delete="onDeleteComponent" @create="openCreateComponent" @place-device="onPlaceDevice"
+                @create-device-template="onCreateDeviceTemplate" @edit-device-template="onEditDeviceTemplate"
+                @delete-device-template="onDeleteDeviceTemplate" />
               <LayerPanel v-show="leftTab === 'layers'" :layers="layers" :groups="groups" :active-layer-id="activeLayerId"
                 :selected-ids="selectedShapes.map((s) => s.id)" :dark="isDarkTheme" @select-layer="selectLayer"
                 @toggle-visible="toggleLayerVisibility" @toggle-lock="toggleLayerLock" @add="addLayer" @remove="removeLayer" @rename="renameLayer"
@@ -54,10 +51,10 @@
         <template v-slot:after>
           <q-splitter v-model="splitRight" :limits="[45, 88]" :dark="isDarkTheme" class="workspace-splitter">
             <template v-slot:before>
-                <main class="area-canvas">
-                  <canvas ref="mainCanvas" class="main-canvas" @mousedown="onCanvasMouseDown" @mousemove="onCanvasMouseMove" @mouseup="onCanvasMouseUp"
-                    @mouseleave="onCanvasMouseLeave" @wheel.prevent="onWheel" @dblclick="onDoubleClick" @dragover="onDragOver"
-                    @drop="onDrop" tabindex="0"></canvas>
+              <main class="area-canvas">
+                <canvas ref="mainCanvas" class="main-canvas" @mousedown="onCanvasMouseDown" @mousemove="onCanvasMouseMove" @mouseup="onCanvasMouseUp"
+                  @mouseleave="onCanvasMouseLeave" @wheel.prevent="onWheel" @dblclick="onDoubleClick" @dragover="onDragOver" @drop="onDrop"
+                  tabindex="0"></canvas>
                 <div v-if="!totalShapes" class="canvas-hint">
                   <q-icon name="architecture" size="36px" />
                   <div class="hint-title">Пустой холст</div>
@@ -75,15 +72,13 @@
 
             <template v-slot:after>
               <aside class="area-props">
-                <PropertiesPanel :shape="selectedShape" :dark="isDarkTheme" :selection-count="selectedShapes.length"
-                  :device="selectedDevice" :device-template="selectedDeviceTemplate" :device-instances="selectedDeviceInstances"
-                  :wire-numbering="wireNumbering" :net-info="selectedWireNet" :common-node="selectedCommonNode"
-                  @update="onShapeUpdate" @delete="deleteSelected" @duplicate="duplicateSelected" @bring-front="bringToFront"
-                  @send-back="sendToBack" @edit-symbol="openEditComponent" @create-junction="onCreateJunction"
-                  @add-waypoint="onAddWaypoint" @update-device="onDeviceUpdate" @delete-device="onDeleteDevice"
-                  @add-part="onAddPartRequested" @select-device-parts="onSelectDeviceParts"
-                  @assign-number="onAssignNumber" @clear-number="onClearNumber" @toggle-number-lock="onToggleNumberLock"
-                  @open-wire-table="wireTableDialogOpen = true" />
+                <PropertiesPanel :shape="selectedShape" :dark="isDarkTheme" :selection-count="selectedShapes.length" :device="selectedDevice"
+                  :device-template="selectedDeviceTemplate" :device-instances="selectedDeviceInstances" :wire-numbering="wireNumbering"
+                  :net-info="selectedWireNet" :common-node="selectedCommonNode" @update="onShapeUpdate" @delete="deleteSelected"
+                  @duplicate="duplicateSelected" @bring-front="bringToFront" @send-back="sendToBack" @edit-symbol="openEditComponent"
+                  @create-junction="onCreateJunction" @add-waypoint="onAddWaypoint" @update-device="onDeviceUpdate" @delete-device="onDeleteDevice"
+                  @add-part="onAddPartRequested" @select-device-parts="onSelectDeviceParts" @assign-number="onAssignNumber"
+                  @clear-number="onClearNumber" @toggle-number-lock="onToggleNumberLock" @open-wire-table="wireTableDialogOpen = true" />
               </aside>
             </template>
           </q-splitter>
@@ -98,41 +93,29 @@
     <ComponentEditorDialog v-model="editorOpen" :mode="editorMode" :component-data="editorData" :builtin-type="editorBuiltinType"
       :can-reset="editorCanReset" :dark="isDarkTheme" @save="onEditorSave" @reset="onEditorReset" />
 
-    <DeviceDialog v-model="deviceDialogOpen" :mode="deviceDialogMode" :initial="deviceDraft" :dark="isDarkTheme"
-      @save="onDeviceDialogSave" />
+    <DeviceDialog v-model="deviceDialogOpen" :mode="deviceDialogMode" :initial="deviceDraft" :dark="isDarkTheme" @save="onDeviceDialogSave" />
 
     <DeviceTemplateDialog v-model="deviceTemplateDialogOpen" :template-id="editingDeviceTemplateId" :dark="isDarkTheme"
       @saved="onDeviceTemplateSaved" />
 
-    <AddPartDialog v-model="addPartDialogOpen" :device="addPartDevice" :template="addPartTemplate"
-      :instances="addPartInstances" :dark="isDarkTheme" @add="onAddPartChosen" />
+    <AddPartDialog v-model="addPartDialogOpen" :device="addPartDevice" :template="addPartTemplate" :instances="addPartInstances" :dark="isDarkTheme"
+      @add="onAddPartChosen" />
 
     <WireNumberingDialog v-model="numberingDialogOpen" :dark="isDarkTheme" :state="wireNumbering"
-      :selection-count="selectedShapes.filter((s) => s.type === 'wire').length"
-      :active-layer-name="activeLayerName" @apply="applyWireNumbering" />
+      :selection-count="selectedShapes.filter((s) => s.type === 'wire').length" :active-layer-name="activeLayerName" @apply="applyWireNumbering" />
 
-    <DeviceNumberingDialog v-model="deviceNumberingDialogOpen" :dark="isDarkTheme" :state="deviceNumbering"
-      :selection-count="devices.length"
+    <DeviceNumberingDialog v-model="deviceNumberingDialogOpen" :dark="isDarkTheme" :state="deviceNumbering" :selection-count="devices.length"
       :active-layer-name="activeLayerName" @apply="applyDeviceNumbering" />
 
-    <DeviceTableDialog v-model="deviceTableDialogOpen" :devices="devices"
-      :device-instances="getDeviceInstances"
-      @create-device="onDeviceTableCreate"
-      @delete-selected="onDeleteSelectedDevices"
-      @delete-single="onDeleteDeviceById"
-      @rename="onDeviceRename"
-      @select-parts="onSelectDevicePartsById"
-      @focus-device="onFocusDevice"
-      @export-csv="exportDeviceTableCSV" />
+    <DeviceTableDialog v-model="deviceTableDialogOpen" :devices="devices" :device-instances="getDeviceInstances" @create-device="onDeviceTableCreate"
+      @delete-selected="onDeleteSelectedDevices" @delete-single="onDeleteDeviceById" @rename="onDeviceRename" @select-parts="onSelectDevicePartsById"
+      @focus-device="onFocusDevice" @export-csv="exportDeviceTableCSV" />
 
-    <WireTableDialog v-model="wireTableDialogOpen" :dark="isDarkTheme" :groups="wireTableData.groups"
-      :columns="wireTableData.columns" :stats="wireTableData.stats" :table-state="wireNumbering.table"
-      :common-nodes="wireNumbering.commonNodes"
-      :selected-ids="tableSelectedIds" @update:selected-ids="tableSelectedIds = $event"
-      @update:table-state="onTableStateUpdate" @update-number="onTableNumberUpdate"
-      @update-field="onTableFieldUpdate" @toggle-lock="onTableToggleLock" @clear="onTableClearNumbers"
-      @renumber="onTableRenumber" @merge="onTableMergeCommonNode"
-      @split="onTableSplitCommonNode" @focus-wire="focusWire" @select-wires="selectWiresByIds"
+    <WireTableDialog v-model="wireTableDialogOpen" :dark="isDarkTheme" :groups="wireTableData.groups" :columns="wireTableData.columns"
+      :stats="wireTableData.stats" :table-state="wireNumbering.table" :common-nodes="wireNumbering.commonNodes" :selected-ids="tableSelectedIds"
+      @update:selected-ids="tableSelectedIds = $event" @update:table-state="onTableStateUpdate" @update-number="onTableNumberUpdate"
+      @update-field="onTableFieldUpdate" @toggle-lock="onTableToggleLock" @clear="onTableClearNumbers" @renumber="onTableRenumber"
+      @merge="onTableMergeCommonNode" @split="onTableSplitCommonNode" @focus-wire="focusWire" @select-wires="selectWiresByIds"
       @export-csv="exportWireTableCSV" />
 
     <q-dialog v-model="numberEditOpen">
@@ -141,8 +124,7 @@
           <div class="text-h6">Номер провода</div>
         </q-card-section>
         <q-card-section>
-          <q-input :dark="isDarkTheme" v-model="numberEditValue" outlined dense autofocus label="Номер"
-            @keyup.enter="confirmNumberEdit" />
+          <q-input :dark="isDarkTheme" v-model="numberEditValue" outlined dense autofocus label="Номер" @keyup.enter="confirmNumberEdit" />
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat label="Отмена" @click="numberEditOpen = false" />
@@ -204,13 +186,13 @@
           <span><b>T</b> — текст</span>
           <span><b>P</b> — ломаная</span>
           <span><b>F</b> — кривая</span>
-            <span><b>W</b> — провод (ортогональная прокладка)</span>
-            <span><b>Клик при прокладке</b> — зафиксировать вершину</span>
-            <span><b>Клик по терминалу/проводу</b> — завершить провод</span>
-            <span><b>Пробел / Shift</b> — сменить направление сегмента</span>
-            <span><b>Enter</b> — завершить прокладку, <b>Esc</b> — отмена</span>
-            <span><b>Двойной клик по проводу</b> — добавить точку изгиба</span>
-            <span><b>Delete</b> — удалить точку изгиба (или выделенный объект)</span>
+          <span><b>W</b> — провод (ортогональная прокладка)</span>
+          <span><b>Клик при прокладке</b> — зафиксировать вершину</span>
+          <span><b>Клик по терминалу/проводу</b> — завершить провод</span>
+          <span><b>Пробел / Shift</b> — сменить направление сегмента</span>
+          <span><b>Enter</b> — завершить прокладку, <b>Esc</b> — отмена</span>
+          <span><b>Двойной клик по проводу</b> — добавить точку изгиба</span>
+          <span><b>Delete</b> — удалить точку изгиба (или выделенный объект)</span>
           <span><b>Клик по проводу (режим V)</b> — создать узел</span>
           <span><b>Правый клик на проводе</b> — меню действий</span>
           <span><b>Alt+перетаскивание</b> — копия фигуры</span>
@@ -234,12 +216,7 @@
     </q-dialog>
 
     <!-- Контекстное меню холста -->
-    <q-menu
-      context-menu
-      auto-close
-      class="canvas-context-menu"
-      @before-show="onContextMenuShow"
-    >
+    <q-menu context-menu auto-close class="canvas-context-menu" @before-show="onContextMenuShow">
       <q-list dense style="min-width: 240px; max-height: 70vh; overflow-y: auto">
         <!-- Инструменты -->
         <q-item-label header>Инструменты</q-item-label>
@@ -621,6 +598,7 @@ const renderOptions = {
   gridStep,
   darkTheme: isDarkTheme,
   wireNumbering,
+  deviceNumbering,
 };
 
 const interactionOptions = {
@@ -1850,6 +1828,12 @@ function toggleWireLabels() {
   scheduleRender();
 }
 
+function toggleDeviceLabels() {
+  pushHistory();
+  deviceNumbering.value.settings.showLabels = !deviceNumbering.value.settings.showLabels;
+  scheduleRender();
+}
+
 function mergeWiresIntoCommonNode(wireIds) {
   const ids = new Set(wireIds || []);
   const wires = getWires().filter((w) => ids.has(w.id));
@@ -2325,6 +2309,7 @@ function applyProjectData(rawData) {
   devices.value = Array.isArray(data.devices) ? data.devices.map(normalizeDevice) : [];
   // Подсистема нумерации: миграция старых проектов без секции wireNumbering
   wireNumbering.value = createWireNumberingState(data.wireNumbering || {});
+  deviceNumbering.value = createDeviceNumberingState(data.deviceNumbering || {});
   activeLayerId.value = layers.value[0].id;
 
   if (data.view) {
@@ -2517,7 +2502,7 @@ function startPlaceComponent(type) {
   pendingDevicePart = null;
   interaction?.startComponentPlacement(type);
   leftTab.value = 'library';
- }
+}
 
 function showComponents() {
   leftTab.value = 'library';
@@ -2860,6 +2845,12 @@ watch(mmPerPx, (value) => {
   globalScale.setMmPerPx(value);
   scheduleRender();
 });
+
+// Флаг показа маркировки сохраняется в localStorage сразу при переключении
+watch(
+  () => [wireNumbering.value.settings.showLabels, deviceNumbering.value.settings.showLabels],
+  () => saveProject(true)
+);
 
 // ===========================================================================
 // Жизненный цикл

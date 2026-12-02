@@ -62,6 +62,7 @@ export function createDefaultDeviceSettings() {
     order: 'leftRight',
     preserveExisting: true,
     conflictPolicy: 'nextFree',
+    showLabels: true,
   };
 }
 
@@ -88,6 +89,7 @@ export function normalizeDeviceSettings(raw) {
     conflictPolicy: DEVICE_CONFLICT_POLICIES.some((c) => c.value === src.conflictPolicy)
       ? src.conflictPolicy
       : base.conflictPolicy,
+    showLabels: src.showLabels !== false,
   };
 }
 

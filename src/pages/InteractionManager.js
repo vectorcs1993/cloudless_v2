@@ -70,13 +70,13 @@ export class InteractionManager {
 
     this.pendingComponentType = null;
 
-  // Состояние перетаскивания точки изгиба
-  this.waypointDragging = null;
+    // Состояние перетаскивания точки изгиба
+    this.waypointDragging = null;
 
-  // Состояние snap для drag
-  this.dragInSnap = false; // true когда уже в snap-режиме
-  this.dragSnapLastDx = 0; // последнее snap-смещение (для применения)
-  this.dragSnapLastDy = 0;
+    // Состояние snap для drag
+    this.dragInSnap = false; // true когда уже в snap-режиме
+    this.dragSnapLastDx = 0; // последнее snap-смещение (для применения)
+    this.dragSnapLastDy = 0;
 
     this._middleButtonPressed = false;
 
@@ -88,6 +88,11 @@ export class InteractionManager {
   // -------------------------------------------------------------------------
   get scale() {
     return this.options.scale.value || 1;
+  }
+
+  // Маркировка аппаратов (БЦО и номера выводов) скрыта настройкой showLabels
+  deviceLabelsHidden() {
+    return this.options.deviceNumbering?.value?.settings?.showLabels === false;
   }
 
   // Совместимость: внешний код проверяет наличие активного черновика провода
@@ -199,6 +204,7 @@ export class InteractionManager {
   }
 
   hitPrefix(world) {
+    if (this.deviceLabelsHidden()) return null;
     const selected = this.getSelected();
     if (selected.length === 1 && selected[0].type === 'component') {
       const handle = getPrefixHandle(selected[0], this.scale);
@@ -234,6 +240,7 @@ export class InteractionManager {
   }
 
   findComponentByPrefix(world) {
+    if (this.deviceLabelsHidden()) return null;
     const shapes = this.deps.layerManager.getInteractiveShapes();
     for (let i = shapes.length - 1; i >= 0; i--) {
       const shape = shapes[i];
@@ -248,6 +255,7 @@ export class InteractionManager {
   }
 
   hitPinLabel(world) {
+    if (this.deviceLabelsHidden()) return null;
     const selected = this.getSelected();
     if (selected.length !== 1 || selected[0].type !== 'component') return null;
     const shape = selected[0];
@@ -261,6 +269,7 @@ export class InteractionManager {
   }
 
   findComponentByPinLabel(world) {
+    if (this.deviceLabelsHidden()) return null;
     const shapes = this.deps.layerManager.getInteractiveShapes();
     for (let i = shapes.length - 1; i >= 0; i--) {
       const shape = shapes[i];

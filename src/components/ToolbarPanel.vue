@@ -22,6 +22,8 @@
         :color="showWireLabels ? 'primary' : undefined" @click="$emit('toggle-wire-labels')" />
       <q-btn dense flat icon="devices" title="Таблица аппаратов…" @click="$emit('device-table')" />
       <q-btn dense flat icon="format_list_numbered" title="Маркировка аппаратов…" @click="$emit('device-numbering')" />
+      <q-btn dense flat :icon="showDeviceLabels ? 'label' : 'label_off'" title="Показать/скрыть маркировку аппаратов"
+        :color="showDeviceLabels ? 'primary' : undefined" @click="$emit('toggle-device-labels')" />
 
       <q-separator vertical inset />
 
@@ -91,6 +93,7 @@ const props = defineProps({
   showGrid: { type: Boolean, default: true },
   snapEnabled: { type: Boolean, default: true },
   showWireLabels: { type: Boolean, default: true },
+  showDeviceLabels: { type: Boolean, default: true },
 });
 
 defineEmits([
@@ -99,7 +102,7 @@ defineEmits([
   'zoom-in', 'zoom-out', 'zoom-fit',
   'toggle-grid', 'toggle-snap', 'toggle-dark', 'settings',
   'align', 'distribute', 'group', 'ungroup',
-  'wire-numbering', 'wire-table', 'toggle-wire-labels', 'device-table', 'device-numbering',
+  'wire-numbering', 'wire-table', 'toggle-wire-labels', 'device-table', 'device-numbering', 'toggle-device-labels',
 ]);
 
 const tools = [
@@ -212,6 +215,4 @@ const toolTooltips = computed(() => ({
 .theme-dark .zoom-label {
   color: #cbd5e1;
 }
-
-
 </style>

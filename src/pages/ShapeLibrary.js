@@ -950,7 +950,7 @@ export class ComponentShape extends Shape {
 
   // Переопределяем draw напрямую: компонент вращается вокруг точки установки,
   // поэтому базовая логика Shape.draw (поворот вокруг центра bounds) не подходит.
-  draw(ctx, scale, isSelected, isHovered, strokeOverride) {
+  draw(ctx, scale, isSelected, isHovered, strokeOverride, showBcoLabel = true) {
     const def = this.getDef();
     if (!def || !this.visible) return;
     const baseColor = strokeOverride || this.stroke;
@@ -985,19 +985,21 @@ export class ComponentShape extends Shape {
     // Подписи рисуем без поворота
     ctx.rotate((-this.rotation * Math.PI) / 180);
 
-    // Имена выводов видны всегда; поворот на них не влияет, как у префикса
+    // Номера выводов и БЦО скрываются вместе с маркировкой аппаратов; поворот на них не влияет
     const rad = ((this.rotation || 0) * Math.PI) / 180;
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
-    ctx.font = '500 9px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    for (const pin of pins) {
-      const offset = this.getPinLabelOffset(pin.name);
-      const pinX = pin.x * cos - pin.y * sin;
-      const pinY = pin.x * sin + pin.y * cos;
-      ctx.fillStyle = active ? '#1d4ed8' : '#2563eb';
-      ctx.fillText(String(pin.name), pinX + offset.x, pinY + offset.y);
+    if (showBcoLabel) {
+      ctx.font = '500 9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      for (const pin of pins) {
+        const offset = this.getPinLabelOffset(pin.name);
+        const pinX = pin.x * cos - pin.y * sin;
+        const pinY = pin.x * sin + pin.y * cos;
+        ctx.fillStyle = active ? '#1d4ed8' : '#2563eb';
+        ctx.fillText(String(pin.name), pinX + offset.x, pinY + offset.y);
+      }
     }
 
     ctx.textAlign = 'center';
@@ -1007,7 +1009,7 @@ export class ComponentShape extends Shape {
     const ox = this.prefixOffsetX || 0;
     const oy = this.prefixOffsetY || 0;
     const bco = this.getBco();
-    if (bco) {
+    if (bco && showBcoLabel) {
       ctx.font = '600 12px sans-serif';
       ctx.fillText(bco, ox, baseY + oy);
     }

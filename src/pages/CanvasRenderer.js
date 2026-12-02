@@ -62,6 +62,10 @@ export class CanvasRenderer {
     return this.options.wireNumbering?.value || null;
   }
 
+  get deviceNumberingState() {
+    return this.options.deviceNumbering?.value || null;
+  }
+
   get scale() {
     return this.options.scale.value || 1;
   }
@@ -357,8 +361,9 @@ export class CanvasRenderer {
   safeDraw(ctx, shape) {
     const isSelected = this.selectedElements.some((s) => s && s.id === shape.id);
     const isHovered = this.hoveredElement && this.hoveredElement.id === shape.id;
+    const showBco = shape?.type !== 'component' || this.deviceNumberingState?.settings?.showLabels !== false;
     try {
-      shape.draw(ctx, this.scale, isSelected, isHovered, this.getStrokeOverride(shape));
+      shape.draw(ctx, this.scale, isSelected, isHovered, this.getStrokeOverride(shape), showBco);
     } catch (e) {
       console.warn('Ошибка отрисовки фигуры', shape?.id, e);
     }
@@ -461,10 +466,11 @@ export class CanvasRenderer {
       }
     }
 
-    // Ручка префикса
-    this.drawPrefixHandle(ctx, shape);
-    // Ручки подписей выводов
-    this.drawPinLabelHandles(ctx, shape);
+    // Ручка префикса и ручки подписей выводов — только при видимой маркировке аппаратов
+    if (this.deviceNumberingState?.settings?.showLabels !== false) {
+      this.drawPrefixHandle(ctx, shape);
+      this.drawPinLabelHandles(ctx, shape);
+    }
   }
 
   drawWaypoints(ctx) {
