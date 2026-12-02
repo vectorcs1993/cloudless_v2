@@ -65,6 +65,8 @@
         </div>
         <q-toggle v-if="shape.componentType === 'switch'" :dark="dark" :model-value="shape.closed" label="Замкнут"
           @update:model-value="(v) => upd('closed', v)" />
+        <q-toggle :dark="dark" :model-value="shape.labelVisible !== false" label="Показывать подпись"
+          @update:model-value="(v) => upd('labelVisible', v)" />
         <q-btn outline color="primary" icon="edit" label="Редактировать символ" class="full-btn" :title="getPropsTooltip('edit')"
           @click="$emit('edit-symbol', shape.componentType)" />
         <div class="muted" :title="getPropsTooltip('componentHint')">

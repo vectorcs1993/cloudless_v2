@@ -610,7 +610,7 @@ export function drawComponentElements(ctx, elements, options = {}) {
     }
     ctx.strokeStyle = stroke;
     ctx.fillStyle = stroke;
-    ctx.lineWidth = el.filled ? Math.max(1, strokeWidth - 0.5) : strokeWidth;
+    ctx.lineWidth = strokeWidth;
     switch (el.type) {
       case 'line':
         ctx.beginPath();

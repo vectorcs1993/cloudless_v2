@@ -467,7 +467,7 @@ export class CanvasRenderer {
     }
 
     // Ручка префикса и ручки подписей выводов — только при видимой маркировке аппаратов
-    if (this.deviceNumberingState?.settings?.showLabels !== false) {
+    if (this.deviceNumberingState?.settings?.showLabels !== false && shape.labelVisible !== false) {
       this.drawPrefixHandle(ctx, shape);
       this.drawPinLabelHandles(ctx, shape);
     }

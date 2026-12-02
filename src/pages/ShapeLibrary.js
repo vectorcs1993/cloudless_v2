@@ -197,7 +197,7 @@ export class Shape {
     this.locked = data.locked === true;
     this.layerId = data.layerId || null;
     this.stroke = data.stroke || '#000000';
-    this.strokeWidth = data.strokeWidth !== undefined ? Number(data.strokeWidth) : 2;
+    this.strokeWidth = data.strokeWidth !== undefined ? Number(data.strokeWidth) : DEFAULT_STROKE_WIDTH;
     this.fill = data.fill || 'none';
     this.x = Number(data.x) || 0;
     this.y = Number(data.y) || 0;
@@ -785,6 +785,7 @@ export class ComponentShape extends Shape {
     this.prefixOffsetX = Number(data.prefixOffsetX) || 0;
     this.prefixOffsetY = Number(data.prefixOffsetY) || 0;
     this.closed = data.closed === true;
+    this.labelVisible = data.labelVisible !== false;
     this.fill = 'none';
     this.strokeWidth = data.strokeWidth !== undefined ? Number(data.strokeWidth) : 2;
     this.stroke = data.stroke || '#0f172a';
@@ -959,6 +960,9 @@ export class ComponentShape extends Shape {
     const labelColor = isSelected ? SELECT_COLOR : isHovered ? HOVER_COLOR : baseColor;
     const valueColor = isSelected ? SELECT_COLOR : isHovered ? HOVER_COLOR : baseColor;
 
+    // labelVisible из экземпляра приоритетнее глобального showBcoLabel
+    const showLabels = this.labelVisible !== false && showBcoLabel;
+
     ctx.save();
     ctx.translate(this.x, this.y);
     ctx.rotate((this.rotation * Math.PI) / 180);
@@ -990,7 +994,7 @@ export class ComponentShape extends Shape {
     const rad = ((this.rotation || 0) * Math.PI) / 180;
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
-    if (showBcoLabel) {
+    if (showLabels) {
       ctx.font = '500 9px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
@@ -1010,7 +1014,7 @@ export class ComponentShape extends Shape {
     const ox = this.prefixOffsetX || 0;
     const oy = this.prefixOffsetY || 0;
     const bco = this.getBco();
-    if (bco && showBcoLabel) {
+    if (bco && showLabels) {
       ctx.font = '600 12px sans-serif';
       ctx.fillText(bco, ox, baseY + oy);
     }
@@ -1058,6 +1062,7 @@ export class ComponentShape extends Shape {
     if (data.prefixOffsetX !== undefined) this.prefixOffsetX = Number(data.prefixOffsetX);
     if (data.prefixOffsetY !== undefined) this.prefixOffsetY = Number(data.prefixOffsetY);
     if (data.closed !== undefined) this.closed = !!data.closed;
+    if (data.labelVisible !== undefined) this.labelVisible = !!data.labelVisible;
   }
 
   toJSON() {
@@ -1074,6 +1079,7 @@ export class ComponentShape extends Shape {
       prefixOffsetX: this.prefixOffsetX,
       prefixOffsetY: this.prefixOffsetY,
       closed: this.closed,
+      labelVisible: this.labelVisible,
     };
   }
 }
@@ -1119,7 +1125,7 @@ export class WireShape extends Shape {
     this.a = normalizeRef(data.a);
     this.b = normalizeRef(data.b);
     this.stroke = data.stroke || '#0f172a';
-    this.strokeWidth = data.strokeWidth !== undefined ? Number(data.strokeWidth) : 2.5;
+    this.strokeWidth = data.strokeWidth !== undefined ? Number(data.strokeWidth) : DEFAULT_STROKE_WIDTH;
     this.fill = 'none';
     this.waypoints = Array.isArray(data.waypoints)
       ? data.waypoints.map(normalizeWaypoint)
@@ -1238,9 +1244,13 @@ export class WireShape extends Shape {
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
     // Единый стиль выделения: isSelected → SELECT_COLOR, isHovered → HOVER_COLOR
     if (isSelected) {
+      ctx.lineWidth = this.strokeWidth;
       ctx.strokeStyle = SELECT_COLOR;
     } else if (isHovered) {
+      ctx.lineWidth = this.strokeWidth;
       ctx.strokeStyle = HOVER_COLOR;
+    } else {
+      ctx.lineWidth = this.strokeWidth;
     }
     ctx.stroke();
   }
@@ -1484,6 +1494,9 @@ export function getHandlesForShape(shape, scale = 1) {
 // Единые акцентные цвета: выделение и наведение (элементы и их метки)
 export const SELECT_COLOR = '#2196f3';
 export const HOVER_COLOR = '#4fc3f7';
+
+// Единая толщина линии для всех элементов (провода и компоненты)
+export const DEFAULT_STROKE_WIDTH = 2;
 
 // Единый размер ручки маркировки (экранных пикселей) и отступ от текста
 export const MARKING_HANDLE_SIZE = 8;
