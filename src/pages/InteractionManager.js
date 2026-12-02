@@ -958,6 +958,9 @@ export class InteractionManager {
       shape,
       handle: handleName,
       bounds: { ...shape.getBounds() },
+      center: shape.getCenter(),
+      ox: shape.x,
+      oy: shape.y,
       json: shape.toJSON(),
     };
     this.setCursor(HANDLE_CURSORS[handleName] || 'nwse-resize');
@@ -969,7 +972,7 @@ export class InteractionManager {
     const shape = state.shape;
     shape.loadFromJSON(state.json);
 
-    const local = shape.toLocal(world.x, world.y);
+    const local = shape.toLocal(world.x, world.y, state.center);
     const b = state.bounds;
     let left = b.x;
     let top = b.y;
@@ -983,9 +986,7 @@ export class InteractionManager {
 
     const sx = b.width > 0.5 ? (right - left) / b.width : 1;
     const sy = b.height > 0.5 ? (bottom - top) / b.height : 1;
-    const ox = sx !== 1 ? left : b.x;
-    const oy = sy !== 1 ? top : b.y;
-    shape.scaleGeometry(sx, sy, ox, oy);
+    shape.scaleGeometry(sx, sy, state.ox, state.oy);
     this.onChange();
   }
 

@@ -216,8 +216,8 @@ export class Shape {
     return rotatePoint(px, py, cx, cy, deg);
   }
 
-  toLocal(px, py) {
-    const c = this.getCenter();
+  toLocal(px, py, center) {
+    const c = center || this.getCenter();
     return rotatePoint(px, py, c.x, c.y, -this.rotation);
   }
 
