@@ -36,13 +36,9 @@
             <div class="col-5">
               <q-input v-model="part.name" :dark="dark" dense outlined label="Название части" />
             </div>
-            <div class="col-4">
+            <div class="col-6">
               <q-select v-model="part.symbolId" :dark="dark" dense outlined emit-value map-options
                 :options="symbolOptions" label="УГО" @update:model-value="onSymbolChange(part)" />
-            </div>
-            <div class="col-2">
-              <q-select v-model="part.role" :dark="dark" dense outlined emit-value map-options
-                :options="roleOptions" label="Роль" />
             </div>
             <div class="col-1">
               <q-btn flat dense icon="delete" color="negative" @click="removePart(index)" />
@@ -95,12 +91,6 @@ const categoryOptions = [
   { label: 'Управление', value: 'control' },
 ];
 
-const roleOptions = [
-  { label: 'Катушка', value: 'coil' },
-  { label: 'Главный контакт', value: 'mainContact' },
-  { label: 'Вспомогательный контакт', value: 'auxContact' },
-];
-
 const symbolOptions = computed(() => getAllDefinitions().map((def) => ({
   label: def.name,
   value: def.type,
@@ -112,7 +102,6 @@ function blankPart() {
     name: 'Новая часть',
     symbolId: '',
     activePins: [],
-    role: 'auxContact',
   };
 }
 

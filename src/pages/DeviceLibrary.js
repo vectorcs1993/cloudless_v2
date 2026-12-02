@@ -27,21 +27,18 @@ export const BUILTIN_DEVICE_TEMPLATES = {
         name: 'Катушка',
         symbolId: 'coil_km',
         activePins: ['A1', 'A2'],
-        role: 'coil',
       },
       {
         partId: 'main',
         name: 'Главный контакт',
         symbolId: 'contact_no',
         activePins: ['1', '2'],
-        role: 'mainContact',
       },
       {
         partId: 'aux',
         name: 'Вспомогательный контакт',
         symbolId: 'contact_aux_no',
         activePins: ['13', '14'],
-        role: 'auxContact',
       },
     ],
   },
@@ -57,28 +54,24 @@ export const BUILTIN_DEVICE_TEMPLATES = {
         name: 'Катушка',
         symbolId: 'coil_km',
         activePins: ['A1', 'A2'],
-        role: 'coil',
       },
       {
         partId: 'main1',
         name: 'Главный контакт 1',
         symbolId: 'contact_no',
         activePins: ['1', '2'],
-        role: 'mainContact',
       },
       {
         partId: 'main2',
         name: 'Главный контакт 2',
         symbolId: 'contact_no',
         activePins: ['1', '2'],
-        role: 'mainContact',
       },
       {
         partId: 'aux',
         name: 'Вспомогательный контакт',
         symbolId: 'contact_aux_no',
         activePins: ['13', '14'],
-        role: 'auxContact',
       },
     ],
   },
@@ -94,21 +87,18 @@ export const BUILTIN_DEVICE_TEMPLATES = {
         name: 'Катушка реле',
         symbolId: 'coil_k',
         activePins: ['A1', 'A2'],
-        role: 'coil',
       },
       {
         partId: 'contact_no',
         name: 'Замыкающий контакт',
         symbolId: 'contact_aux_no',
         activePins: ['13', '14'],
-        role: 'auxContact',
       },
       {
         partId: 'contact_nc',
         name: 'Размыкающий контакт',
         symbolId: 'contact_aux_nc',
         activePins: ['13', '14'],
-        role: 'auxContact',
       },
     ],
   },
@@ -162,7 +152,6 @@ export function normalizeDeviceTemplate(data = {}) {
       name: String(part.name || `Часть ${index + 1}`),
       symbolId: String(part.symbolId || ''),
       activePins: normalizePins(part.activePins),
-      role: String(part.role || 'auxContact'),
     }))
     .filter((part) => !!part.symbolId);
 
@@ -223,7 +212,7 @@ export function getDeviceTemplatePart(template, partId) {
 
 export function getDefaultDevicePart(template) {
   if (!template || !Array.isArray(template.parts) || !template.parts.length) return null;
-  return template.parts.find((p) => p.role === 'coil') || template.parts[0];
+  return template.parts[0];
 }
 
 export function getDeviceTemplatesSnapshot() {
