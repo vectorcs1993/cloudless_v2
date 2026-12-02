@@ -219,6 +219,34 @@
       </q-list>
     </q-btn-dropdown>
 
+    <!-- Аппараты -->
+    <q-btn-dropdown flat no-caps label="Аппараты" class="menu-btn" content-class="menu-dropdown">
+      <q-list dense class="menu-list">
+        <q-item clickable v-close-popup @click="$emit('device-table')">
+          <q-item-section avatar><q-icon name="devices" /></q-item-section>
+          <q-item-section>Таблица аппаратов…</q-item-section>
+        </q-item>
+        <q-separator />
+        <q-item clickable v-close-popup @click="$emit('device-create')">
+          <q-item-section avatar><q-icon name="add_circle" /></q-item-section>
+          <q-item-section>Создать аппарат…</q-item-section>
+        </q-item>
+        <q-item clickable v-close-popup @click="$emit('device-create-template')">
+          <q-item-section avatar><q-icon name="inventory_2" /></q-item-section>
+          <q-item-section>Шаблон аппарата…</q-item-section>
+        </q-item>
+        <q-separator />
+        <q-item clickable v-close-popup :disable="!selectionCount" @click="$emit('device-rename-selected')">
+          <q-item-section avatar><q-icon name="edit" /></q-item-section>
+          <q-item-section>Переименовать выделенные</q-item-section>
+        </q-item>
+        <q-item clickable v-close-popup :disable="!selectionCount" @click="$emit('device-select-all-parts')">
+          <q-item-section avatar><q-icon name="select_all" /></q-item-section>
+          <q-item-section>Выделить все части аппарата</q-item-section>
+        </q-item>
+      </q-list>
+    </q-btn-dropdown>
+
     <!-- Настройки -->
     <q-btn-dropdown flat no-caps label="Настройки" class="menu-btn" content-class="menu-dropdown">
       <q-list dense class="menu-list">
@@ -282,6 +310,8 @@ defineEmits([
   'settings', 'create-component', 'help', 'about',
   'wire-numbering', 'wire-table', 'renumber-selected', 'clear-wire-numbers',
   'toggle-wire-labels', 'merge-common-node', 'split-common-node',
+  'device-table', 'device-create', 'device-create-template',
+  'device-rename-selected', 'device-select-all-parts',
 ]);
 
 const tools = [

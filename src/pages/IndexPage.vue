@@ -9,9 +9,12 @@
       @toggle-dark="toggleDark" @zoom-in="zoomBy(1.2)" @zoom-out="zoomBy(1 / 1.2)" @zoom-fit="zoomFit" @show-components="showComponents"
       @show-layers="showLayers" @tool="setTool" @rotate="rotateSelected" @group="groupSelected" @ungroup="ungroupSelected" @align="alignSelected"
       @distribute="distributeSelected" @settings="settingsOpen = true" @create-component="openCreateComponent" @help="helpOpen = true"
-      @about="aboutOpen = true" @wire-numbering="numberingDialogOpen = true" @wire-table="wireTableDialogOpen = true"
+      @about="aboutOpen = true"       @wire-numbering="numberingDialogOpen = true" @wire-table="wireTableDialogOpen = true"
       @renumber-selected="renumberSelected" @clear-wire-numbers="clearNumbersSelected" @toggle-wire-labels="toggleWireLabels"
-      @merge-common-node="mergeSelectedIntoCommonNode" @split-common-node="splitSelectedCommonNode" />
+      @merge-common-node="mergeSelectedIntoCommonNode" @split-common-node="splitSelectedCommonNode"
+      @device-table="deviceTableDialogOpen = true" @device-create="openCreateDeviceFromMenu"
+      @device-create-template="onCreateDeviceTemplate"
+      @device-rename-selected="onRenameSelectedDevices" @device-select-all-parts="onSelectAllParts" />
 
     <ToolbarPanel class="area-toolbar" :tool="currentTool" :dark="isDarkTheme" :stroke="currentStroke" :stroke-width="currentStrokeWidth"
       :fill="currentFill" :can-undo="canUndo" :can-redo="canRedo" :selection-count="selectedShapes.length" :zoom="Math.round(scale * 100)"
@@ -21,7 +24,8 @@
       @duplicate="duplicateSelected" @delete="deleteSelected" @zoom-in="zoomBy(1.2)" @zoom-out="zoomBy(1 / 1.2)" @zoom-fit="zoomFit"
       @toggle-grid="toggleGrid" @toggle-snap="toggleSnap" @toggle-dark="toggleDark" @align="alignSelected" @distribute="distributeSelected"
       @group="groupSelected" @ungroup="ungroupSelected" @settings="settingsOpen = true"
-      @wire-numbering="numberingDialogOpen = true" @wire-table="wireTableDialogOpen = true" @toggle-wire-labels="toggleWireLabels" />
+      @wire-numbering="numberingDialogOpen = true" @wire-table="wireTableDialogOpen = true" @toggle-wire-labels="toggleWireLabels"
+      @device-table="deviceTableDialogOpen = true" />
 
     <div class="workspace">
       <q-splitter v-model="splitLeft" :limits="[12, 45]" :dark="isDarkTheme" class="workspace-splitter">
@@ -105,6 +109,16 @@
     <WireNumberingDialog v-model="numberingDialogOpen" :dark="isDarkTheme" :state="wireNumbering"
       :selection-count="selectedShapes.filter((s) => s.type === 'wire').length"
       :active-layer-name="activeLayerName" @apply="applyWireNumbering" />
+
+    <DeviceTableDialog v-model="deviceTableDialogOpen" :devices="devices"
+      :device-instances="getDeviceInstances"
+      @create-device="onDeviceTableCreate"
+      @delete-selected="onDeleteSelectedDevices"
+      @delete-single="onDeleteDeviceById"
+      @rename="onDeviceRename"
+      @select-parts="onSelectDevicePartsById"
+      @focus-device="onFocusDevice"
+      @export-csv="exportDeviceTableCSV" />
 
     <WireTableDialog v-model="wireTableDialogOpen" :dark="isDarkTheme" :groups="wireTableData.groups"
       :columns="wireTableData.columns" :stats="wireTableData.stats" :table-state="wireNumbering.table"
@@ -350,6 +364,7 @@ import { buildWireTable, filterRows, sortRows, groupRows, collectNetPrefixes } f
 import { computeWorldLabelAnchors } from './WireLabelLayout.js';
 import WireNumberingDialog from 'components/WireNumberingDialog.vue';
 import WireTableDialog from 'components/WireTableDialog.vue';
+import DeviceTableDialog from 'components/DeviceTableDialog.vue';
 import {
   ComponentShape,
   WireShape,
@@ -430,6 +445,7 @@ const pendingWireActive = ref(false);
 const wireNumbering = ref(createWireNumberingState());
 const numberingDialogOpen = ref(false);
 const wireTableDialogOpen = ref(false);
+const deviceTableDialogOpen = ref(false);
 const tableSelectedIds = ref([]);
 const numberEditOpen = ref(false);
 const numberEditValue = ref('');
@@ -830,6 +846,24 @@ function onDeviceDialogSave(payload = {}) {
   const draft = deviceDraft.value;
   if (!draft) return;
 
+  // Режим выбора шаблона — переходим к заполнению БЦО
+  if (deviceDialogMode.value === 'create-template-select' && payload.step === 'template-selected') {
+    const template = getDeviceTemplate(payload.templateId);
+    if (!template) return;
+    deviceDraft.value = {
+      templateId: payload.templateId,
+      bco: deviceManager.nextBco(template.defaultBcoPrefix),
+      name: template.name,
+      x: draft.x || 400,
+      y: draft.y || 300,
+      partId: '',
+      placeAll: false,
+    };
+    deviceDialogMode.value = 'create';
+    // Диалог остаётся открытым — пользователь заполняет БЦО
+    return;
+  }
+
   if (deviceDialogMode.value === 'rename') {
     const result = deviceManager.rename(draft.deviceId, payload.bco, payload.name);
     if (!result.ok) {
@@ -969,6 +1003,185 @@ function onDeleteDeviceTemplate(templateId) {
     notify('Встроенный шаблон нельзя удалить', 'warning');
     return;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Управление аппаратами из таблицы
+// ---------------------------------------------------------------------------
+function openCreateDeviceFromMenu() {
+  const canvas = mainCanvas.value;
+  const rect = canvas?.getBoundingClientRect();
+  const x = rect ? rect.width / 2 : 400;
+  const y = rect ? rect.height / 2 : 300;
+  deviceDraft.value = { x, y };
+  deviceDialogMode.value = 'create-template-select';
+  deviceDialogOpen.value = true;
+}
+
+function onDeviceTableCreate() {
+  // Открываем диалог создания — пользователь выбирает шаблон и заполняет БЦО
+  const canvas = mainCanvas.value;
+  const rect = canvas?.getBoundingClientRect();
+  const x = rect ? rect.width / 2 : 400;
+  const y = rect ? rect.height / 2 : 300;
+  deviceDraft.value = { x, y };
+  deviceDialogMode.value = 'create-template-select';
+  deviceDialogOpen.value = true;
+}
+
+function openCreateDeviceFromPalette(templateId) {
+  // Открываем диалог создания устройства с выбранным шаблоном
+  const template = getDeviceTemplate(templateId);
+  if (!template) return;
+  const part = getDefaultDevicePart(template);
+  const canvas = mainCanvas.value;
+  const rect = canvas?.getBoundingClientRect();
+  const x = rect ? rect.width / 2 : 400;
+  const y = rect ? rect.height / 2 : 300;
+  openCreateDeviceDialog(templateId, x, y);
+}
+
+function onDeviceRename(payload) {
+  const { deviceId, bco, name } = payload;
+  if (!deviceId) return;
+  const device = deviceManager.getById(deviceId);
+  if (!device) return;
+  pushHistory();
+  const result = deviceManager.rename(deviceId, bco, name);
+  if (!result.ok) {
+    notify(result.error, 'negative');
+    return;
+  }
+  syncDeviceToInstances(result.device);
+  scheduleRender();
+}
+
+function onDeleteDeviceById(deviceId) {
+  const device = deviceManager.getById(deviceId);
+  if (!device) return;
+  const instances = getDeviceInstances(deviceId);
+  if (!window.confirm(`Удалить аппарат «${device.bco}» и все его части (${instances.length})?`)) return;
+  pushHistory();
+  const ids = new Set(instances.map((s) => s.id));
+  const wires = layerManager.getAllShapes().filter(
+    (s) => s.type === 'wire' && (ids.has(s.a?.shapeId) || ids.has(s.b?.shapeId))
+  );
+  const all = [...instances, ...wires];
+  layerManager.removeShapes(all);
+  groupManager.removeShapesFromGroups(all.map((s) => s.id));
+  recomputeWireNets();
+  deviceManager.remove(deviceId);
+  setSelection([]);
+  scheduleRender();
+}
+
+function onDeleteSelectedDevices(deviceRows) {
+  if (!deviceRows?.length) return;
+  if (!window.confirm(`Удалить ${deviceRows.length} аппаратов и все их части?`)) return;
+  pushHistory();
+  for (const row of deviceRows) {
+    const device = deviceManager.getById(row.deviceId);
+    if (!device) continue;
+    const instances = getDeviceInstances(device.deviceId);
+    const ids = new Set(instances.map((s) => s.id));
+    const wires = layerManager.getAllShapes().filter(
+      (s) => s.type === 'wire' && (ids.has(s.a?.shapeId) || ids.has(s.b?.shapeId))
+    );
+    layerManager.removeShapes([...instances, ...wires]);
+    groupManager.removeShapesFromGroups([...ids, ...wires.map((w) => w.id)]);
+    deviceManager.remove(device.deviceId);
+  }
+  recomputeWireNets();
+  setSelection([]);
+  scheduleRender();
+}
+
+function onSelectDevicePartsById(deviceRows) {
+  if (!deviceRows?.length) return;
+  const shapes = [];
+  for (const row of deviceRows) {
+    shapes.push(...getDeviceInstances(row.deviceId));
+  }
+  setSelection(shapes);
+}
+
+function onFocusDevice(deviceId) {
+  const instances = getDeviceInstances(deviceId);
+  if (!instances.length) return;
+  const shape = instances[0];
+  focusWireOrShape(shape);
+}
+
+function onRenameSelectedDevices() {
+  const selectedDeviceShapes = selectedShapes.value.filter((s) => s.deviceId);
+  if (!selectedDeviceShapes.length) {
+    notify('Не выделено ни одного аппарата', 'warning');
+    return;
+  }
+  const uniqueDevices = new Map();
+  for (const shape of selectedDeviceShapes) {
+    if (!uniqueDevices.has(shape.deviceId)) {
+      uniqueDevices.set(shape.deviceId, shape);
+    }
+  }
+  if (uniqueDevices.size === 1) {
+    const deviceId = [...uniqueDevices.keys()][0];
+    const device = deviceManager.getById(deviceId);
+    if (device) {
+      deviceDraft.value = {
+        deviceId: device.deviceId,
+        bco: device.bco,
+        name: device.name,
+      };
+      deviceDialogMode.value = 'rename';
+      deviceDialogOpen.value = true;
+    }
+  } else {
+    notify('Переименование нескольких аппаратов: выделите части одного аппарата', 'warning');
+  }
+}
+
+function onSelectAllParts() {
+  const selectedDeviceShapes = selectedShapes.value.filter((s) => s.deviceId);
+  if (!selectedDeviceShapes.length) return;
+  const uniqueDevices = new Set();
+  for (const shape of selectedDeviceShapes) {
+    uniqueDevices.add(shape.deviceId);
+  }
+  const allParts = [];
+  for (const deviceId of uniqueDevices) {
+    allParts.push(...getDeviceInstances(deviceId));
+  }
+  setSelection(allParts);
+}
+
+function exportDeviceTableCSV() {
+  const rows = devices.value.map((d) => ({
+    bco: d.bco || '',
+    name: d.name || '',
+    templateId: d.templateId || '',
+    createdAt: d.createdAt || 0,
+  }));
+  ExportManager.exportDeviceTableCSV(rows, 'devices.csv');
+}
+
+function focusWireOrShape(shape) {
+  const canvas = mainCanvas.value;
+  if (!canvas) {
+    scheduleRender();
+    return;
+  }
+  setSelection([shape]);
+  const rect = canvas.getBoundingClientRect();
+  const b = shape.getBounds ? shape.getBounds() : { x: shape.x, y: shape.y, width: 40, height: 40 };
+  const pad = 80;
+  const sx = (rect.width - pad * 2) / Math.max(1, b.width);
+  const sy = (rect.height - pad * 2) / Math.max(1, b.height);
+  const next = Math.min(4, Math.max(0.4, Math.min(sx, sy)));
+  scale.value = next;
+  panX.value = rect.width / 2 - (b.x + b.width / 2) * next;
+  panY.value = rect.height / 2 - (b.y + b.height / 2) * next;
+  scheduleRender();
 }
 
 function placeComponent(type, x, y) {
@@ -2102,6 +2315,7 @@ function newProject() {
   devices.value = [];
   wireNumbering.value = createWireNumberingState();
   tableSelectedIds.value = [];
+  deviceTableDialogOpen.value = false;
   setSelection([]);
   panX.value = 0;
   panY.value = 0;

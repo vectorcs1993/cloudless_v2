@@ -3,17 +3,28 @@
     <q-card :dark="dark" style="min-width: 360px; max-width: 94vw">
       <q-card-section>
         <div class="text-h6">
-          {{ mode === 'rename' ? 'Переименовать аппарат' : 'Новый аппарат' }}
+          {{ dialogTitle }}
         </div>
-        <div v-if="initial?.templateId" class="text-caption text-grey">
-          Шаблон: {{ initial.templateId }}
+        <div v-if="initial?.templateId && mode !== 'create-template-select'" class="text-caption text-grey">
+          Шаблон: {{ getTemplateName(initial.templateId) }}
         </div>
       </q-card-section>
 
       <q-card-section class="q-gutter-sm">
-        <q-input v-model="bco" :dark="dark" dense outlined autofocus label="БЦО"
-          hint="Позиционное обозначение, например KM1" @keyup.enter="confirm" />
+        <!-- Выбор шаблона (только для режима create-template-select) -->
+        <q-select v-if="mode === 'create-template-select'" :dark="dark" dense outlined
+          v-model="selectedTemplateId" :options="templateOptions"
+          option-label="label" option-value="value" emit-value map-options
+          label="Шаблон аппарата" clearable>
+        </q-select>
+
+        <q-input v-model="bco" :dark="dark" dense outlined autofocus
+          :label="mode === 'rename' ? 'Новое БЦО' : 'БЦО'"
+          :hint="mode === 'rename' ? 'Позиционное обозначение' : 'Позиционное обозначение, например KM1'"
+          :autofocus="mode !== 'create-template-select'"
+          @keyup.enter="confirm" />
         <q-input v-model="name" :dark="dark" dense outlined label="Наименование"
+          :autofocus="mode === 'create-template-select'"
           @keyup.enter="confirm" />
         <q-checkbox v-if="mode === 'create'" v-model="placeAll" :dark="dark"
           label="Разместить все части шаблона" />
@@ -22,14 +33,15 @@
 
       <q-card-actions align="right">
         <q-btn flat label="Отмена" v-close-popup />
-        <q-btn color="primary" label="OK" @click="confirm" />
+        <q-btn color="primary" :label="mode === 'create-template-select' ? 'Далее' : 'OK'" @click="confirm" />
       </q-card-actions>
     </q-card>
   </q-dialog>
 </template>
 
 <script setup>
-import { ref, watch } from 'vue';
+import { ref, watch, computed } from 'vue';
+import { getAllDeviceTemplates } from '../pages/DeviceLibrary.js';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -44,11 +56,33 @@ const bco = ref('');
 const name = ref('');
 const placeAll = ref(false);
 const error = ref('');
+const selectedTemplateId = ref('');
+
+const templateOptions = computed(() => {
+  return getAllDeviceTemplates().map((t) => ({
+    value: t.templateId,
+    label: t.name,
+  }));
+});
+
+const dialogTitle = computed(() => {
+  switch (props.mode) {
+    case 'rename': return 'Переименовать аппарат';
+    case 'create-template-select': return 'Новый аппарат — выбор шаблона';
+    default: return 'Новый аппарат';
+  }
+});
+
+function getTemplateName(templateId) {
+  const tpl = getAllDeviceTemplates().find((t) => t.templateId === templateId);
+  return tpl?.name || templateId;
+}
 
 function load() {
   bco.value = props.initial?.bco || '';
   name.value = props.initial?.name || '';
   placeAll.value = props.initial?.placeAll === true;
+  selectedTemplateId.value = props.initial?.templateId || '';
   error.value = '';
 }
 
@@ -60,6 +94,24 @@ watch(() => props.initial, () => {
 });
 
 function confirm() {
+  // Режим выбора шаблона — переходим к заполнению
+  if (props.mode === 'create-template-select') {
+    if (!selectedTemplateId.value) {
+      error.value = 'Выберите шаблон';
+      return;
+    }
+    error.value = '';
+    // Emit с templateId для перехода к заполнению БЦО
+    emit('save', {
+      templateId: selectedTemplateId.value,
+      bco: '',
+      name: '',
+      placeAll: false,
+      step: 'template-selected',
+    });
+    return;
+  }
+
   const safeBco = String(bco.value || '').trim();
   if (!safeBco) {
     error.value = 'БЦО не может быть пустым';

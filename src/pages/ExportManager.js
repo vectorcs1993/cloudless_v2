@@ -67,6 +67,16 @@ export class ExportManager {
     return csv;
   }
 
+  // Экспорт таблицы аппаратов в CSV
+  static exportDeviceTableCSV(rows, filename = 'devices.csv') {
+    const header = 'БЦО,Название,Шаблон\n';
+    const csv = header + rows.map((r) =>
+      `"${r.bco || ''}","${r.name || ''}","${r.templateId || ''}"`
+    ).join('\n');
+    this.downloadText('\uFEFF' + csv, filename, 'text/csv;charset=utf-8');
+    return csv;
+  }
+
   // Экспорт профилей нумерации в JSON
   static exportProfilesJSON(profiles, filename = 'wire-numbering-profiles.json') {
     this.downloadJSON({ version: 1, profiles: profiles || [] }, filename);
