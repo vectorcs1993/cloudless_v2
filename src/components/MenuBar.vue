@@ -226,6 +226,10 @@
           <q-item-section avatar><q-icon name="devices" /></q-item-section>
           <q-item-section>Таблица аппаратов…</q-item-section>
         </q-item>
+        <q-item clickable v-close-popup @click="$emit('device-numbering')">
+          <q-item-section avatar><q-icon name="format_list_numbered" /></q-item-section>
+          <q-item-section>Маркировка аппаратов…</q-item-section>
+        </q-item>
         <q-separator />
         <q-item clickable v-close-popup @click="$emit('device-create')">
           <q-item-section avatar><q-icon name="add_circle" /></q-item-section>
@@ -310,7 +314,7 @@ defineEmits([
   'settings', 'create-component', 'help', 'about',
   'wire-numbering', 'wire-table', 'renumber-selected', 'clear-wire-numbers',
   'toggle-wire-labels', 'merge-common-node', 'split-common-node',
-  'device-table', 'device-create', 'device-create-template',
+  'device-table', 'device-create', 'device-create-template', 'device-numbering',
   'device-rename-selected', 'device-select-all-parts',
 ]);
 

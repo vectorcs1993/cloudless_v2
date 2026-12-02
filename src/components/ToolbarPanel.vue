@@ -21,6 +21,7 @@
       <q-btn dense flat :icon="showWireLabels ? 'label' : 'label_off'" title="Показать/скрыть номера проводов"
         :color="showWireLabels ? 'primary' : undefined" @click="$emit('toggle-wire-labels')" />
       <q-btn dense flat icon="devices" title="Таблица аппаратов…" @click="$emit('device-table')" />
+      <q-btn dense flat icon="format_list_numbered" title="Маркировка аппаратов…" @click="$emit('device-numbering')" />
 
       <q-separator vertical inset />
 
@@ -98,7 +99,7 @@ defineEmits([
   'zoom-in', 'zoom-out', 'zoom-fit',
   'toggle-grid', 'toggle-snap', 'toggle-dark', 'settings',
   'align', 'distribute', 'group', 'ungroup',
-  'wire-numbering', 'wire-table', 'toggle-wire-labels', 'device-table',
+  'wire-numbering', 'wire-table', 'toggle-wire-labels', 'device-table', 'device-numbering',
 ]);
 
 const tools = [

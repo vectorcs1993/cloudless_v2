@@ -14,7 +14,8 @@
       @merge-common-node="mergeSelectedIntoCommonNode" @split-common-node="splitSelectedCommonNode"
       @device-table="deviceTableDialogOpen = true" @device-create="openCreateDeviceFromMenu"
       @device-create-template="onCreateDeviceTemplate"
-      @device-rename-selected="onRenameSelectedDevices" @device-select-all-parts="onSelectAllParts" />
+      @device-rename-selected="onRenameSelectedDevices" @device-select-all-parts="onSelectAllParts"
+      @device-numbering="deviceNumberingDialogOpen = true" />
 
     <ToolbarPanel class="area-toolbar" :tool="currentTool" :dark="isDarkTheme" :stroke="currentStroke" :stroke-width="currentStrokeWidth"
       :fill="currentFill" :can-undo="canUndo" :can-redo="canRedo" :selection-count="selectedShapes.length" :zoom="Math.round(scale * 100)"
@@ -25,7 +26,7 @@
       @toggle-grid="toggleGrid" @toggle-snap="toggleSnap" @toggle-dark="toggleDark" @align="alignSelected" @distribute="distributeSelected"
       @group="groupSelected" @ungroup="ungroupSelected" @settings="settingsOpen = true"
       @wire-numbering="numberingDialogOpen = true" @wire-table="wireTableDialogOpen = true" @toggle-wire-labels="toggleWireLabels"
-      @device-table="deviceTableDialogOpen = true" />
+      @device-table="deviceTableDialogOpen = true" @device-numbering="deviceNumberingDialogOpen = true" />
 
     <div class="workspace">
       <q-splitter v-model="splitLeft" :limits="[12, 45]" :dark="isDarkTheme" class="workspace-splitter">
@@ -109,6 +110,10 @@
     <WireNumberingDialog v-model="numberingDialogOpen" :dark="isDarkTheme" :state="wireNumbering"
       :selection-count="selectedShapes.filter((s) => s.type === 'wire').length"
       :active-layer-name="activeLayerName" @apply="applyWireNumbering" />
+
+    <DeviceNumberingDialog v-model="deviceNumberingDialogOpen" :dark="isDarkTheme" :state="deviceNumbering"
+      :selection-count="devices.length"
+      :active-layer-name="activeLayerName" @apply="applyDeviceNumbering" />
 
     <DeviceTableDialog v-model="deviceTableDialogOpen" :devices="devices"
       :device-instances="getDeviceInstances"
@@ -360,9 +365,16 @@ import {
   normalizeMatcher,
   numberWires,
 } from './WireNumbering.js';
+import {
+  createDeviceNumberingState,
+  normalizeDeviceSettings,
+  normalizeDeviceProfiles,
+  markDevices,
+} from './DeviceNumbering.js';
 import { buildWireTable, filterRows, sortRows, groupRows, collectNetPrefixes } from './WireTable.js';
 import { computeWorldLabelAnchors } from './WireLabelLayout.js';
 import WireNumberingDialog from 'components/WireNumberingDialog.vue';
+import DeviceNumberingDialog from 'components/DeviceNumberingDialog.vue';
 import WireTableDialog from 'components/WireTableDialog.vue';
 import DeviceTableDialog from 'components/DeviceTableDialog.vue';
 import {
@@ -444,6 +456,9 @@ const pendingWireActive = ref(false);
 // Подсистема нумерации проводов
 const wireNumbering = ref(createWireNumberingState());
 const numberingDialogOpen = ref(false);
+// Подсистема маркировки аппаратов
+const deviceNumbering = ref(createDeviceNumberingState());
+const deviceNumberingDialogOpen = ref(false);
 const wireTableDialogOpen = ref(false);
 const deviceTableDialogOpen = ref(false);
 const tableSelectedIds = ref([]);
@@ -654,6 +669,7 @@ function snapshot() {
     devices: deviceManager.toJSON(),
     activeLayerId: activeLayerId.value,
     wireNumbering: wireNumbering.value,
+    deviceNumbering: deviceNumbering.value,
   });
 }
 
@@ -692,6 +708,7 @@ function applySnapshot(serialized) {
   devices.value = Array.isArray(data.devices) ? data.devices.map(normalizeDevice) : [];
   activeLayerId.value = data.activeLayerId || layers.value[0].id;
   wireNumbering.value = createWireNumberingState(data.wireNumbering || {});
+  deviceNumbering.value = createDeviceNumberingState(data.deviceNumbering || {});
   recomputeIds();
   recomputeWireNets();
   setSelection([]);
@@ -1748,6 +1765,82 @@ function clearNumbersSelected() {
   clearNumbersForIds(ids);
 }
 
+
+
+// ===========================================================================
+// Маркировка аппаратов (БЦО)
+// ===========================================================================
+function applyDeviceNumbering(payload = {}) {
+  const settings = normalizeDeviceSettings(payload.settings || deviceNumbering.value.settings);
+  const profiles = normalizeDeviceProfiles(payload.profiles || deviceNumbering.value.profiles);
+  const scope = payload.scope || settings.scope || 'all';
+  const activeLayer = layers.value.find((l) => l.id === activeLayerId.value);
+
+  // Подготавливаем устройства с дополнительными полями для маркировки
+  const devicesWithMeta = devices.value.map((d) => {
+    const instances = getDeviceInstances(d.deviceId);
+    const template = getDeviceTemplate(d.templateId);
+    // Вычисляем центр масс для сортировки
+    let cx = 0, cy = 0;
+    if (instances.length) {
+      for (const inst of instances) {
+        cx += inst.x || 0;
+        cy += inst.y || 0;
+      }
+      cx /= instances.length;
+      cy /= instances.length;
+    }
+    return {
+      ...d,
+      _x: cx,
+      _y: cy,
+      _layerId: activeLayer?.id || '',
+      _layerName: activeLayer?.name || '',
+      _template: template,
+      _templateName: template?.name || '',
+    };
+  });
+
+  if (!devicesWithMeta.length) {
+    notify('\u0412 \u043f\u0440\u043e\u0435\u043a\u0442\u0435 \u043d\u0435\u0442 \u0430\u043f\u043f\u0430\u0440\u0430\u0442\u043e\u0432', 'warning');
+    return;
+  }
+
+  pushHistory();
+  deviceNumbering.value.settings = settings;
+  deviceNumbering.value.profiles = profiles;
+
+  const result = markDevices({
+    devices: devicesWithMeta,
+    settings,
+    profiles,
+    scope,
+    selectedIds: selectedShapes.value
+      .filter((s) => s.deviceId)
+      .map((s) => s.deviceId)
+      .filter(Boolean),
+    activeLayerId: activeLayerId.value,
+  });
+
+  // Применяем назначения
+  const deviceById = new Map(devices.value.map((d) => [d.deviceId, d]));
+  for (const assignment of result.assignments) {
+    const device = deviceById.get(assignment.deviceId);
+    if (!device) continue;
+    device.bco = assignment.bco;
+    syncDeviceToInstances(device);
+  }
+
+  deviceNumberingDialogOpen.value = false;
+  scheduleRender();
+
+  if (result.conflicts.length) {
+    notify('\u041c\u0430\u0440\u043a\u0438\u0440\u043e\u0432\u043a\u0430 \u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d\u0430, \u043a\u043e\u043d\u0444\u043b\u0438\u043a\u0442\u043e\u0432: ' + result.conflicts.length, 'warning');
+  } else {
+    notify('\u041f\u0440\u043e\u043c\u0430\u0440\u043a\u0438\u0440\u043e\u0432\u0430\u043d\u043e \u0430\u043f\u043f\u0430\u0440\u0430\u0442\u043e\u0432: ' + result.processed, 'positive');
+  }
+}
+
 function setWireNumber(wireId, value) {
   const wire = layerManager.getShapeById(wireId);
   if (!wire || wire.type !== 'wire') return;
@@ -2186,6 +2279,7 @@ function buildProjectData() {
     groups: groupManager.toJSON(),
     devices: deviceManager.toJSON(),
     wireNumbering: JSON.parse(JSON.stringify(wireNumbering.value)),
+    deviceNumbering: JSON.parse(JSON.stringify(deviceNumbering.value)),
     view: { panX: panX.value, panY: panY.value, scale: scale.value },
     library: {
       ...getLibrarySnapshot(),
@@ -2307,13 +2401,14 @@ function seedDemo() {
 }
 
 function newProject() {
-  if (!window.confirm('Создать новую схему? Текущая будет очищена.')) return;
+  if (!window.confirm('\u0421\u043e\u0437\u0434\u0430\u0442\u044c \u043d\u043e\u0432\u0443\u044e \u0441\u0445\u0435\u043c\u0443? \u0422\u0435\u043a\u0443\u0449\u0430\u044f \u0431\u0443\u0434\u0435\u0442 \u043e\u0447\u0438\u0449\u0435\u043d\u0430.')) return;
   pushHistory();
-  layers.value = [makeLayer('layer_1', 'Слой 1')];
-  activeLayerId.value = 'layer_1';
+  layers.value = [makeLayer('\u043b\u0430\u0439\u043d_1', '\u0421\u043b\u043e\u0439 1')];
+  activeLayerId.value = '\u043b\u0430\u0439\u043d_1';
   groups.value = [];
   devices.value = [];
   wireNumbering.value = createWireNumberingState();
+  deviceNumbering.value = createDeviceNumberingState();
   tableSelectedIds.value = [];
   deviceTableDialogOpen.value = false;
   setSelection([]);
