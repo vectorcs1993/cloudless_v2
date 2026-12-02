@@ -34,13 +34,15 @@
       </q-card-section>
 
       <q-card-actions align="right">
-        <q-btn flat label="Закрыть" v-close-popup />
+        <PanelButton label="Закрыть" v-close-popup />
       </q-card-actions>
     </q-card>
   </q-dialog>
 </template>
 
 <script setup>
+import PanelButton from './PanelButton.vue';
+
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   device: { type: Object, default: null },

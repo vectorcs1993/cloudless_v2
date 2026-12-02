@@ -14,25 +14,25 @@
       <q-separator />
 
       <q-card-section class="wire-toolbar col-auto">
-        <q-input :dark="dark" dense outlined v-model="search" label="Поиск по номеру / устройству" class="search-input"
+        <PanelInput :dark="dark" v-model="search" label="Поиск по номеру / устройству" class="search-input"
           clearable @update:model-value="(v) => updateTable({ search: v || '' })">
           <template v-slot:prepend><q-icon name="search" /></template>
-        </q-input>
+        </PanelInput>
         <q-select :dark="dark" dense outlined v-model="status" :options="statusOptions"
           option-label="label" option-value="value" emit-value map-options label="Статус"
           class="filter-select" @update:model-value="(v) => updateTable({ filters: { ...(tableState?.filters || {}), status: v } })" />
         <q-select :dark="dark" dense outlined v-model="groupBy" :options="groupOptions"
           option-label="label" option-value="value" emit-value map-options label="Группировка"
           class="filter-select" @update:model-value="(v) => updateTable({ groupBy: v })" />
-        <q-btn dense outline color="primary" icon="format_list_numbered" label="Нумеровать"
+        <PanelButton icon="format_list_numbered" label="Нумеровать"
           :disable="!selected.length" @click="$emit('renumber', selected)" />
-        <q-btn dense outline color="secondary" icon="backspace" label="Очистить"
+        <PanelButton icon="backspace" label="Очистить" color="secondary"
           :disable="!selected.length" @click="$emit('clear', selected)" />
-        <q-btn dense outline color="warning" icon="merge" label="В общий узел"
+        <PanelButton icon="merge" label="В общий узел" color="warning"
           :disable="!selected.length" @click="$emit('merge', selected)" />
-        <q-btn dense outline color="warning" icon="call_split" label="Разъединить"
+        <PanelButton icon="call_split" label="Разъединить" color="warning"
           :disable="!selected.length" @click="$emit('split', selected)" />
-        <q-btn dense outline icon="file_download" label="CSV" @click="$emit('export-csv')" />
+        <PanelButton icon="file_download" label="CSV" @click="$emit('export-csv')" />
         <q-btn dense flat icon="view_column" title="Колонки">
           <q-menu>
             <q-list dense style="min-width: 180px">
@@ -134,7 +134,7 @@
       <q-card-actions align="right" class="table-foot col-auto">
         <span class="selection-info">Выбрано строк: {{ selected.length }}</span>
         <q-space />
-        <q-btn flat label="Закрыть" @click="$emit('update:modelValue', false)" />
+        <PanelButton label="Закрыть" @click="$emit('update:modelValue', false)" />
       </q-card-actions>
     </q-card>
   </q-dialog>
@@ -143,6 +143,8 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { STATUS_LABELS } from '../pages/WireTable.js';
+import PanelButton from './PanelButton.vue';
+import PanelInput from './PanelInput.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

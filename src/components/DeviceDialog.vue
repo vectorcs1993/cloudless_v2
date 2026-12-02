@@ -18,12 +18,12 @@
           label="Шаблон аппарата" clearable>
         </q-select>
 
-        <q-input v-model="bco" :dark="dark" dense outlined autofocus
+        <PanelInput v-model="bco" :dark="dark" autofocus
           :label="mode === 'rename' ? 'Новое БЦО' : 'БЦО'"
           :hint="mode === 'rename' ? 'Позиционное обозначение' : 'Позиционное обозначение, например KM1'"
           :autofocus="mode !== 'create-template-select'"
           @keyup.enter="confirm" />
-        <q-input v-model="name" :dark="dark" dense outlined label="Наименование"
+        <PanelInput v-model="name" :dark="dark" label="Наименование"
           :autofocus="mode === 'create-template-select'"
           @keyup.enter="confirm" />
         <q-checkbox v-if="mode === 'create'" v-model="placeAll" :dark="dark"
@@ -32,8 +32,8 @@
       </q-card-section>
 
       <q-card-actions align="right">
-        <q-btn flat label="Отмена" v-close-popup />
-        <q-btn color="primary" :label="mode === 'create-template-select' ? 'Далее' : 'OK'" @click="confirm" />
+        <PanelButton label="Отмена" v-close-popup />
+        <PanelButton :label="mode === 'create-template-select' ? 'Далее' : 'OK'" @click="confirm" />
       </q-card-actions>
     </q-card>
   </q-dialog>
@@ -42,6 +42,8 @@
 <script setup>
 import { ref, watch, computed } from 'vue';
 import { getAllDeviceTemplates } from '../pages/DeviceLibrary.js';
+import PanelButton from './PanelButton.vue';
+import PanelInput from './PanelInput.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

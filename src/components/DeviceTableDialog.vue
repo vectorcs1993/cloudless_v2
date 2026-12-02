@@ -13,25 +13,25 @@
 
       <!-- Панель инструментов -->
       <q-card-section class="device-toolbar col-auto">
-        <q-input v-model="search" label="Поиск по БЦО / названию" class="search-input"
+        <PanelInput v-model="search" label="Поиск по БЦО / названию" class="search-input"
           clearable>
           <template #prepend><q-icon name="search" /></template>
-        </q-input>
+        </PanelInput>
 
         <q-select v-model="activeFilter" :options="categoryOptions"
           option-label="label" option-value="value" emit-value map-options label="Категория"
           class="filter-select" />
 
-        <q-btn dense outline color="primary" icon="add" label="Добавить"
+        <PanelButton icon="add" label="Добавить"
           @click="$emit('create-device')" />
 
-        <q-btn dense outline color="secondary" icon="delete" label="Удалить выбранные"
+        <PanelButton icon="delete" label="Удалить выбранные" color="secondary"
           :disable="!selected.length" @click="$emit('delete-selected', selected)" />
 
-        <q-btn dense outline color="info" icon="content_copy" label="Выделить части"
+        <PanelButton icon="content_copy" label="Выделить части" color="info"
           :disable="!selected.length" @click="$emit('select-parts', selected)" />
 
-        <q-btn dense outline icon="file_download" label="CSV" @click="exportCSV" />
+        <PanelButton icon="file_download" label="CSV" @click="exportCSV" />
 
         <q-btn dense flat icon="view_column" title="Колонки">
           <q-menu>
@@ -127,6 +127,8 @@
 <script setup>
 import { ref, computed } from 'vue';
 import { getAllDeviceTemplates } from '../pages/DeviceLibrary.js';
+import PanelButton from './PanelButton.vue';
+import PanelInput from './PanelInput.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

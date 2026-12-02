@@ -22,15 +22,15 @@
             option-label="label" option-value="value" emit-value map-options label="Конфликты" />
           <q-select :dark="dark" dense outlined v-model="settings.scope" :options="scopeOptions"
             option-label="label" option-value="value" emit-value map-options label="Область" />
-          <q-input :dark="dark" dense outlined type="number" v-model.number="settings.start" label="Начальный номер" />
-          <q-input :dark="dark" dense outlined type="number" v-model.number="settings.step" label="Шаг" />
-          <q-input :dark="dark" dense outlined type="number" v-model.number="settings.padding" label="Ширина (нули)" />
-          <q-input :dark="dark" dense outlined v-model="settings.prefix" label="Префикс" />
-          <q-input :dark="dark" dense outlined v-model="settings.suffix" label="Суффикс" />
-          <q-input :dark="dark" dense outlined v-model="settings.separator" label="Разделитель" />
-          <q-input :dark="dark" dense outlined v-model="settings.template" label="Шаблон"
+          <PanelInput :dark="dark" type="number" v-model.number="settings.start" label="Начальный номер" />
+          <PanelInput :dark="dark" type="number" v-model.number="settings.step" label="Шаг" />
+          <PanelInput :dark="dark" type="number" v-model.number="settings.padding" label="Ширина (нули)" />
+          <PanelInput :dark="dark" v-model="settings.prefix" label="Префикс" />
+          <PanelInput :dark="dark" v-model="settings.suffix" label="Суффикс" />
+          <PanelInput :dark="dark" v-model="settings.separator" label="Разделитель" />
+          <PanelInput :dark="dark" v-model="settings.template" label="Шаблон"
             :error="!templateValid" :error-message="templateError" />
-          <q-input :dark="dark" dense outlined type="number" v-model.number="settings.fontSize" label="Размер шрифта" />
+          <PanelInput :dark="dark" type="number" v-model.number="settings.fontSize" label="Размер шрифта" />
         </div>
         <div class="toggles">
           <q-toggle :dark="dark" v-model="settings.preserveExisting" label="Сохранять существующие номера" />
@@ -54,8 +54,8 @@
       <q-separator />
 
       <q-card-actions align="right">
-        <q-btn flat label="Отмена" @click="$emit('update:modelValue', false)" />
-        <q-btn color="primary" icon="play_arrow" label="Применить" @click="apply" />
+        <PanelButton label="Отмена" @click="$emit('update:modelValue', false)" />
+        <PanelButton icon="play_arrow" label="Применить" @click="apply" />
       </q-card-actions>
     </q-card>
   </q-dialog>
@@ -72,6 +72,8 @@ import {
   previewNumber,
   validateTemplate,
 } from '../pages/WireNumbering.js';
+import PanelButton from './PanelButton.vue';
+import PanelInput from './PanelInput.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

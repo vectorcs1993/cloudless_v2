@@ -8,9 +8,9 @@
     </div>
 
     <div class="search-row">
-      <q-input :dark="dark" dense outlined clearable v-model="search" placeholder="Поиск элементов" :title="getLayerTooltip('search')">
+      <PanelInput :dark="dark" clearable v-model="search" placeholder="Поиск элементов" :title="getLayerTooltip('search')">
         <template #prepend><q-icon name="search" size="15px" /></template>
-      </q-input>
+      </PanelInput>
     </div>
 
     <div class="tree-wrap">
@@ -58,7 +58,7 @@
     </div>
 
     <div v-if="activeLayer" class="layer-rename">
-      <q-input :dark="dark" dense outlined label="Имя активного слоя" :model-value="activeLayer.name"
+      <PanelInput :dark="dark" label="Имя активного слоя" :model-value="activeLayer.name"
         @update:model-value="(v) => $emit('rename', activeLayer.id, v)" />
     </div>
   </div>
@@ -69,6 +69,7 @@ import { computed, ref, watch } from 'vue';
 import { getDefinition } from '../pages/ComponentLibrary.js';
 import { SHAPE_TYPES } from '../pages/ShapeLibrary.js';
 import { getLayerTooltip } from './Tooltips';
+import PanelInput from './PanelInput.vue';
 
 const props = defineProps({
   layers: { type: Array, default: () => [] },

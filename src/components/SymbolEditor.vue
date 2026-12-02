@@ -35,9 +35,9 @@
           <q-tooltip>{{ maximized ? 'Обычный режим' : 'Полный экран' }}</q-tooltip>
         </q-btn>
         <q-separator vertical inset />
-        <q-btn v-if="canReset" outline color="warning" icon="restore" label="Сбросить к оригиналу" @click="onReset" />
-        <q-btn flat label="Отмена" @click="close" />
-        <q-btn color="primary" icon="save" label="Сохранить" @click="onSave" />
+        <PanelButton v-if="canReset" icon="restore" label="Сбросить к оригиналу" color="warning" @click="onReset" />
+        <PanelButton label="Отмена" @click="close" />
+        <PanelButton icon="save" label="Сохранить" @click="onSave" />
       </div>
 
       <!-- ============================== Тело =============================== -->
@@ -59,7 +59,7 @@
 
         <!-- Холст -->
         <div ref="canvasHost" class="sym-editor__canvas">
-          <q-input v-if="textInput.open" v-model="textInput.value" class="sym-text-input" dense outlined
+          <PanelInput v-if="textInput.open" v-model="textInput.value" class="sym-text-input" dense outlined
             :dark="dark" autofocus label="Текст" :style="textInputStyle"
             @keydown.enter.prevent="commitText" @keydown.esc.prevent="cancelText" @blur="commitText" />
         </div>
@@ -76,14 +76,14 @@
           <!-- Метаданные -->
           <div class="prop-section">
             <div class="prop-title">Символ</div>
-            <q-input dense outlined :dark="dark" label="Название" :model-value="metaView.name"
+            <PanelInput dense outlined :dark="dark" label="Название" :model-value="metaView.name"
               @focus="beginFieldEdit" @blur="endFieldEdit"
               @update:model-value="(v) => setMeta('name', v)" />
             <div class="prop-row">
-              <q-input dense outlined :dark="dark" label="Префикс" :model-value="metaView.prefix"
+              <PanelInput dense outlined :dark="dark" label="Префикс" :model-value="metaView.prefix"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setMeta('prefix', v)" />
-              <q-input dense outlined :dark="dark" label="BCO" :model-value="metaView.defaultBcoPrefix"
+              <PanelInput dense outlined :dark="dark" label="BCO" :model-value="metaView.defaultBcoPrefix"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setMeta('defaultBcoPrefix', v)" />
             </div>
@@ -91,7 +91,7 @@
               :options="catOptions" emit-value map-options
               @update:model-value="(v) => setMetaDiscrete('cat', v)" />
             <div class="prop-row">
-              <q-input dense outlined :dark="dark" type="number" label="labelY" :model-value="metaView.labelY"
+              <PanelInput dense outlined :dark="dark" type="number" label="labelY" :model-value="metaView.labelY"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setMetaNumber('labelY', v)" />
               <div class="prop-mono prop-mono--inline">sym: {{ metaView.symbolId || '—' }}</div>
@@ -105,10 +105,10 @@
               <q-select dense outlined :dark="dark" label="Режим" :model-value="vbView.mode"
                 :options="vbModeOptions" emit-value map-options
                 @update:model-value="setVbMode" />
-              <q-btn outline dense color="primary" label="Авто" @click="autoVb" />
+              <PanelButton label="Авто" @click="autoVb" />
             </div>
             <div v-if="vbView.mode === 'manual'" class="prop-grid prop-grid--2">
-              <q-input v-for="f in ['x', 'y', 'w', 'h']" :key="f" dense outlined :dark="dark" type="number" :label="f.toUpperCase()"
+              <PanelInput v-for="f in ['x', 'y', 'w', 'h']" :key="f" dense outlined :dark="dark" type="number" :label="f.toUpperCase()"
                 :model-value="vbView.vb[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setVbNumber(f, v)" />
             </div>
@@ -121,9 +121,9 @@
           <div class="prop-section">
             <div class="prop-title">Сетка и привязки</div>
             <div class="prop-row">
-              <q-input dense outlined :dark="dark" type="number" label="Шаг сетки" :model-value="gridStep"
+              <PanelInput dense outlined :dark="dark" type="number" label="Шаг сетки" :model-value="gridStep"
                 @update:model-value="setGridStep" />
-              <q-input dense outlined :dark="dark" type="number" label="Шаг привязки" :model-value="snapStep"
+              <PanelInput dense outlined :dark="dark" type="number" label="Шаг привязки" :model-value="snapStep"
                 @update:model-value="setSnapStep" />
             </div>
             <q-toggle dense :dark="dark" label="Показать сетку" :model-value="showGrid" @update:model-value="setShowGrid" />
@@ -147,7 +147,7 @@
             <div v-if="pinError" class="prop-error">{{ pinError }}</div>
             <div v-for="(pin, idx) in pinsList" :key="idx" class="pin-row" :class="{ 'pin-row--sel': isPinSelected(pin) }">
               <div class="pin-row__head">
-                <q-input dense outlined :dark="dark" label="Имя" :model-value="pin.name" class="pin-row__name"
+                <PanelInput dense outlined :dark="dark" label="Имя" :model-value="pin.name" class="pin-row__name"
                   @focus="beginFieldEdit" @blur="endFieldEdit"
                   @update:model-value="(v) => onPinNameInput(pin, v)" />
                 <q-btn flat dense round size="sm" icon="my_location" @click="controller?.selectPin(pin.name)">
@@ -158,16 +158,16 @@
                 </q-btn>
               </div>
               <div class="prop-grid prop-grid--4">
-                <q-input dense outlined :dark="dark" type="number" label="X" :model-value="pin.x"
+                <PanelInput dense outlined :dark="dark" type="number" label="X" :model-value="pin.x"
                   @focus="beginFieldEdit" @blur="endFieldEdit"
                   @update:model-value="(v) => onPinCoord(pin, 'x', v)" />
-                <q-input dense outlined :dark="dark" type="number" label="Y" :model-value="pin.y"
+                <PanelInput dense outlined :dark="dark" type="number" label="Y" :model-value="pin.y"
                   @focus="beginFieldEdit" @blur="endFieldEdit"
                   @update:model-value="(v) => onPinCoord(pin, 'y', v)" />
-                <q-input dense outlined :dark="dark" type="number" label="ΔX" :model-value="pin.labelDx"
+                <PanelInput dense outlined :dark="dark" type="number" label="ΔX" :model-value="pin.labelDx"
                   @focus="beginFieldEdit" @blur="endFieldEdit"
                   @update:model-value="(v) => onPinCoord(pin, 'labelDx', v)" />
-                <q-input dense outlined :dark="dark" type="number" label="ΔY" :model-value="pin.labelDy"
+                <PanelInput dense outlined :dark="dark" type="number" label="ΔY" :model-value="pin.labelDy"
                   @focus="beginFieldEdit" @blur="endFieldEdit"
                   @update:model-value="(v) => onPinCoord(pin, 'labelDy', v)" />
               </div>
@@ -179,24 +179,24 @@
           <div v-if="selectedElement" class="prop-section">
             <div class="prop-title">Примитив: {{ typeLabel(selectedElement.type) }}</div>
             <div class="prop-row">
-              <q-input dense outlined :dark="dark" type="number" label="Поворот°" :model-value="selectedElement.rotation || 0"
+              <PanelInput dense outlined :dark="dark" type="number" label="Поворот°" :model-value="selectedElement.rotation || 0"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setElNumber('rotation', v)" />
-              <q-btn outline dense icon="flip_to_front" label="Вперёд" @click="controller?.bringSelectionToFront()" />
-              <q-btn outline dense icon="flip_to_back" label="Назад" @click="controller?.sendSelectionToBack()" />
+              <PanelButton icon="flip_to_front" label="Вперёд" @click="controller?.bringSelectionToFront()" />
+              <PanelButton icon="flip_to_back" label="Назад" @click="controller?.sendSelectionToBack()" />
             </div>
 
             <div v-if="selectedElement.type === 'line'" class="prop-grid prop-grid--4">
-              <q-input v-for="f in ['x1', 'y1', 'x2', 'y2']" :key="f" dense outlined :dark="dark" type="number" :label="f.toUpperCase()"
+              <PanelInput v-for="f in ['x1', 'y1', 'x2', 'y2']" :key="f" dense outlined :dark="dark" type="number" :label="f.toUpperCase()"
                 :model-value="selectedElement[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setElNumber(f, v)" />
             </div>
 
             <div v-else-if="selectedElement.type === 'rect'" class="prop-grid prop-grid--4">
-              <q-input v-for="f in ['x', 'y', 'w', 'h']" :key="f" dense outlined :dark="dark" type="number" :label="f.toUpperCase()"
+              <PanelInput v-for="f in ['x', 'y', 'w', 'h']" :key="f" dense outlined :dark="dark" type="number" :label="f.toUpperCase()"
                 :model-value="selectedElement[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setElNumber(f, v)" />
-              <q-input dense outlined :dark="dark" type="number" label="RX" :model-value="selectedElement.rx"
+              <PanelInput dense outlined :dark="dark" type="number" label="RX" :model-value="selectedElement.rx"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setElNumber('rx', v)" />
               <q-toggle dense :dark="dark" label="Заливка" :model-value="!!selectedElement.filled"
@@ -204,7 +204,7 @@
             </div>
 
             <div v-else-if="selectedElement.type === 'circle'" class="prop-grid prop-grid--4">
-              <q-input v-for="f in ['cx', 'cy', 'r']" :key="f" dense outlined :dark="dark" type="number" :label="f.toUpperCase()"
+              <PanelInput v-for="f in ['cx', 'cy', 'r']" :key="f" dense outlined :dark="dark" type="number" :label="f.toUpperCase()"
                 :model-value="selectedElement[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setElNumber(f, v)" />
               <q-toggle dense :dark="dark" label="Заливка" :model-value="!!selectedElement.filled"
@@ -212,7 +212,7 @@
             </div>
 
             <div v-else-if="selectedElement.type === 'ellipse'" class="prop-grid prop-grid--4">
-              <q-input v-for="f in ['cx', 'cy', 'rx', 'ry']" :key="f" dense outlined :dark="dark" type="number" :label="f.toUpperCase()"
+              <PanelInput v-for="f in ['cx', 'cy', 'rx', 'ry']" :key="f" dense outlined :dark="dark" type="number" :label="f.toUpperCase()"
                 :model-value="selectedElement[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setElNumber(f, v)" />
               <q-toggle dense :dark="dark" label="Заливка" :model-value="!!selectedElement.filled"
@@ -228,25 +228,25 @@
             </div>
 
             <div v-else-if="selectedElement.type === 'text'" class="prop-grid prop-grid--2">
-              <q-input dense outlined :dark="dark" type="number" label="X" :model-value="selectedElement.x"
+              <PanelInput dense outlined :dark="dark" type="number" label="X" :model-value="selectedElement.x"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setElNumber('x', v)" />
-              <q-input dense outlined :dark="dark" type="number" label="Y" :model-value="selectedElement.y"
+              <PanelInput dense outlined :dark="dark" type="number" label="Y" :model-value="selectedElement.y"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setElNumber('y', v)" />
-              <q-input dense outlined :dark="dark" type="number" label="Размер" :model-value="selectedElement.size"
+              <PanelInput dense outlined :dark="dark" type="number" label="Размер" :model-value="selectedElement.size"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setElNumber('size', v)" />
               <q-select dense outlined :dark="dark" label="Выравнивание" :model-value="selectedElement.anchor"
                 :options="anchorOptions" emit-value map-options
                 @update:model-value="(v) => setElFlag('anchor', v)" />
-              <q-input dense outlined :dark="dark" label="Текст" :model-value="selectedElement.text" class="prop-span-2"
+              <PanelInput dense outlined :dark="dark" label="Текст" :model-value="selectedElement.text" class="prop-span-2"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setElFlag('text', v)" />
             </div>
 
             <div v-else-if="selectedElement.type === 'path'" class="prop-grid">
-              <q-input dense outlined :dark="dark" type="textarea" autogrow label="SVG path d"
+              <PanelInput dense outlined :dark="dark" type="textarea" autogrow label="SVG path d"
                 :model-value="selectedElement.d"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setElFlag('d', v)" />
@@ -255,8 +255,8 @@
             </div>
 
             <div v-if="selection.elements.length > 0" class="prop-actions">
-              <q-btn outline dense color="primary" icon="content_copy" label="Дублировать" @click="controller?.duplicateSelection()" />
-              <q-btn outline dense color="negative" icon="delete" label="Удалить" @click="controller?.deleteSelection()" />
+              <PanelButton icon="content_copy" label="Дублировать" @click="controller?.duplicateSelection()" />
+              <PanelButton icon="delete" label="Удалить" color="negative" @click="controller?.deleteSelection()" />
             </div>
           </div>
           <div v-else class="prop-section">
@@ -289,6 +289,8 @@ import { CATEGORIES } from '../pages/ComponentLibrary.js';
 import { SymbolDocument, makeSymbolId } from '../pages/SymbolDocument.js';
 import { SymbolEditorCanvas } from '../pages/SymbolEditorCanvas.js';
 import { HistoryManager } from '../pages/HistoryManager.js';
+import PanelButton from './PanelButton.vue';
+import PanelInput from './PanelInput.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

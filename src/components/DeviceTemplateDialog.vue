@@ -13,10 +13,10 @@
       <q-card-section class="q-gutter-sm" style="max-height: 70vh; overflow-y: auto">
         <div class="row q-col-gutter-sm">
           <div class="col-8">
-            <q-input v-model="name" :dark="dark" dense outlined label="Наименование аппарата" />
+            <PanelInput v-model="name" :dark="dark" label="Наименование аппарата" />
           </div>
           <div class="col-4">
-            <q-input v-model="prefix" :dark="dark" dense outlined label="Префикс БЦО"
+            <PanelInput v-model="prefix" :dark="dark" label="Префикс БЦО"
               hint="Например KM" />
           </div>
         </div>
@@ -28,13 +28,13 @@
 
         <div class="row items-center justify-between q-mb-sm">
           <div class="text-subtitle2">Части аппарата</div>
-          <q-btn dense outline color="primary" icon="add" label="Добавить часть" @click="addPart" />
+          <PanelButton icon="add" label="Добавить часть" @click="addPart" />
         </div>
 
         <q-card v-for="(part, index) in parts" :key="part.partId" :dark="dark" flat bordered class="q-pa-sm q-mb-sm part-card">
           <div class="row q-col-gutter-sm items-center">
             <div class="col-5">
-              <q-input v-model="part.name" :dark="dark" dense outlined label="Название части" />
+              <PanelInput v-model="part.name" :dark="dark" label="Название части" />
             </div>
             <div class="col-6">
               <q-select v-model="part.symbolId" :dark="dark" dense outlined emit-value map-options
@@ -53,8 +53,8 @@
       </q-card-section>
 
       <q-card-actions align="right">
-        <q-btn flat label="Отмена" v-close-popup />
-        <q-btn color="primary" label="Сохранить" @click="save" />
+        <PanelButton label="Отмена" v-close-popup />
+        <PanelButton label="Сохранить" @click="save" />
       </q-card-actions>
     </q-card>
   </q-dialog>
@@ -68,6 +68,8 @@ import {
   updateDeviceTemplate,
   getDeviceTemplate,
 } from '../pages/DeviceLibrary.js';
+import PanelButton from './PanelButton.vue';
+import PanelInput from './PanelInput.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

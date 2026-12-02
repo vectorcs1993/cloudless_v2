@@ -32,12 +32,12 @@
 
       <div class="style-controls">
         <span class="ctrl-label">Обводка</span>
-        <q-input :dark="dark" dense outlined type="color" class="color-input" :model-value="stroke"
+        <PanelInput :dark="dark" type="color" class="color-input" :model-value="stroke"
           @update:model-value="(v) => $emit('update:stroke', v)" />
-        <q-input :dark="dark" dense outlined type="number" class="num-input" :model-value="strokeWidth" min="0.5" step="0.5"
+        <PanelInput :dark="dark" type="number" class="num-input" :model-value="strokeWidth" min="0.5" step="0.5"
           @update:model-value="(v) => $emit('update:strokeWidth', Number(v))" />
         <span class="ctrl-label">Заливка</span>
-        <q-input :dark="dark" dense outlined type="color" class="color-input" :model-value="fill === 'none' ? '#ffffff' : fill"
+        <PanelInput :dark="dark" type="color" class="color-input" :model-value="fill === 'none' ? '#ffffff' : fill"
           @update:model-value="(v) => $emit('update:fill', v)" />
         <q-btn dense flat icon="format_color_reset" :title="toolTooltips.noFill" :color="fill === 'none' ? 'primary' : undefined"
           @click="$emit('update:fill', 'none')" />
@@ -82,6 +82,7 @@
 <script setup>
 import { computed } from 'vue';
 import { getToolbarTooltip } from './Tooltips';
+import PanelInput from './PanelInput.vue';
 
 const props = defineProps({
   tool: { type: String, default: 'select' },

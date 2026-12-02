@@ -28,20 +28,17 @@
             {{ device.bco }}
             <span class="device-name">{{ device.name || deviceTemplate?.name }}</span>
           </div>
-          <q-input :dark="dark" dense outlined label="БЦО аппарата" :model-value="device.bco" @change="(v) => $emit('update-device', { bco: v })" />
-          <q-input :dark="dark" dense outlined label="Наименование аппарата" :model-value="device.name"
+          <PanelInput :dark="dark" label="БЦО аппарата" :model-value="device.bco" @change="(v) => $emit('update-device', { bco: v })" />
+          <PanelInput :dark="dark" label="Наименование аппарата" :model-value="device.name"
             @change="(v) => $emit('update-device', { name: v })" />
           <div class="muted">
             Часть: <b>{{ partName }}</b><br>
             Выводы: {{ activePins.join(', ') || 'все' }}<br>
             Экземпляров аппарата: {{ deviceInstances.length }}
           </div>
-          <div class="quick-row">
-            <q-btn dense outline color="primary" icon="add" label="Добавить часть" class="full-btn" @click="$emit('add-part')" />
-          </div>
-          <q-btn dense outline color="secondary" icon="select_all" label="Выделить все части" class="full-btn"
-            @click="$emit('select-device-parts')" />
-          <q-btn outline color="negative" icon="delete" label="Удалить аппарат" class="full-btn" @click="$emit('delete-device')" />
+          <PanelButton icon="add" label="Добавить часть" full @click="$emit('add-part')" />
+          <PanelButton icon="select_all" label="Выделить все части" color="secondary" full @click="$emit('select-device-parts')" />
+          <PanelButton icon="delete" label="Удалить аппарат" color="negative" full @click="$emit('delete-device')" />
         </template>
         <template v-else>
           <div class="info-tag">
@@ -49,9 +46,9 @@
             <span v-if="def?.isCustom" class="badge">свой</span>
             <span v-if="def?.hasOverride" class="badge warn">изменён</span>
           </div>
-          <q-input :dark="dark" dense outlined label="Обозначение" :model-value="shape.label" @update:model-value="(v) => upd('label', v)" />
+          <PanelInput :dark="dark" label="Обозначение" :model-value="shape.label" @update:model-value="(v) => upd('label', v)" />
         </template>
-        <q-input :dark="dark" dense outlined label="Номинал" :model-value="shape.value" @update:model-value="(v) => upd('value', v)" />
+        <PanelInput :dark="dark" label="Номинал" :model-value="shape.value" @update:model-value="(v) => upd('value', v)" />
         <div class="row-block">
           <span class="label">Поворот</span>
           <div class="quick-row">
@@ -65,7 +62,7 @@
           @update:model-value="(v) => upd('closed', v)" />
         <q-toggle :dark="dark" :model-value="shape.labelVisible !== false" label="Показывать подпись"
           @update:model-value="(v) => upd('labelVisible', v)" />
-        <q-btn outline color="primary" icon="edit" label="Редактировать символ" class="full-btn" :title="getPropsTooltip('edit')"
+        <PanelButton icon="edit" label="Редактировать символ" full :title="getPropsTooltip('edit')"
           @click="$emit('edit-symbol', shape.componentType)" />
         <div class="muted" :title="getPropsTooltip('componentHint')">
           Терминалов: {{ def?.pins?.length || def?.terminals?.length || 0 }}. Соединяйте кликом по терминалам.
@@ -76,36 +73,36 @@
       <template v-else-if="shape.type === 'wire'">
         <div class="info-tag">Провод</div>
         <div class="grid2">
-          <q-input :dark="dark" dense outlined label="Номер" :model-value="shape.number" @update:model-value="(v) => upd('number', v)" />
-          <q-input :dark="dark" dense outlined label="Префикс (L1, L2…)" :model-value="shape.numberPrefix"
+          <PanelInput :dark="dark" label="Номер" :model-value="shape.number" @update:model-value="(v) => upd('number', v)" />
+          <PanelInput :dark="dark" label="Префикс (L1, L2…)" :model-value="shape.numberPrefix"
             @update:model-value="(v) => upd('numberPrefix', v)" />
         </div>
         <q-toggle :dark="dark" :model-value="shape.numberLocked" label="Блокировка номера" @update:model-value="() => $emit('toggle-number-lock')" />
-        <q-btn dense outline color="primary" icon="tag" label="Присвоить номер" class="full-btn" @click="$emit('assign-number')" />
+        <PanelButton icon="tag" label="Присвоить номер" full @click="$emit('assign-number')" />
         <div class="grid2">
-          <q-btn dense outline color="secondary" icon="backspace" label="Очистить" @click="$emit('clear-number')" />
-          <q-btn dense outline color="warning" icon="lock" :label="shape.numberLocked ? 'Разблокировать' : 'Заблокировать'"
+          <PanelButton icon="backspace" label="Очистить" color="secondary" @click="$emit('clear-number')" />
+          <PanelButton icon="lock" :label="shape.numberLocked ? 'Разблокировать' : 'Заблокировать'" color="warning"
             @click="$emit('toggle-number-lock')" />
         </div>
-        <q-btn dense outline color="primary" icon="table_chart" label="Перейти к таблице" class="full-btn" @click="$emit('open-wire-table')" />
+        <PanelButton icon="table_chart" label="Перейти к таблице" full @click="$emit('open-wire-table')" />
         <div class="muted">
           Цепь: <b>{{ shape.netId || '—' }}</b><br>
           Номер цепи: <b>{{ netInfo?.number || '—' }}</b><br>
           Общий узел: <b>{{ commonNode?.name || '—' }}</b>
         </div>
         <div class="grid2">
-          <q-input :dark="dark" dense outlined type="number" label="Смещение X" :model-value="round(shape.labelOffset?.x)"
+          <PanelInput :dark="dark" type="number" label="Смещение X" :model-value="round(shape.labelOffset?.x)"
             @update:model-value="(v) => upd('labelOffset', { x: Number(v), y: shape.labelOffset?.y || 0 })" />
-          <q-input :dark="dark" dense outlined type="number" label="Смещение Y" :model-value="round(shape.labelOffset?.y)"
+          <PanelInput :dark="dark" type="number" label="Смещение Y" :model-value="round(shape.labelOffset?.y)"
             @update:model-value="(v) => upd('labelOffset', { x: shape.labelOffset?.x || 0, y: Number(v) })" />
         </div>
         <q-toggle :dark="dark" :model-value="shape.labelVisible !== false" label="Показывать подпись"
           @update:model-value="(v) => upd('labelVisible', v)" />
         <div class="grid2">
-          <q-input :dark="dark" dense outlined label="Сечение" :model-value="shape.section" @update:model-value="(v) => upd('section', v)" />
-          <q-input :dark="dark" dense outlined label="Фаза" :model-value="shape.phase" @update:model-value="(v) => upd('phase', v)" />
+          <PanelInput :dark="dark" label="Сечение" :model-value="shape.section" @update:model-value="(v) => upd('section', v)" />
+          <PanelInput :dark="dark" label="Фаза" :model-value="shape.phase" @update:model-value="(v) => upd('phase', v)" />
         </div>
-        <q-input :dark="dark" dense outlined label="Примечание" :model-value="shape.note" @update:model-value="(v) => upd('note', v)" />
+        <PanelInput :dark="dark" label="Примечание" :model-value="shape.note" @update:model-value="(v) => upd('note', v)" />
         <div class="muted">
           Провода строятся ортогонально. Двойной клик по подписи — редактирование номера.<br>
           Точки изгиба: <b>{{ waypoints.length }}</b>.
@@ -153,74 +150,74 @@
           <q-separator />
 
           <q-card-actions align="right">
-            <q-btn dense outline color="primary" icon="add" label="Добавить" @click="$emit('wp-add')" />
+            <PanelButton icon="add" label="Добавить" @click="$emit('wp-add')" />
           </q-card-actions>
         </q-card>
 
-        <q-btn dense outline color="primary" icon="link" label="Создать узел" class="full-btn" @click="$emit('create-junction')" />
+        <PanelButton icon="link" label="Создать узел" full @click="$emit('create-junction')" />
       </template>
 
       <!-- Примитивы -->
       <template v-else>
-        <q-input v-if="shape.type !== 'text'" :dark="dark" dense outlined label="Имя" :model-value="shape.name"
+        <PanelInput :dark="dark" v-if="shape.type !== 'text'" label="Имя" :model-value="shape.name"
           @update:model-value="(v) => upd('name', v)" />
 
         <template v-if="shape.type === 'line'">
           <div class="grid2">
-            <q-input :dark="dark" dense outlined type="number" label="X1" :model-value="round(shape.x1)"
+            <PanelInput :dark="dark" type="number" label="X1" :model-value="round(shape.x1)"
               @update:model-value="(v) => upd('x1', Number(v))" />
-            <q-input :dark="dark" dense outlined type="number" label="Y1" :model-value="round(shape.y1)"
+            <PanelInput :dark="dark" type="number" label="Y1" :model-value="round(shape.y1)"
               @update:model-value="(v) => upd('y1', Number(v))" />
-            <q-input :dark="dark" dense outlined type="number" label="X2" :model-value="round(shape.x2)"
+            <PanelInput :dark="dark" type="number" label="X2" :model-value="round(shape.x2)"
               @update:model-value="(v) => upd('x2', Number(v))" />
-            <q-input :dark="dark" dense outlined type="number" label="Y2" :model-value="round(shape.y2)"
+            <PanelInput :dark="dark" type="number" label="Y2" :model-value="round(shape.y2)"
               @update:model-value="(v) => upd('y2', Number(v))" />
           </div>
         </template>
 
         <template v-else-if="shape.type === 'rectangle'">
           <div class="grid2">
-            <q-input :dark="dark" dense outlined type="number" label="X" :model-value="round(shape.x)"
+            <PanelInput :dark="dark" type="number" label="X" :model-value="round(shape.x)"
               @update:model-value="(v) => upd('x', Number(v))" />
-            <q-input :dark="dark" dense outlined type="number" label="Y" :model-value="round(shape.y)"
+            <PanelInput :dark="dark" type="number" label="Y" :model-value="round(shape.y)"
               @update:model-value="(v) => upd('y', Number(v))" />
-            <q-input :dark="dark" dense outlined type="number" label="Ширина" :model-value="round(shape.width)"
+            <PanelInput :dark="dark" type="number" label="Ширина" :model-value="round(shape.width)"
               @update:model-value="(v) => upd('width', Math.max(0, Number(v)))" />
-            <q-input :dark="dark" dense outlined type="number" label="Высота" :model-value="round(shape.height)"
+            <PanelInput :dark="dark" type="number" label="Высота" :model-value="round(shape.height)"
               @update:model-value="(v) => upd('height', Math.max(0, Number(v)))" />
           </div>
         </template>
 
         <template v-else-if="shape.type === 'circle'">
           <div class="grid2">
-            <q-input :dark="dark" dense outlined type="number" label="X центра" :model-value="round(shape.x)"
+            <PanelInput :dark="dark" type="number" label="X центра" :model-value="round(shape.x)"
               @update:model-value="(v) => upd('x', Number(v))" />
-            <q-input :dark="dark" dense outlined type="number" label="Y центра" :model-value="round(shape.y)"
+            <PanelInput :dark="dark" type="number" label="Y центра" :model-value="round(shape.y)"
               @update:model-value="(v) => upd('y', Number(v))" />
-            <q-input :dark="dark" dense outlined type="number" label="Радиус" :model-value="round(shape.radius)"
+            <PanelInput :dark="dark" type="number" label="Радиус" :model-value="round(shape.radius)"
               @update:model-value="(v) => upd('radius', Math.max(0, Number(v)))" />
           </div>
         </template>
 
         <template v-else-if="shape.type === 'ellipse'">
           <div class="grid2">
-            <q-input :dark="dark" dense outlined type="number" label="X центра" :model-value="round(shape.x)"
+            <PanelInput :dark="dark" type="number" label="X центра" :model-value="round(shape.x)"
               @update:model-value="(v) => upd('x', Number(v))" />
-            <q-input :dark="dark" dense outlined type="number" label="Y центра" :model-value="round(shape.y)"
+            <PanelInput :dark="dark" type="number" label="Y центра" :model-value="round(shape.y)"
               @update:model-value="(v) => upd('y', Number(v))" />
-            <q-input :dark="dark" dense outlined type="number" label="RX" :model-value="round(shape.rx)"
+            <PanelInput :dark="dark" type="number" label="RX" :model-value="round(shape.rx)"
               @update:model-value="(v) => upd('rx', Math.max(0, Number(v)))" />
-            <q-input :dark="dark" dense outlined type="number" label="RY" :model-value="round(shape.ry)"
+            <PanelInput :dark="dark" type="number" label="RY" :model-value="round(shape.ry)"
               @update:model-value="(v) => upd('ry', Math.max(0, Number(v)))" />
           </div>
         </template>
 
         <template v-else-if="shape.type === 'text'">
-          <q-input :dark="dark" dense outlined type="textarea" label="Текст" :model-value="shape.text" @update:model-value="(v) => upd('text', v)" />
+          <PanelInput :dark="dark" type="textarea" label="Текст" :model-value="shape.text" @update:model-value="(v) => upd('text', v)" />
           <div class="grid2">
-            <q-input :dark="dark" dense outlined type="number" label="Размер" :model-value="round(shape.fontSize)"
+            <PanelInput :dark="dark" type="number" label="Размер" :model-value="round(shape.fontSize)"
               @update:model-value="(v) => upd('fontSize', Math.max(1, Number(v)))" />
-            <q-input :dark="dark" dense outlined label="Шрифт" :model-value="shape.fontFamily" @update:model-value="(v) => upd('fontFamily', v)" />
+            <PanelInput :dark="dark" label="Шрифт" :model-value="shape.fontFamily" @update:model-value="(v) => upd('fontFamily', v)" />
           </div>
         </template>
 
@@ -240,16 +237,16 @@
         </div>
 
         <div class="grid2">
-          <q-input :dark="dark" dense outlined type="color" label="Обводка" :model-value="shape.stroke"
+          <PanelInput :dark="dark" type="color" label="Обводка" :model-value="shape.stroke"
             @update:model-value="(v) => upd('stroke', v)" />
-          <q-input :dark="dark" dense outlined type="number" label="Толщина" step="0.5" min="0.5" :model-value="round(shape.strokeWidth)"
+          <PanelInput :dark="dark" type="number" label="Толщина" step="0.5" min="0.5" :model-value="round(shape.strokeWidth)"
             @update:model-value="(v) => upd('strokeWidth', Math.max(0.5, Number(v)))" />
         </div>
 
         <div v-if="supportsFill" class="row-block">
           <span class="label">Заливка</span>
           <div class="quick-row">
-            <q-input :dark="dark" dense outlined type="color" class="fill-input" :model-value="shape.fill === 'none' ? '#ffffff' : shape.fill"
+            <PanelInput :dark="dark" type="color" class="fill-input" :model-value="shape.fill === 'none' ? '#ffffff' : shape.fill"
               @update:model-value="(v) => upd('fill', v)" />
             <q-btn dense flat icon="format_color_reset" :title="getPropsTooltip('noFill')" :color="shape.fill === 'none' ? 'primary' : undefined"
               @click="upd('fill', 'none')" />
@@ -258,10 +255,10 @@
       </template>
 
       <div class="props-actions">
-        <q-btn dense outline icon="content_copy" label="Дублировать" :title="getPropsTooltip('duplicate')" @click="$emit('duplicate')" />
-        <q-btn dense outline icon="vertical_align_top" label="На передний план" :title="getPropsTooltip('bringFront')"
+        <PanelButton icon="content_copy" label="Дублировать" :title="getPropsTooltip('duplicate')" @click="$emit('duplicate')" />
+        <PanelButton icon="vertical_align_top" label="На передний план" :title="getPropsTooltip('bringFront')"
           @click="$emit('bring-front')" />
-        <q-btn dense outline icon="vertical_align_bottom" label="На задний план" :title="getPropsTooltip('sendBack')" @click="$emit('send-back')" />
+        <PanelButton icon="vertical_align_bottom" label="На задний план" :title="getPropsTooltip('sendBack')" @click="$emit('send-back')" />
       </div>
     </div>
   </div>
@@ -272,6 +269,8 @@ import { computed } from 'vue';
 import { SHAPE_TYPES } from '../pages/ShapeLibrary.js';
 import { getDefinition } from '../pages/ComponentLibrary.js';
 import { getPropsTooltip } from './Tooltips';
+import PanelButton from './PanelButton.vue';
+import PanelInput from './PanelInput.vue';
 
 const props = defineProps({
   shape: { type: Object, default: null },

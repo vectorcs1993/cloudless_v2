@@ -22,12 +22,12 @@
             option-label="label" option-value="value" emit-value map-options label="Конфликты" />
           <q-select :dark="dark" dense outlined v-model="settings.scope" :options="scopeOptions"
             option-label="label" option-value="value" emit-value map-options label="Область" />
-          <q-input :dark="dark" dense outlined type="number" v-model.number="settings.start" label="Начальный номер" />
-          <q-input :dark="dark" dense outlined type="number" v-model.number="settings.step" label="Шаг" />
-          <q-input :dark="dark" dense outlined type="number" v-model.number="settings.padding" label="Ширина (нули)" />
-          <q-input :dark="dark" dense outlined v-model="settings.prefix" label="Префикс по умолчанию" />
-          <q-input :dark="dark" dense outlined v-model="settings.suffix" label="Суффикс" />
-          <q-input :dark="dark" dense outlined v-model="settings.template" label="Шаблон БЦО"
+          <PanelInput :dark="dark" type="number" v-model.number="settings.start" label="Начальный номер" />
+          <PanelInput :dark="dark" type="number" v-model.number="settings.step" label="Шаг" />
+          <PanelInput :dark="dark" type="number" v-model.number="settings.padding" label="Ширина (нули)" />
+          <PanelInput :dark="dark" v-model="settings.prefix" label="Префикс по умолчанию" />
+          <PanelInput :dark="dark" v-model="settings.suffix" label="Суффикс" />
+          <PanelInput :dark="dark" v-model="settings.template" label="Шаблон БЦО"
             :error="!templateValid" :error-message="templateError" />
         </div>
         <div class="toggles">
@@ -47,8 +47,8 @@
       <q-separator />
 
       <q-card-actions align="right">
-        <q-btn flat label="Отмена" @click="$emit('update:modelValue', false)" />
-        <q-btn color="primary" icon="play_arrow" label="Применить" @click="apply" />
+        <PanelButton label="Отмена" @click="$emit('update:modelValue', false)" />
+        <PanelButton icon="play_arrow" label="Применить" @click="apply" />
       </q-card-actions>
     </q-card>
   </q-dialog>
@@ -65,6 +65,8 @@ import {
   previewDeviceNumber,
 } from '../pages/DeviceNumbering.js';
 import { validateTemplate } from '../pages/MarkingCore.js';
+import PanelButton from './PanelButton.vue';
+import PanelInput from './PanelInput.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

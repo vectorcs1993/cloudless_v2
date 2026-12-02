@@ -5,14 +5,14 @@
       <q-tab name="devices" label="Аппараты" />
     </q-tabs>
     <div class="palette-head">
-      <q-btn dense outline color="primary" icon="add" :label="paletteMode === 'symbols' ? 'Создать компонент' : 'Создать аппарат'" class="create-btn"
+      <PanelButton icon="add" :label="paletteMode === 'symbols' ? 'Создать компонент' : 'Создать аппарат'"
         :title="getPaletteTooltip('create')" @click="onCreateClick" />
-      <q-input :dark="dark" dense outlined :placeholder="paletteMode === 'symbols' ? 'Поиск' : 'Поиск'" clearable v-model="search"
+      <PanelInput :dark="dark" :placeholder="paletteMode === 'symbols' ? 'Поиск' : 'Поиск'" clearable v-model="search"
         class="search-input" :title="getPaletteTooltip('search')">
         <template #prepend>
           <q-icon name="search" size="16px" />
         </template>
-      </q-input>
+      </PanelInput>
 
     </div>
 
@@ -86,6 +86,7 @@ import {
   DEVICE_CATEGORIES,
 } from '../pages/DeviceLibrary.js';
 import { getPaletteTooltip } from './Tooltips';
+import PanelButton from './PanelButton.vue';
 
 const props = defineProps({
   dark: { type: Boolean, default: false },
