@@ -74,6 +74,9 @@ export class InteractionManager {
     // Состояние перетаскивания точки изгиба
     this.waypointDragging = null;
 
+    // Подвыделение точки изгиба: { shapeId, waypointIndex }
+    this.waypointSubSelected = null;
+
     // Состояние snap для drag
     this.dragInSnap = false; // true когда уже в snap-режиме
     this.dragSnapLastDx = 0; // последнее snap-смещение (для применения)
@@ -618,6 +621,7 @@ export class InteractionManager {
       this.waypointDragging = null;
       this.renderer.setSnapPoint(null);
       this.setCursor('default');
+      this.deps.onWaypointDragEnd?.();
       this.onChange();
       return;
     }
@@ -658,6 +662,7 @@ export class InteractionManager {
     if (this.waypointDragging) {
       this.waypointDragging = null;
       this.renderer.setSnapPoint(null);
+      this.deps.onWaypointDragEnd?.();
     }
     if (this.selecting) {
       this.selecting = false;
@@ -1082,6 +1087,8 @@ export class InteractionManager {
       prev,
       next,
     };
+    // Подсвечиваем перетаскиваемую точку
+    this.deps.onWaypointDrag?.(shape.id, waypointIndex);
     this.setCursor('grabbing');
   }
 
@@ -1181,6 +1188,28 @@ export class InteractionManager {
     const removed = wire.removeWaypoint(waypointIndex);
     if (removed) this.onChange();
     return removed;
+  }
+
+  // Подвыделение точки изгиба
+  setWaypointSubSelected(shapeId, waypointIndex) {
+    if (shapeId == null) {
+      this.waypointSubSelected = null;
+      this.renderer.setWaypointHighlight(null);
+    } else {
+      this.waypointSubSelected = { shapeId, waypointIndex };
+      this.renderer.setWaypointHighlight({ shapeId, waypointIndex });
+    }
+    this.onChange();
+  }
+
+  clearWaypointSubSelection() {
+    this.waypointSubSelected = null;
+    this.renderer.setWaypointHighlight(null);
+    this.onChange();
+  }
+
+  getWaypointSubSelected() {
+    return this.waypointSubSelected;
   }
 
   rotateSelection(deltaDeg = 90) {

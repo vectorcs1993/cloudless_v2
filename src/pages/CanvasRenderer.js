@@ -55,6 +55,8 @@ export class CanvasRenderer {
     // Последняя раскладка подписей номеров проводов (экранные координаты)
     this.wireLabels = [];
     this.wireLabelHandles = [];
+    // Подсветка конкретной точки изгиба: { shapeId, waypointIndex }
+    this.waypointHighlight = null;
   }
 
   // Состояние подсистемы нумерации (ref)
@@ -103,6 +105,14 @@ export class CanvasRenderer {
 
   setWirePreview(preview) {
     this.wirePreview = preview || null;
+  }
+
+  setWaypointHighlight(highlight) {
+    this.waypointHighlight = highlight || null;
+  }
+
+  getWaypointHighlight() {
+    return this.waypointHighlight;
   }
 
   startSelectionRect(x, y) {
@@ -485,15 +495,34 @@ export class CanvasRenderer {
       for (let i = 0; i < waypoints.length; i++) {
         const wp = waypoints[i];
         const isHovered = this.hoveredElement && this.hoveredElement.id === shape.id;
+        // Подсветка конкретной точки изгиба из PropertiesPanel
+        const isHighlighted = this.waypointHighlight &&
+          this.waypointHighlight.shapeId === shape.id &&
+          this.waypointHighlight.waypointIndex === i;
 
         ctx.save();
+
+        if (isHighlighted) {
+          // Пульсирующая подсветка — увеличенный круг с прозрачностью
+          const pulseR = r * 2.5 / this.scale;
+          ctx.beginPath();
+          ctx.arc(wp.x, wp.y, pulseR, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(33, 150, 243, 0.15)';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(wp.x, wp.y, pulseR, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(33, 150, 243, 0.5)';
+          ctx.lineWidth = 2 / this.scale;
+          ctx.stroke();
+        }
+
         // Кружок точки изгиба
         ctx.beginPath();
         ctx.arc(wp.x, wp.y, r, 0, Math.PI * 2);
-        ctx.fillStyle = isHovered ? '#ff9800' : '#ffffff';
+        ctx.fillStyle = isHighlighted ? '#2196f3' : (isHovered ? '#ff9800' : '#ffffff');
         ctx.fill();
-        ctx.strokeStyle = '#ff9800';
-        ctx.lineWidth = 2 / this.scale;
+        ctx.strokeStyle = isHighlighted ? '#1565c0' : '#ff9800';
+        ctx.lineWidth = isHighlighted ? 2.5 / this.scale : 2 / this.scale;
         ctx.stroke();
 
         // Крестик внутри
@@ -503,9 +532,17 @@ export class CanvasRenderer {
         ctx.lineTo(wp.x + s, wp.y);
         ctx.moveTo(wp.x, wp.y - s);
         ctx.lineTo(wp.x, wp.y + s);
-        ctx.strokeStyle = '#ff9800';
+        ctx.strokeStyle = isHighlighted ? '#1565c0' : '#ff9800';
         ctx.lineWidth = 1.2 / this.scale;
         ctx.stroke();
+
+        // Номер точки изгиба
+        ctx.fillStyle = isHighlighted ? '#ffffff' : '#ff9800';
+        ctx.font = `${Math.max(8, 9 / this.scale)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(`#${i + 1}`, wp.x, wp.y - r - 2 / this.scale);
+
         ctx.restore();
       }
     }

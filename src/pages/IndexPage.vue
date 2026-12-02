@@ -74,11 +74,12 @@
               <aside class="area-props">
                 <PropertiesPanel :shape="selectedShape" :dark="isDarkTheme" :selection-count="selectedShapes.length" :device="selectedDevice"
                   :device-template="selectedDeviceTemplate" :device-instances="selectedDeviceInstances" :wire-numbering="wireNumbering"
-                  :net-info="selectedWireNet" :common-node="selectedCommonNode" @update="onShapeUpdate" @delete="deleteSelected"
-                  @duplicate="duplicateSelected" @bring-front="bringToFront" @send-back="sendToBack" @edit-symbol="openEditComponent"
+                  :net-info="selectedWireNet" :common-node="selectedCommonNode" :wp-selected-index="waypointSubSelected?.waypointIndex"
+                  @update="onShapeUpdate" @delete="deleteSelected" @duplicate="duplicateSelected" @bring-front="bringToFront" @send-back="sendToBack" @edit-symbol="openEditComponent"
                   @create-junction="onCreateJunction" @add-waypoint="onAddWaypoint" @update-device="onDeviceUpdate" @delete-device="onDeleteDevice"
                   @add-part="onAddPartRequested" @select-device-parts="onSelectDeviceParts" @assign-number="onAssignNumber"
-                  @clear-number="onClearNumber" @toggle-number-lock="onToggleNumberLock" @open-wire-table="wireTableDialogOpen = true" />
+                  @clear-number="onClearNumber" @toggle-number-lock="onToggleNumberLock" @open-wire-table="wireTableDialogOpen = true"
+                  @wp-add="onWpAdd" @wp-add-mid="onWpAddMid" @wp-remove="onWpRemove" @wp-highlight="highlightWaypoint" />
               </aside>
             </template>
           </q-splitter>
@@ -547,6 +548,88 @@ const selectedCommonNode = computed(() => {
   return wireNumbering.value.commonNodes.find((n) => n.id === wire.commonNodeId) || null;
 });
 
+// ===========================================================================
+// Менеджмент точек изгиба (waypoints)
+// ===========================================================================
+const waypointSubSelected = ref(null); // { shapeId, waypointIndex }
+
+const selectedWireWaypoints = computed(() => {
+  const wire = selectedShape.value;
+  if (!wire || wire.type !== 'wire') return [];
+  return wire.waypoints || [];
+});
+
+function highlightWaypoint(index) {
+  const wire = selectedShape.value;
+  if (!wire || wire.type !== 'wire') return;
+  if (index != null && index >= 0 && index < (wire.waypoints?.length || 0)) {
+    waypointSubSelected.value = { shapeId: wire.id, waypointIndex: index };
+    renderer?.setWaypointHighlight({ shapeId: wire.id, waypointIndex: index });
+  } else {
+    waypointSubSelected.value = null;
+    renderer?.setWaypointHighlight(null);
+  }
+  scheduleRender();
+}
+
+function addWaypointAt(index) {
+  const wire = selectedShape.value;
+  if (!wire || wire.type !== 'wire') return;
+  pushHistory();
+  const wps = wire.waypoints || [];
+  const pos = wps[index] || midpointOnWire(wire);
+  const wp = { x: pos?.point?.x || 0, y: pos?.point?.y || 0 };
+  if (index != null && index >= 0 && index < wps.length) {
+    // Вставка в конкретную позицию
+    wps.splice(index, 0, wp);
+  } else {
+    // Добавление в конец
+    wps.push(wp);
+  }
+  wire.waypoints = wps.map(normalizeWaypoint);
+  scheduleRender();
+}
+
+function removeWaypointAt(index) {
+  const wire = selectedShape.value;
+  if (!wire || wire.type !== 'wire') return;
+  pushHistory();
+  const removed = wire.removeWaypoint(index);
+  if (removed) {
+    if (waypointSubSelected.value?.waypointIndex === index) {
+      waypointSubSelected.value = null;
+      renderer?.setWaypointHighlight(null);
+    } else if (waypointSubSelected.value?.waypointIndex > index) {
+      waypointSubSelected.value.waypointIndex--;
+    }
+    scheduleRender();
+  }
+}
+
+function moveWaypoint(index, direction) {
+  const wire = selectedShape.value;
+  if (!wire || wire.type !== 'wire') return;
+  const wps = wire.waypoints || [];
+  const targetIndex = index + direction;
+  if (targetIndex < 0 || targetIndex >= wps.length) return;
+  pushHistory();
+  [wps[index], wps[targetIndex]] = [wps[targetIndex], wps[index]];
+  wire.waypoints = wps.map(normalizeWaypoint);
+  if (waypointSubSelected.value?.waypointIndex === index) {
+    waypointSubSelected.value.waypointIndex = targetIndex;
+    renderer?.setWaypointHighlight({ shapeId: wire.id, waypointIndex: targetIndex });
+  } else if (waypointSubSelected.value?.waypointIndex === targetIndex) {
+    waypointSubSelected.value.waypointIndex = index;
+    renderer?.setWaypointHighlight({ shapeId: wire.id, waypointIndex: index });
+  }
+  scheduleRender();
+}
+
+function clearWaypointHighlight() {
+  waypointSubSelected.value = null;
+  renderer?.setWaypointHighlight(null);
+}
+
 // Централизованная таблица проводов (единый источник истины для номеров)
 const wireTableData = computed(() => {
   const allShapes = layerManager.getAllShapes();
@@ -664,6 +747,8 @@ function updateHistoryFlags() {
 function setSelection(shapes) {
   selectedShapes.value = Array.isArray(shapes) ? shapes : [];
   renderer?.setSelectedElements(selectedShapes.value);
+  // Сброс подсветки точки изгиба при смене выделения
+  clearWaypointHighlight();
   scheduleRender();
 }
 
@@ -726,6 +811,8 @@ const interactionDeps = {
   onChange: () => scheduleRender(),
   onSelectionChange: (shapes) => {
     selectedShapes.value = Array.isArray(shapes) ? shapes : [];
+    // Сброс подсветки точки изгиба при смене выделения
+    clearWaypointHighlight();
     scheduleRender();
   },
   onCursorMove: (world) => {
@@ -733,6 +820,12 @@ const interactionDeps = {
   },
   onSnap: (info) => {
     snapInfo.value = info || { snapped: false, type: null };
+  },
+  onWaypointDrag: (shapeId, waypointIndex) => {
+    highlightWaypoint(waypointIndex);
+  },
+  onWaypointDragEnd: () => {
+    clearWaypointHighlight();
   },
   notify,
   requestText: (world, cb) => openTextDialog(cb),
@@ -1447,6 +1540,50 @@ function onAddWaypoint() {
     return;
   }
   scheduleRender();
+}
+
+// ===========================================================================
+// Обработчики менеджмента точек изгиба
+// ===========================================================================
+function onWpAdd() {
+  const wire = selectedShape.value;
+  if (!wire || wire.type !== 'wire') return;
+  pushHistory();
+  const wps = wire.waypoints || [];
+  const mid = midpointOnWire(wire);
+  const wp = { x: mid?.point?.x || 0, y: mid?.point?.y || 0 };
+  wps.push(wp);
+  wire.waypoints = wps;
+  scheduleRender();
+}
+
+function onWpAddMid() {
+  const wire = selectedShape.value;
+  if (!wire || wire.type !== 'wire') return;
+  pushHistory();
+  const mid = midpointOnWire(wire);
+  if (!mid) return;
+  if (!wire.insertWaypointOnSegment(mid.segIndex, mid.point)) {
+    notify('Не удалось добавить точку изгиба', 'warning');
+    return;
+  }
+  scheduleRender();
+}
+
+function onWpRemove(index) {
+  const wire = selectedShape.value;
+  if (!wire || wire.type !== 'wire') return;
+  pushHistory();
+  const removed = wire.removeWaypoint(index);
+  if (removed) {
+    if (waypointSubSelected.value?.waypointIndex === index) {
+      waypointSubSelected.value = null;
+      renderer?.setWaypointHighlight(null);
+    } else if (waypointSubSelected.value?.waypointIndex > index) {
+      waypointSubSelected.value.waypointIndex--;
+    }
+    scheduleRender();
+  }
 }
 
 // ===========================================================================
@@ -2752,6 +2889,19 @@ function onKeyDown(e) {
 
   if (e.key === 'Delete' || e.key === 'Backspace') {
     e.preventDefault();
+    // Если выделена конкретная точка изгиба — удалить её
+    if (waypointSubSelected.value) {
+      const wire = layerManager.getShapeById(waypointSubSelected.value.shapeId);
+      if (wire && wire.type === 'wire') {
+        pushHistory();
+        const idx = waypointSubSelected.value.waypointIndex;
+        wire.removeWaypoint(idx);
+        waypointSubSelected.value = null;
+        renderer?.setWaypointHighlight(null);
+        scheduleRender();
+        return;
+      }
+    }
     // Если выделен провод с точками изгиба — удалить последнюю точку
     if (selectedShape.value && selectedShape.value.type === 'wire') {
       const wire = selectedShape.value;
@@ -2768,6 +2918,7 @@ function onKeyDown(e) {
   if (e.key === 'Escape') {
     e.preventDefault();
     interaction?.cancel();
+    clearWaypointHighlight();
     setSelection([]);
     currentTool.value = 'select';
     scheduleRender();

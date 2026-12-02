@@ -28,8 +28,7 @@
             {{ device.bco }}
             <span class="device-name">{{ device.name || deviceTemplate?.name }}</span>
           </div>
-          <q-input :dark="dark" dense outlined label="БЦО аппарата" :model-value="device.bco"
-            @change="(v) => $emit('update-device', { bco: v })" />
+          <q-input :dark="dark" dense outlined label="БЦО аппарата" :model-value="device.bco" @change="(v) => $emit('update-device', { bco: v })" />
           <q-input :dark="dark" dense outlined label="Наименование аппарата" :model-value="device.name"
             @change="(v) => $emit('update-device', { name: v })" />
           <div class="muted">
@@ -38,13 +37,11 @@
             Экземпляров аппарата: {{ deviceInstances.length }}
           </div>
           <div class="quick-row">
-            <q-btn dense outline color="primary" icon="add" label="Добавить часть" class="full-btn"
-              @click="$emit('add-part')" />
+            <q-btn dense outline color="primary" icon="add" label="Добавить часть" class="full-btn" @click="$emit('add-part')" />
           </div>
           <q-btn dense outline color="secondary" icon="select_all" label="Выделить все части" class="full-btn"
             @click="$emit('select-device-parts')" />
-          <q-btn outline color="negative" icon="delete" label="Удалить аппарат" class="full-btn"
-            @click="$emit('delete-device')" />
+          <q-btn outline color="negative" icon="delete" label="Удалить аппарат" class="full-btn" @click="$emit('delete-device')" />
         </template>
         <template v-else>
           <div class="info-tag">
@@ -61,6 +58,7 @@
             <q-btn v-for="deg in [0, 90, 180, 270]" :key="deg" dense outline size="sm" :label="`${deg}°`"
               :color="Math.round(shape.rotation) === deg ? 'primary' : undefined" :title="getPropsTooltip(`rotation${deg}`)"
               @click="upd('rotation', deg)" />
+            <q-btn dense outline size="sm" icon="rotate_right" @click="upd('rotation', shape.rotation + 90)" />
           </div>
         </div>
         <q-toggle v-if="shape.componentType === 'switch'" :dark="dark" :model-value="shape.closed" label="Замкнут"
@@ -78,22 +76,18 @@
       <template v-else-if="shape.type === 'wire'">
         <div class="info-tag">Провод</div>
         <div class="grid2">
-          <q-input :dark="dark" dense outlined label="Номер" :model-value="shape.number"
-            @update:model-value="(v) => upd('number', v)" />
+          <q-input :dark="dark" dense outlined label="Номер" :model-value="shape.number" @update:model-value="(v) => upd('number', v)" />
           <q-input :dark="dark" dense outlined label="Префикс (L1, L2…)" :model-value="shape.numberPrefix"
             @update:model-value="(v) => upd('numberPrefix', v)" />
         </div>
-        <q-toggle :dark="dark" :model-value="shape.numberLocked" label="Блокировка номера"
-          @update:model-value="() => $emit('toggle-number-lock')" />
-        <q-btn dense outline color="primary" icon="tag" label="Присвоить номер" class="full-btn"
-          @click="$emit('assign-number')" />
+        <q-toggle :dark="dark" :model-value="shape.numberLocked" label="Блокировка номера" @update:model-value="() => $emit('toggle-number-lock')" />
+        <q-btn dense outline color="primary" icon="tag" label="Присвоить номер" class="full-btn" @click="$emit('assign-number')" />
         <div class="grid2">
           <q-btn dense outline color="secondary" icon="backspace" label="Очистить" @click="$emit('clear-number')" />
           <q-btn dense outline color="warning" icon="lock" :label="shape.numberLocked ? 'Разблокировать' : 'Заблокировать'"
             @click="$emit('toggle-number-lock')" />
         </div>
-        <q-btn dense outline color="primary" icon="table_chart" label="Перейти к таблице" class="full-btn"
-          @click="$emit('open-wire-table')" />
+        <q-btn dense outline color="primary" icon="table_chart" label="Перейти к таблице" class="full-btn" @click="$emit('open-wire-table')" />
         <div class="muted">
           Цепь: <b>{{ shape.netId || '—' }}</b><br>
           Номер цепи: <b>{{ netInfo?.number || '—' }}</b><br>
@@ -108,21 +102,63 @@
         <q-toggle :dark="dark" :model-value="shape.labelVisible !== false" label="Показывать подпись"
           @update:model-value="(v) => upd('labelVisible', v)" />
         <div class="grid2">
-          <q-input :dark="dark" dense outlined label="Сечение" :model-value="shape.section"
-            @update:model-value="(v) => upd('section', v)" />
-          <q-input :dark="dark" dense outlined label="Фаза" :model-value="shape.phase"
-            @update:model-value="(v) => upd('phase', v)" />
+          <q-input :dark="dark" dense outlined label="Сечение" :model-value="shape.section" @update:model-value="(v) => upd('section', v)" />
+          <q-input :dark="dark" dense outlined label="Фаза" :model-value="shape.phase" @update:model-value="(v) => upd('phase', v)" />
         </div>
-        <q-input :dark="dark" dense outlined label="Примечание" :model-value="shape.note"
-          @update:model-value="(v) => upd('note', v)" />
+        <q-input :dark="dark" dense outlined label="Примечание" :model-value="shape.note" @update:model-value="(v) => upd('note', v)" />
         <div class="muted">
           Провода строятся ортогонально. Двойной клик по подписи — редактирование номера.<br>
-          Точки изгиба: {{ shape.waypoints?.length || 0 }}.
+          Точки изгиба: <b>{{ waypoints.length }}</b>.
         </div>
-        <q-btn dense outline color="primary" icon="link" label="Создать узел" class="full-btn"
-          @click="$emit('create-junction')" />
-        <q-btn dense outline color="secondary" icon="add_circle" label="Добавить точку изгиба" class="full-btn"
-          @click="$emit('add-waypoint')" />
+
+        <!-- Менеджмент точек изгиба -->
+        <div class="wp-manager">
+          <div class="wp-header">
+            <span class="wp-title">Точки изгиба (waypoints)</span>
+            <div class="wp-actions">
+              <q-btn dense flat size="xs" icon="add" color="primary" @click="$emit('wp-add')" :title="'Добавить точку изгиба'">
+                <q-tooltip>Добавить точку изгиба</q-tooltip>
+              </q-btn>
+              <q-btn dense flat size="xs" icon="filter_list" color="primary" @click="$emit('wp-add-mid')" :title="'Добавить в середину'">
+                <q-tooltip>Добавить точку изгиба в середину маршрута</q-tooltip>
+              </q-btn>
+            </div>
+          </div>
+
+          <div v-if="waypoints.length === 0" class="wp-empty">
+            <q-icon name="route" size="16px" />
+            <span>Нет точек изгиба. Добавьте через кнопку + или двойной клик по проводу.</span>
+          </div>
+
+          <div v-else class="wp-list">
+            <div
+              v-for="(wp, idx) in waypoints"
+              :key="idx"
+              class="wp-item"
+              :class="{ 'wp-item--selected': wpSelectedIndex === idx }"
+              @click="$emit('wp-highlight', idx)"
+            >
+              <div class="wp-item-info">
+                <span class="wp-item-index">#{{ idx + 1 }}</span>
+                <span class="wp-item-coords">
+                  X: {{ round(wp.x) }}, Y: {{ round(wp.y) }}
+                </span>
+              </div>
+              <div class="wp-item-controls">
+                <q-btn dense flat size="xs" icon="highlight_off" color="negative" @click.stop="$emit('wp-remove', idx)"
+                  :title="'Удалить точку изгиба'">
+                  <q-tooltip>Удалить точку изгиба #{{ idx + 1 }}</q-tooltip>
+                </q-btn>
+              </div>
+            </div>
+          </div>
+
+          <div class="wp-hint">
+            <q-icon name="info" size="12px" />
+            <span>Клик — подсветить на холсте. Drag — переместить. Delete — удалить.</span>
+          </div>
+        </div>
+        <q-btn dense outline color="primary" icon="link" label="Создать узел" class="full-btn" @click="$emit('create-junction')" />
       </template>
 
       <!-- Примитивы -->
@@ -248,11 +284,13 @@ const props = defineProps({
   wireNumbering: { type: Object, default: null },
   netInfo: { type: Object, default: null },
   commonNode: { type: Object, default: null },
+  wpSelectedIndex: { type: Number, default: null },
 });
 
 const emit = defineEmits(['update', 'delete', 'duplicate', 'bring-front', 'send-back', 'edit-symbol',
   'create-junction', 'add-waypoint', 'update-device', 'delete-device', 'add-part', 'select-device-parts',
-  'assign-number', 'clear-number', 'toggle-number-lock', 'open-wire-table']);
+  'assign-number', 'clear-number', 'toggle-number-lock', 'open-wire-table',
+  'wp-add', 'wp-add-mid', 'wp-remove', 'wp-highlight']);
 
 const def = computed(() => (props.shape?.type === 'component' ? getDefinition(props.shape.componentType) : null));
 
@@ -279,6 +317,12 @@ const typeName = computed(() => {
 });
 
 const supportsFill = computed(() => ['rectangle', 'circle', 'ellipse', 'polyline'].includes(props.shape?.type));
+
+const waypoints = computed(() => {
+  const wire = props.shape;
+  if (!wire || wire.type !== 'wire') return [];
+  return wire.waypoints || [];
+});
 
 function round(value) {
   const n = Number(value);
@@ -437,5 +481,152 @@ function upd(key, value) {
 
 .fill-input {
   width: 60px;
+}
+
+/* Менеджмент точек изгиба */
+.wp-manager {
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 8px;
+  padding: 8px;
+  background: rgba(241, 245, 249, 0.5);
+}
+
+.theme-dark .wp-manager {
+  background: rgba(30, 41, 59, 0.5);
+  border-color: rgba(71, 85, 105, 0.5);
+}
+
+.wp-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.wp-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.theme-dark .wp-title {
+  color: #94a3b8;
+}
+
+.wp-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.wp-empty {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 4px;
+  font-size: 11px;
+  color: #94a3b8;
+  text-align: center;
+  justify-content: center;
+}
+
+.wp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.wp-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  background: #ffffff;
+}
+
+.theme-dark .wp-item {
+  background: #334155;
+}
+
+.wp-item:hover {
+  border-color: rgba(33, 150, 243, 0.3);
+  background: rgba(219, 234, 254, 0.5);
+}
+
+.theme-dark .wp-item:hover {
+  background: #475569;
+}
+
+.wp-item--selected {
+  border-color: #2196f3;
+  background: rgba(33, 150, 243, 0.1);
+  box-shadow: 0 0 0 1px rgba(33, 150, 243, 0.2);
+}
+
+.theme-dark .wp-item--selected {
+  background: rgba(33, 150, 243, 0.2);
+}
+
+.wp-item-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wp-item-index {
+  font-size: 10px;
+  font-weight: 700;
+  color: #2196f3;
+  background: rgba(33, 150, 243, 0.1);
+  padding: 1px 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.theme-dark .wp-item-index {
+  background: rgba(33, 150, 243, 0.2);
+  color: #93c5fd;
+}
+
+.wp-item-coords {
+  font-size: 10px;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.theme-dark .wp-item-coords {
+  color: #94a3b8;
+}
+
+.wp-item-controls {
+  display: flex;
+  gap: 1px;
+  flex-shrink: 0;
+  margin-left: 4px;
+}
+
+.wp-hint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.15);
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.theme-dark .wp-hint {
+  border-color: rgba(71, 85, 105, 0.3);
 }
 </style>

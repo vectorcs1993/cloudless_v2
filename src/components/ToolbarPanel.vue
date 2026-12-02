@@ -1,6 +1,15 @@
 <template>
   <div class="toolbar-panel" :class="{ 'theme-dark': dark }">
     <div class="toolbar-row">
+
+      <q-btn dense flat icon="undo" :title="toolTooltips.undo" :disable="!canUndo" @click="$emit('undo')" />
+      <q-btn dense flat icon="redo" :title="toolTooltips.redo" :disable="!canRedo" @click="$emit('redo')" />
+      <!-- <q-btn dense flat icon="rotate_right" :title="toolTooltips.rotate" :disable="!selectionCount" @click="$emit('rotate')" />
+      <q-btn dense flat icon="content_copy" :title="toolTooltips.duplicate" :disable="!selectionCount" @click="$emit('duplicate')" />
+      <q-btn dense flat icon="delete" color="negative" :title="toolTooltips.delete" :disable="!selectionCount" @click="$emit('delete')" /> -->
+
+      <q-separator vertical inset />
+
       <q-btn-group flat class="tool-group">
         <q-btn v-for="t in tools" :key="t.value" dense flat :icon="t.icon" :title="toolTooltips[t.value]"
           :color="tool === t.value ? 'primary' : undefined" @click="$emit('tool', t.value)" />
@@ -8,13 +17,7 @@
 
       <q-separator vertical inset />
 
-      <q-btn dense flat icon="undo" :title="toolTooltips.undo" :disable="!canUndo" @click="$emit('undo')" />
-      <q-btn dense flat icon="redo" :title="toolTooltips.redo" :disable="!canRedo" @click="$emit('redo')" />
-      <q-btn dense flat icon="rotate_right" :title="toolTooltips.rotate" :disable="!selectionCount" @click="$emit('rotate')" />
-      <q-btn dense flat icon="content_copy" :title="toolTooltips.duplicate" :disable="!selectionCount" @click="$emit('duplicate')" />
-      <q-btn dense flat icon="delete" color="negative" :title="toolTooltips.delete" :disable="!selectionCount" @click="$emit('delete')" />
 
-      <q-separator vertical inset />
 
       <q-btn dense flat icon="pin" title="Нумерация проводов…" @click="$emit('wire-numbering')" />
       <q-btn dense flat icon="table_chart" title="Таблица проводов…" @click="$emit('wire-table')" />
