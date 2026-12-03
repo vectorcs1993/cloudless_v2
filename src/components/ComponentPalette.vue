@@ -5,10 +5,10 @@
       <q-tab name="devices" label="Аппараты" />
     </q-tabs>
     <div class="palette-head">
-      <PanelButton icon="add" :label="paletteMode === 'symbols' ? 'Создать компонент' : 'Создать аппарат'"
-        :title="getPaletteTooltip('create')" @click="onCreateClick" />
-      <PanelInput :dark="dark" :placeholder="paletteMode === 'symbols' ? 'Поиск' : 'Поиск'" clearable v-model="search"
-        class="search-input" :title="getPaletteTooltip('search')">
+      <PanelButton icon="add" :label="paletteMode === 'symbols' ? 'Создать УГО' : 'Создать аппарат'" :title="getPaletteTooltip('create')"
+        @click="onCreateClick" />
+      <PanelInput :dark="dark" :label="paletteMode === 'symbols' ? 'Поиск' : 'Поиск'" clearable v-model="search" class="search-input"
+        :title="getPaletteTooltip('search')">
         <template #prepend>
           <q-icon name="search" size="16px" />
         </template>
@@ -133,7 +133,7 @@ const items = computed(() => {
 });
 
 const filteredItems = computed(() => {
-  const q = search.value.trim().toLowerCase();
+  const q = (search.value || '').trim().toLowerCase();
   return items.value.filter((item) => {
     if (activeCat.value === 'custom' && !item.isCustom) return false;
     if (activeCat.value !== 'all' && activeCat.value !== 'custom' && item.cat !== activeCat.value) return false;
@@ -160,7 +160,7 @@ const deviceItems = computed(() => {
 });
 
 const filteredDevices = computed(() => {
-  const q = search.value.trim().toLowerCase();
+  const q = (search.value || '').trim().toLowerCase();
   return deviceItems.value.filter((item) => {
     if (activeCat.value === 'custom' && item.isBuiltin) return false;
     if (activeCat.value !== 'all' && activeCat.value !== 'custom' && item.cat !== activeCat.value) return false;
