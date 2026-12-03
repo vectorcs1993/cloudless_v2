@@ -87,6 +87,7 @@ import {
 } from '../pages/DeviceLibrary.js';
 import { getPaletteTooltip } from './Tooltips';
 import PanelButton from './PanelButton.vue';
+import PanelInput from './PanelInput.vue';
 
 const props = defineProps({
   dark: { type: Boolean, default: false },

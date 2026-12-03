@@ -26,65 +26,64 @@
       @device-numbering="deviceNumberingDialogOpen = true" @toggle-device-labels="toggleDeviceLabels" />
 
     <div class="workspace">
-      <q-splitter v-model="splitLeft" :limits="[12, 45]" :dark="isDarkTheme" class="workspace-splitter">
-        <template v-slot:before>
-          <aside class="area-left">
-            <q-tabs v-model="leftTab" dense align="left" no-caps class="left-tabs" :dark="isDarkTheme" active-color="primary"
-              indicator-color="primary">
-              <q-tab name="library" label="Библиотека" />
-              <q-tab name="layers" label="Слои" />
-            </q-tabs>
-            <div class="left-content">
-              <ComponentPalette v-show="leftTab === 'library'" :dark="isDarkTheme" :version="libraryVersion" @place="startPlaceComponent"
-                @edit="openEditComponent" @delete="onDeleteComponent" @create="openCreateComponent" @place-device="onPlaceDevice"
-                @create-device-template="onCreateDeviceTemplate" @edit-device-template="onEditDeviceTemplate"
-                @delete-device-template="onDeleteDeviceTemplate" />
-              <LayerPanel v-show="leftTab === 'layers'" :layers="layers" :groups="groups" :active-layer-id="activeLayerId"
-                :selected-ids="selectedShapes.map((s) => s.id)" :dark="isDarkTheme" @select-layer="selectLayer"
-                @toggle-visible="toggleLayerVisibility" @toggle-lock="toggleLayerLock" @add="addLayer" @remove="removeLayer" @rename="renameLayer"
-                @select-element="selectElementById" @select-group="selectGroupById" @delete-element="deleteElementById"
-                @toggle-element-visible="toggleElementVisibility" @toggle-element-lock="toggleElementLock" />
-            </div>
-          </aside>
-        </template>
+      <!-- Левая панель: overlay поверх канваса (не двигает канвас) -->
+      <aside class="area-left" :style="{ width: splitLeft + '%' }">
+        <q-tabs v-model="leftTab" dense align="left" no-caps class="left-tabs" :dark="isDarkTheme" active-color="primary"
+          indicator-color="primary">
+          <q-tab name="library" label="Библиотека" />
+          <q-tab name="layers" label="Слои" />
+        </q-tabs>
+        <div class="left-content">
+          <ComponentPalette v-show="leftTab === 'library'" :dark="isDarkTheme" :version="libraryVersion" @place="startPlaceComponent"
+            @edit="openEditComponent" @delete="onDeleteComponent" @create="openCreateComponent" @place-device="onPlaceDevice"
+            @create-device-template="onCreateDeviceTemplate" @edit-device-template="onEditDeviceTemplate"
+            @delete-device-template="onDeleteDeviceTemplate" />
+          <LayerPanel v-show="leftTab === 'layers'" :layers="layers" :groups="groups" :active-layer-id="activeLayerId"
+            :selected-ids="selectedShapes.map((s) => s.id)" :dark="isDarkTheme" @select-layer="selectLayer"
+            @toggle-visible="toggleLayerVisibility" @toggle-lock="toggleLayerLock" @add="addLayer" @remove="removeLayer" @rename="renameLayer"
+            @select-element="selectElementById" @select-group="selectGroupById" @delete-element="deleteElementById"
+            @toggle-element-visible="toggleElementVisibility" @toggle-element-lock="toggleElementLock" />
+        </div>
+        <div class="area-left-resize-handle" @mousedown="onLeftResizeHandleMouseDown"></div>
+      </aside>
 
-        <template v-slot:after>
-          <q-splitter v-model="splitRight" :limits="[45, 88]" :dark="isDarkTheme" class="workspace-splitter">
-            <template v-slot:before>
-              <main class="area-canvas">
-                <canvas ref="mainCanvas" class="main-canvas" @mousedown="onCanvasMouseDown" @mousemove="onCanvasMouseMove" @mouseup="onCanvasMouseUp"
-                  @mouseleave="onCanvasMouseLeave" @wheel.prevent="onWheel" @dblclick="onDoubleClick" @dragover="onDragOver" @drop="onDrop"
-                  tabindex="0"></canvas>
-                <div v-if="!totalShapes" class="canvas-hint">
-                  <q-icon name="architecture" size="36px" />
-                  <div class="hint-title">Пустой холст</div>
-                  <div class="hint-text">
-                    Выберите компонент в палитре (двойной клик) и кликните на холсте.<br>
-                    Провод: инструмент «Провод» — клик начало, клики фиксируют вершины,
-                    клик по терминалу или проводу завершает прокладку.<br>
-                    Пробел / Shift — сменить направление сегмента, Enter — завершить, Esc — отмена.<br>
-                    Провода строятся ортогонально, как в КОМПАС-Электрик.<br>
-                    Клик по проводу в режиме выделения — создать узел (junction).
-                  </div>
+      <!-- Сплиттер: канвас + свойства (без левой панели) -->
+      <main class="canvas-main">
+        <q-splitter v-model="splitRight" :limits="[45, 88]" :dark="isDarkTheme" class="workspace-splitter">
+          <template v-slot:before>
+            <div class="area-canvas">
+              <canvas ref="mainCanvas" class="main-canvas" @mousedown="onCanvasMouseDown" @mousemove="onCanvasMouseMove" @mouseup="onCanvasMouseUp"
+                @mouseleave="onCanvasMouseLeave" @wheel.prevent="onWheel" @dblclick="onDoubleClick" @dragover="onDragOver" @drop="onDrop"
+                tabindex="0"></canvas>
+              <div v-if="!totalShapes" class="canvas-hint">
+                <q-icon name="architecture" size="36px" />
+                <div class="hint-title">Пустой холст</div>
+                <div class="hint-text">
+                  Выберите компонент в палитре (двойной клик) и кликните на холсте.<br>
+                  Провод: инструмент «Провод» — клик начало, клики фиксируют вершины,
+                  клик по терминалу или проводу завершает прокладку.<br>
+                  Пробел / Shift — сменить направление сегмента, Enter — завершить, Esc — отмена.<br>
+                  Провода строятся ортогонально, как в КОМПАС-Электрик.<br>
+                  Клик по проводу в режиме выделения — создать узел (junction).
                 </div>
-              </main>
-            </template>
+              </div>
+            </div>
+          </template>
 
-            <template v-slot:after>
-              <aside class="area-props">
-                <PropertiesPanel :shape="selectedShape" :dark="isDarkTheme" :selection-count="selectedShapes.length" :device="selectedDevice"
-                  :device-template="selectedDeviceTemplate" :device-instances="selectedDeviceInstances" :wire-numbering="wireNumbering"
-                  :net-info="selectedWireNet" :common-node="selectedCommonNode" :wp-selected-index="waypointSubSelected?.waypointIndex"
-                  @update="onShapeUpdate" @delete="deleteSelected" @duplicate="duplicateSelected" @bring-front="bringToFront" @send-back="sendToBack" @edit-symbol="openEditComponent"
-                  @create-junction="onCreateJunction" @add-waypoint="onAddWaypoint" @update-device="onDeviceUpdate" @delete-device="onDeleteDevice"
-                  @add-part="onAddPartRequested" @select-device-parts="onSelectDeviceParts" @assign-number="onAssignNumber"
-                  @clear-number="onClearNumber" @toggle-number-lock="onToggleNumberLock" @open-wire-table="wireTableDialogOpen = true"
-                  @wp-add="onWpAdd" @wp-remove="onWpRemove" @wp-highlight="highlightWaypoint" />
-              </aside>
-            </template>
-          </q-splitter>
-        </template>
-      </q-splitter>
+          <template v-slot:after>
+            <aside class="area-props">
+              <PropertiesPanel :shape="selectedShape" :dark="isDarkTheme" :selection-count="selectedShapes.length" :device="selectedDevice"
+                :device-template="selectedDeviceTemplate" :device-instances="selectedDeviceInstances" :wire-numbering="wireNumbering"
+                :net-info="selectedWireNet" :common-node="selectedCommonNode" :wp-selected-index="waypointSubSelected?.waypointIndex"
+                @update="onShapeUpdate" @delete="deleteSelected" @duplicate="duplicateSelected" @bring-front="bringToFront" @send-back="sendToBack" @edit-symbol="openEditComponent"
+                @create-junction="onCreateJunction" @add-waypoint="onAddWaypoint" @update-device="onDeviceUpdate" @delete-device="onDeleteDevice"
+                @add-part="onAddPartRequested" @select-device-parts="onSelectDeviceParts" @assign-number="onAssignNumber"
+                @clear-number="onClearNumber" @toggle-number-lock="onToggleNumberLock" @open-wire-table="wireTableDialogOpen = true"
+                @wp-add="onWpAdd" @wp-remove="onWpRemove" @wp-highlight="highlightWaypoint" />
+            </aside>
+          </template>
+        </q-splitter>
+      </main>
     </div>
 
     <StatusBar class="area-status" :dark="isDarkTheme" :cursor="cursorWorld" :tool="currentTool" :zoom="scale" :mm-per-px="mmPerPx"
@@ -427,6 +426,11 @@ const cursorWorld = ref({ x: 0, y: 0 });
 const snapInfo = ref({ snapped: false, type: null });
 const libraryVersion = ref(0);
 const pendingWireActive = ref(false);
+
+// Состояние resize левой панели
+let leftResizeDragging = false;
+let leftResizeStartX = 0;
+let leftResizeStartWidth = 0;
 
 // Подсистема нумерации проводов
 const wireNumbering = ref(createWireNumberingState());
@@ -2620,6 +2624,41 @@ function setTool(tool) {
   scheduleRender();
 }
 
+// ===========================================================================
+// Resize левой панели
+// ===========================================================================
+function onLeftResizeHandleMouseDown(e) {
+  e.preventDefault();
+  leftResizeDragging = true;
+  leftResizeStartX = e.clientX;
+  leftResizeStartWidth = splitLeft.value;
+
+  const onMove = (ev) => {
+    if (!leftResizeDragging) return;
+    const workspace = document.querySelector('.workspace');
+    if (!workspace) return;
+    const dx = ev.clientX - leftResizeStartX;
+    const workspaceWidth = workspace.getBoundingClientRect().width;
+    const dxPercent = (dx / workspaceWidth) * 100;
+    let next = leftResizeStartWidth + dxPercent;
+    next = Math.min(45, Math.max(12, next));
+    splitLeft.value = next;
+  };
+
+  const onUp = () => {
+    leftResizeDragging = false;
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  };
+
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+  document.body.style.cursor = 'col-resize';
+  document.body.style.userSelect = 'none';
+}
+
 function startPlaceComponent(type) {
   if (!getDefinition(type)) return;
   pendingDeviceTemplateId = null;
@@ -3083,6 +3122,15 @@ body,
   min-width: 0;
   display: flex;
   overflow: hidden;
+  position: relative;
+}
+
+.canvas-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
 }
 
 .workspace-splitter {
@@ -3099,18 +3147,40 @@ body,
 }
 
 .area-left {
-  min-width: 0;
-  padding-right: 2px;
-  height: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 100;
   display: flex;
   flex-direction: column;
   border-right: 1px solid #e2e8f0;
   background: #ffffff;
+  box-shadow: 2px 0 8px rgba(0, 0, 0, 0.08);
+}
+
+.area-left-resize-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 4px;
+  cursor: col-resize;
+  background: transparent;
+  transition: background 0.15s;
+}
+
+.area-left-resize-handle:hover {
+  background: rgba(63, 81, 181, 0.3);
 }
 
 .theme-dark .area-left {
   background: #252526;
   border-color: #3a3a3a;
+}
+
+.theme-dark .area-left-resize-handle:hover {
+  background: rgba(100, 100, 255, 0.2);
 }
 
 .left-tabs {
@@ -3141,6 +3211,7 @@ body,
 
 .area-canvas {
   position: relative;
+  width: 100%;
   min-width: 0;
   height: 100%;
   overflow: hidden;
