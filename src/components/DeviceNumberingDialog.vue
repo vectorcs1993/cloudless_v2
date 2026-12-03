@@ -12,15 +12,15 @@
       <q-card-section class="numbering-body">
         <div class="section-title">Параметры</div>
         <div class="grid2">
-          <q-select :dark="dark" dense outlined v-model="settings.mode" :options="DEVICE_NUMBERING_MODES"
+          <PanelSelect :dark="dark" v-model="settings.mode" :options="DEVICE_NUMBERING_MODES"
             option-label="label" option-value="value" emit-value map-options label="Режим" />
-          <q-select :dark="dark" dense outlined v-model="settings.order" :options="DEVICE_ORDER_MODES"
+          <PanelSelect :dark="dark" v-model="settings.order" :options="DEVICE_ORDER_MODES"
             option-label="label" option-value="value" emit-value map-options label="Порядок обхода" />
-          <q-select :dark="dark" dense outlined v-model="settings.reset" :options="DEVICE_RESET_MODES"
+          <PanelSelect :dark="dark" v-model="settings.reset" :options="DEVICE_RESET_MODES"
             option-label="label" option-value="value" emit-value map-options label="Сброс нумерации" />
-          <q-select :dark="dark" dense outlined v-model="settings.conflictPolicy" :options="DEVICE_CONFLICT_POLICIES"
+          <PanelSelect :dark="dark" v-model="settings.conflictPolicy" :options="DEVICE_CONFLICT_POLICIES"
             option-label="label" option-value="value" emit-value map-options label="Конфликты" />
-          <q-select :dark="dark" dense outlined v-model="settings.scope" :options="scopeOptions"
+          <PanelSelect :dark="dark" v-model="settings.scope" :options="scopeOptions"
             option-label="label" option-value="value" emit-value map-options label="Область" />
           <PanelInput :dark="dark" type="number" v-model.number="settings.start" label="Начальный номер" />
           <PanelInput :dark="dark" type="number" v-model.number="settings.step" label="Шаг" />
@@ -67,6 +67,7 @@ import {
 import { validateTemplate } from '../pages/MarkingCore.js';
 import PanelButton from './PanelButton.vue';
 import PanelInput from './PanelInput.vue';
+import PanelSelect from './PanelSelect.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

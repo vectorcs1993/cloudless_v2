@@ -12,11 +12,10 @@
 
       <q-card-section class="q-gutter-sm">
         <!-- Выбор шаблона (только для режима create-template-select) -->
-        <q-select v-if="mode === 'create-template-select'" :dark="dark" dense outlined
+        <PanelSelect v-if="mode === 'create-template-select'" :dark="dark"
           v-model="selectedTemplateId" :options="templateOptions"
           option-label="label" option-value="value" emit-value map-options
-          label="Шаблон аппарата" clearable>
-        </q-select>
+          label="Шаблон аппарата" clearable />
 
         <PanelInput v-model="bco" :dark="dark" autofocus
           :label="mode === 'rename' ? 'Новое БЦО' : 'БЦО'"
@@ -44,6 +43,7 @@ import { ref, watch, computed } from 'vue';
 import { getAllDeviceTemplates } from '../pages/DeviceLibrary.js';
 import PanelButton from './PanelButton.vue';
 import PanelInput from './PanelInput.vue';
+import PanelSelect from './PanelSelect.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

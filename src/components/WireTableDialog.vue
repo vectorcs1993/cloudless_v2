@@ -18,10 +18,10 @@
           clearable @update:model-value="(v) => updateTable({ search: v || '' })">
           <template v-slot:prepend><q-icon name="search" /></template>
         </PanelInput>
-        <q-select :dark="dark" dense outlined v-model="status" :options="statusOptions"
+        <PanelSelect :dark="dark" v-model="status" :options="statusOptions"
           option-label="label" option-value="value" emit-value map-options label="Статус"
           class="filter-select" @update:model-value="(v) => updateTable({ filters: { ...(tableState?.filters || {}), status: v } })" />
-        <q-select :dark="dark" dense outlined v-model="groupBy" :options="groupOptions"
+        <PanelSelect :dark="dark" v-model="groupBy" :options="groupOptions"
           option-label="label" option-value="value" emit-value map-options label="Группировка"
           class="filter-select" @update:model-value="(v) => updateTable({ groupBy: v })" />
         <PanelButton icon="format_list_numbered" label="Нумеровать"
@@ -145,6 +145,7 @@ import { computed, ref, watch } from 'vue';
 import { STATUS_LABELS } from '../pages/WireTable.js';
 import PanelButton from './PanelButton.vue';
 import PanelInput from './PanelInput.vue';
+import PanelSelect from './PanelSelect.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

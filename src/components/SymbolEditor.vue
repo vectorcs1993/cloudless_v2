@@ -87,7 +87,7 @@
                 @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setMeta('defaultBcoPrefix', v)" />
             </div>
-            <q-select dense outlined :dark="dark" label="Категория" :model-value="metaView.cat"
+            <PanelSelect dense outlined :dark="dark" label="Категория" :model-value="metaView.cat"
               :options="catOptions" emit-value map-options
               @update:model-value="(v) => setMetaDiscrete('cat', v)" />
             <div class="prop-row">
@@ -102,7 +102,7 @@
           <div class="prop-section">
             <div class="prop-title">Границы символа (vb)</div>
             <div class="prop-row">
-              <q-select dense outlined :dark="dark" label="Режим" :model-value="vbView.mode"
+              <PanelSelect dense outlined :dark="dark" label="Режим" :model-value="vbView.mode"
                 :options="vbModeOptions" emit-value map-options
                 @update:model-value="setVbMode" />
               <PanelButton label="Авто" @click="autoVb" />
@@ -237,7 +237,7 @@
               <PanelInput dense outlined :dark="dark" type="number" label="Размер" :model-value="selectedElement.size"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setElNumber('size', v)" />
-              <q-select dense outlined :dark="dark" label="Выравнивание" :model-value="selectedElement.anchor"
+              <PanelSelect dense outlined :dark="dark" label="Выравнивание" :model-value="selectedElement.anchor"
                 :options="anchorOptions" emit-value map-options
                 @update:model-value="(v) => setElFlag('anchor', v)" />
               <PanelInput dense outlined :dark="dark" label="Текст" :model-value="selectedElement.text" class="prop-span-2"
@@ -291,6 +291,7 @@ import { SymbolEditorCanvas } from '../pages/SymbolEditorCanvas.js';
 import { HistoryManager } from '../pages/HistoryManager.js';
 import PanelButton from './PanelButton.vue';
 import PanelInput from './PanelInput.vue';
+import PanelSelect from './PanelSelect.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

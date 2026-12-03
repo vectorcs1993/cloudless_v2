@@ -18,7 +18,7 @@
           <template #prepend><q-icon name="search" /></template>
         </PanelInput>
 
-        <q-select :dark="dark" v-model="activeFilter" :options="categoryOptions"
+        <PanelSelect :dark="dark" v-model="activeFilter" :options="categoryOptions"
           option-label="label" option-value="value" emit-value map-options label="Категория"
           class="filter-select" />
 
@@ -129,6 +129,7 @@ import { ref, computed } from 'vue';
 import { getAllDeviceTemplates } from '../pages/DeviceLibrary.js';
 import PanelButton from './PanelButton.vue';
 import PanelInput from './PanelInput.vue';
+import PanelSelect from './PanelSelect.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

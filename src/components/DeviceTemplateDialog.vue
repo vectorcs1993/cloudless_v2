@@ -21,7 +21,7 @@
           </div>
         </div>
 
-        <q-select v-model="category" :dark="dark" dense outlined emit-value map-options
+        <PanelSelect v-model="category" :dark="dark" emit-value map-options
           :options="categoryOptions" label="Категория" />
 
         <q-separator class="q-my-sm" />
@@ -37,14 +37,14 @@
               <PanelInput v-model="part.name" :dark="dark" label="Название части" />
             </div>
             <div class="col-6">
-              <q-select v-model="part.symbolId" :dark="dark" dense outlined emit-value map-options
+              <PanelSelect v-model="part.symbolId" :dark="dark" emit-value map-options
                 :options="symbolOptions" label="УГО" @update:model-value="onSymbolChange(part)" />
             </div>
             <div class="col-1">
               <q-btn flat dense icon="delete" color="negative" @click="removePart(index)" />
             </div>
           </div>
-          <q-select v-model="part.activePins" :dark="dark" dense outlined multiple use-chips
+          <PanelSelect v-model="part.activePins" :dark="dark" multiple use-chips
             :options="pinsFor(part.symbolId)" label="Активные выводы" class="q-mt-sm"
             :disable="!part.symbolId" />
         </q-card>
@@ -70,6 +70,7 @@ import {
 } from '../pages/DeviceLibrary.js';
 import PanelButton from './PanelButton.vue';
 import PanelInput from './PanelInput.vue';
+import PanelSelect from './PanelSelect.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
