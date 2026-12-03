@@ -79,14 +79,6 @@
             <PanelInput dense outlined :dark="dark" label="Название" :model-value="metaView.name"
               @focus="beginFieldEdit" @blur="endFieldEdit"
               @update:model-value="(v) => setMeta('name', v)" />
-            <div class="prop-row">
-              <PanelInput dense outlined :dark="dark" label="Префикс" :model-value="metaView.prefix"
-                @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setMeta('prefix', v)" />
-              <PanelInput dense outlined :dark="dark" label="BCO" :model-value="metaView.defaultBcoPrefix"
-                @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setMeta('defaultBcoPrefix', v)" />
-            </div>
             <PanelSelect dense outlined :dark="dark" label="Категория" :model-value="metaView.cat"
               :options="catOptions" emit-value map-options
               @update:model-value="(v) => setMetaDiscrete('cat', v)" />
@@ -182,6 +174,9 @@
               <PanelInput dense outlined :dark="dark" type="number" label="Поворот°" :model-value="selectedElement.rotation || 0"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setElNumber('rotation', v)" />
+              <PanelInput dense outlined :dark="dark" type="number" label="Толщина" :model-value="selectedElement.strokeWidth ?? 2"
+                min="0.5" step="0.5" @focus="beginFieldEdit" @blur="endFieldEdit"
+                @update:model-value="(v) => setElNumber('strokeWidth', v)" />
               <PanelButton icon="flip_to_front" label="Вперёд" @click="controller?.bringSelectionToFront()" />
               <PanelButton icon="flip_to_back" label="Назад" @click="controller?.sendSelectionToBack()" />
             </div>

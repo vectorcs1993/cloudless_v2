@@ -21,8 +21,8 @@ import {
   toFiniteNumber,
 } from './SymbolDocument.js';
 
-const MIN_SCALE = 0.1;
-const MAX_SCALE = 10;
+const MIN_SCALE = 0.05;
+const MAX_SCALE = 20;
 const HANDLE_RADIUS = 7;
 const ROTATE_OFFSET = 28;
 const ROTATE_SNAP_DEG = 15;
@@ -104,6 +104,8 @@ export class SymbolEditorCanvas {
     this.freehandPoints = null;
     this.marquee = null;
     this.snapIndicator = null;
+    this.snapHelperLine = null;
+    this.snapHelperHighlight = null;
     this.cursorWorld = { x: 0, y: 0 };
     this.spaceDown = false;
     this.clipboard = null;
@@ -327,6 +329,16 @@ export class SymbolEditorCanvas {
       this.canvas.style.cursor = this.interaction && this.interaction.mode === 'pan' ? 'grabbing' : 'grab';
       return;
     }
+    // Курсор для ручек линии
+    if (this.interaction && this.interaction.mode === 'line') {
+      this.canvas.style.cursor = this.interaction.handle === 'mid' ? 'move' : 'crosshair';
+      return;
+    }
+    // Курсор при перемещении
+    if (this.interaction && this.interaction.mode === 'move') {
+      this.canvas.style.cursor = 'grabbing';
+      return;
+    }
     this.canvas.style.cursor = this.tool === 'select' ? 'default' : 'crosshair';
   }
 
@@ -452,7 +464,28 @@ export class SymbolEditorCanvas {
     return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
   }
 
+  getScreenHandlesForLine(el) {
+    if (el.type !== 'line') return { handles: [], rotate: null };
+    const s1 = this.worldToScreen(el.x1, el.y1);
+    const s2 = this.worldToScreen(el.x2, el.y2);
+    const cx = (s1.x + s2.x) / 2;
+    const cy = (s1.y + s2.y) / 2;
+    return {
+      handles: [
+        { name: 'p1', x: s1.x, y: s1.y },
+        { name: 'mid', x: cx, y: cy },
+        { name: 'p2', x: s2.x, y: s2.y },
+      ],
+      rotate: null,
+    };
+  }
+
   getScreenHandles() {
+    const els = this.getSelectedElements();
+    // Для одиночной линии — 3 ручки (p1, mid, p2)
+    if (els.length === 1 && els[0].type === 'line') {
+      return this.getScreenHandlesForLine(els[0]);
+    }
     const b = this.getSelectionAABB();
     if (!b) return { handles: [], rotate: null };
     const p1 = this.worldToScreen(b.x, b.y);
@@ -476,7 +509,7 @@ export class SymbolEditorCanvas {
   canResizeSelection() {
     const els = this.getSelectedElements();
     if (els.length !== 1) return false;
-    return els[0].type !== 'path';
+    return els[0].type !== 'path' && els[0].type !== 'line';
   }
 
   // -------------------------------------------------------------------------
@@ -780,6 +813,16 @@ export class SymbolEditorCanvas {
       this.startRotate(world);
       return;
     }
+    // Ручки линии (p1, p2, mid) — проверяем ДО бокс-резайза
+    const els = this.getSelectedElements();
+    if (els.length === 1 && els[0].type === 'line') {
+      for (const h of handles) {
+        if (distance(p.x, p.y, h.x, h.y) <= HANDLE_RADIUS) {
+          this.startLineDrag(h.name, world);
+          return;
+        }
+      }
+    }
     if (this.canResizeSelection()) {
       for (const h of handles) {
         if (distance(p.x, p.y, h.x, h.y) <= HANDLE_RADIUS) {
@@ -876,16 +919,16 @@ export class SymbolEditorCanvas {
 
   makeTempElement(tool, start) {
     if (tool === 'line') {
-      return { type: 'line', x1: start.x, y1: start.y, x2: start.x, y2: start.y, rotation: 0, _temp: true };
+      return { type: 'line', x1: start.x, y1: start.y, x2: start.x, y2: start.y, rotation: 0, strokeWidth: 2, _temp: true };
     }
     if (tool === 'rect') {
-      return { type: 'rect', x: start.x, y: start.y, w: 0, h: 0, rx: 0, filled: false, rotation: 0, _temp: true };
+      return { type: 'rect', x: start.x, y: start.y, w: 0, h: 0, rx: 0, filled: false, rotation: 0, strokeWidth: 2, _temp: true };
     }
     if (tool === 'circle') {
-      return { type: 'circle', cx: start.x, cy: start.y, r: 0, filled: false, rotation: 0, _temp: true };
+      return { type: 'circle', cx: start.x, cy: start.y, r: 0, filled: false, rotation: 0, strokeWidth: 2, _temp: true };
     }
     if (tool === 'ellipse') {
-      return { type: 'ellipse', cx: start.x, cy: start.y, rx: 0, ry: 0, filled: false, rotation: 0, _temp: true };
+      return { type: 'ellipse', cx: start.x, cy: start.y, rx: 0, ry: 0, filled: false, rotation: 0, strokeWidth: 2, _temp: true };
     }
     return null;
   }
@@ -948,6 +991,7 @@ export class SymbolEditorCanvas {
       closed: false,
       filled: false,
       rotation: 0,
+      strokeWidth: 2,
       _temp: true,
     };
   }
@@ -967,6 +1011,7 @@ export class SymbolEditorCanvas {
           closed: false,
           filled: false,
           rotation: 0,
+          strokeWidth: 2,
           _id: makeSymbolId('el'),
         };
         this.doc.elements.push(el);
@@ -988,6 +1033,7 @@ export class SymbolEditorCanvas {
       closed: false,
       filled: false,
       rotation: 0,
+      strokeWidth: 2,
       _temp: true,
     };
     this.interaction = { mode: 'freehand' };
@@ -1003,6 +1049,7 @@ export class SymbolEditorCanvas {
         closed: false,
         filled: false,
         rotation: 0,
+        strokeWidth: 2,
         _id: makeSymbolId('el'),
       };
       this.doc.elements.push(el);
@@ -1089,6 +1136,108 @@ export class SymbolEditorCanvas {
     };
   }
 
+  // -------------------------------------------------------------------------
+  // Трансформация линии (КОМПАС-3D): конец — изменение, середина — перемещение
+  // -------------------------------------------------------------------------
+
+  startLineDrag(handleName, world) {
+    const els = this.getSelectedElements();
+    if (els.length !== 1 || els[0].type !== 'line') return;
+    const el = els[0];
+    this.interaction = {
+      mode: 'line',
+      handle: handleName,
+      elementId: el._id,
+      startEl: cloneJSON(el),
+      moved: false,
+      startWorld: { x: world.x, y: world.y },
+    };
+    this.updateCursor();
+  }
+
+  updateLineDrag(interaction, snapped, shiftKey) {
+    const target = this.doc.elements.find((el) => el._id === interaction.elementId);
+    if (!target) return;
+    if (!interaction.moved) {
+      interaction.moved = true;
+      this.beginEdit();
+    }
+
+    if (interaction.handle === 'mid') {
+      // Середина — перемещение всей линии с магнитными привязками
+      const dx = snapped.x - interaction.startWorld.x;
+      const dy = snapped.y - interaction.startWorld.y;
+      this.applyLineMove(target, dx, dy);
+      if (this.options.onChange) this.options.onChange();
+      return;
+    }
+
+    // Конец линии — изменение конца.
+    // Неподвижный конец — якорь, перетаскиваемый следует за курсором.
+    const startEl = interaction.startEl;
+    const anchor = interaction.handle === 'p1'
+      ? { x: startEl.x2, y: startEl.y2 }
+      : { x: startEl.x1, y: startEl.y1 };
+
+    let px = snapped.x;
+    let py = snapped.y;
+
+    // Shift — орт по горизонтали/вертикали относительно неподвижного конца
+    if (shiftKey) {
+      if (Math.abs(px - anchor.x) >= Math.abs(py - anchor.y)) py = anchor.y;
+      else px = anchor.x;
+    }
+
+    if (interaction.handle === 'p1') {
+      target.x1 = px;
+      target.y1 = py;
+    } else {
+      target.x2 = px;
+      target.y2 = py;
+    }
+    if (this.options.onChange) this.options.onChange();
+  }
+
+  // Перемещение линии с магнитной привязкой snap-точек к статичным элементам
+  applyLineMove(el, dx, dy) {
+    // Snap-точки: концы и середина
+    const dragPts = [
+      { x: el.x1 + dx, y: el.y1 + dy, type: 'endpoint' },
+      { x: el.x2 + dx, y: el.y2 + dy, type: 'endpoint' },
+      { x: (el.x1 + el.x2) / 2 + dx, y: (el.y1 + el.y2) / 2 + dy, type: 'midpoint' },
+    ];
+    const candidates = this.getSnapCandidates(new Set([el._id]));
+    const opts = this.snapOptions;
+    const tolWorld = 9 / Math.max(0.0001, this.viewport.scale);
+    let bestDx = 0;
+    let bestDy = 0;
+    let bestDist = Infinity;
+
+    for (const dp of dragPts) {
+      for (const c of candidates) {
+        if (!opts[c.type]) continue;
+        const d = Math.hypot(dp.x - c.x, dp.y - c.y);
+        if (d < tolWorld && d < bestDist) {
+          bestDist = d;
+          bestDx = c.x - dp.x;
+          bestDy = c.y - dp.y;
+        }
+      }
+    }
+
+    el.x1 += dx + bestDx;
+    el.y1 += dy + bestDy;
+    el.x2 += dx + bestDx;
+    el.y2 += dy + bestDy;
+
+    // Показываем индикатор привязки
+    if (bestDist < Infinity) {
+      this.snapIndicator = { x: el.x1, y: el.y1, type: 'midpoint' };
+    } else {
+      this.snapIndicator = null;
+    }
+  }
+
   startMarquee(world, additive) {
     this.interaction = {
       mode: 'marquee',
@@ -1117,7 +1266,7 @@ export class SymbolEditorCanvas {
     }
 
     const snapped = this.snapPoint(world, {
-      excludeIds: interaction && (interaction.mode === 'move' || interaction.mode === 'resize')
+      excludeIds: interaction && (interaction.mode === 'move' || interaction.mode === 'resize' || interaction.mode === 'line')
         ? new Set(this.selection.elements)
         : null,
     });
@@ -1141,6 +1290,8 @@ export class SymbolEditorCanvas {
         this.updateResize(interaction, snapped);
       } else if (interaction.mode === 'rotate') {
         this.updateRotate(interaction, snapped);
+      } else if (interaction.mode === 'line') {
+        this.updateLineDrag(interaction, snapped, event.shiftKey);
       } else if (interaction.mode === 'pin') {
         this.updatePinDrag(interaction, snapped);
       } else if (interaction.mode === 'pinLabel') {
@@ -1160,24 +1311,88 @@ export class SymbolEditorCanvas {
 
     if (this.pending && this.temp) {
       this.updateTempElement(snapped, event.shiftKey);
+      this.updateSnapHelpers(snapped);
     } else if (this.polyPoints && this.temp) {
       this.temp.points = [...this.polyPoints, { x: snapped.x, y: snapped.y }];
+      this.updateSnapHelpers(snapped);
+    } else {
+      this.clearSnapHelpers();
     }
     this.scheduleRender();
   }
 
   updateMove(interaction, snapped) {
-    const dx = snapped.x - interaction.startWorld.x;
-    const dy = snapped.y - interaction.startWorld.y;
+    let dx = snapped.x - interaction.startWorld.x;
+    let dy = snapped.y - interaction.startWorld.y;
     if (!interaction.moved) {
       if (Math.hypot(dx, dy) * this.viewport.scale < 2) return;
       interaction.moved = true;
       this.beginEdit();
     }
+
+    // Магнитная привязка: ищем ближайшую пару snap-точек
     for (const item of interaction.elements) {
       const target = this.doc.elements.find((el) => el._id === item.id);
       if (!target) continue;
       Object.assign(target, cloneJSON(item.data));
+    }
+
+    // Snap-точки перетаскиваемых элементов
+    const dragPts = [];
+    for (const item of interaction.elements) {
+      const target = this.doc.elements.find((el) => el._id === item.id);
+      if (!target) continue;
+      const b = getElementBounds(target);
+      const cx = b.x + b.w / 2;
+      const cy = b.y + b.h / 2;
+      // Углы и центр
+      dragPts.push(
+        { x: b.x + dx, y: b.y + dy, type: 'endpoint' },
+        { x: (b.x + b.w) + dx, y: b.y + dy, type: 'endpoint' },
+        { x: b.x + dx, y: (b.y + b.h) + dy, type: 'endpoint' },
+        { x: (b.x + b.w) + dx, y: (b.y + b.h) + dy, type: 'endpoint' },
+        { x: cx + dx, y: cy + dy, type: 'center' },
+      );
+    }
+    // Snap-точки для pins
+    for (const item of interaction.pins) {
+      dragPts.push({ x: item.x + dx, y: item.y + dy, type: 'pin' });
+    }
+
+    const candidates = this.getSnapCandidates(
+      new Set(interaction.elements.map(i => i.id))
+    );
+    const opts = this.snapOptions;
+    const tolWorld = 9 / Math.max(0.0001, this.viewport.scale);
+    let bestDx = 0;
+    let bestDy = 0;
+    let bestDist = Infinity;
+
+    for (const dp of dragPts) {
+      for (const c of candidates) {
+        if (!opts[c.type]) continue;
+        const d = Math.hypot(dp.x - c.x, dp.y - c.y);
+        if (d < tolWorld && d < bestDist) {
+          bestDist = d;
+          bestDx = c.x - dp.x;
+          bestDy = c.y - dp.y;
+        }
+      }
+    }
+
+    if (bestDist < Infinity) {
+      dx += bestDx;
+      dy += bestDy;
+      this.snapIndicator = { x: snapped.x + bestDx, y: snapped.y + bestDy, type: 'midpoint' };
+    } else {
+      this.snapIndicator = snapped.snapped && snapped.type !== 'grid'
+        ? { x: snapped.x, y: snapped.y, type: snapped.type }
+        : null;
+    }
+
+    for (const item of interaction.elements) {
+      const target = this.doc.elements.find((el) => el._id === item.id);
+      if (!target) continue;
       translateElement(target, dx, dy);
     }
     for (const item of interaction.pins) {
@@ -1477,27 +1692,25 @@ export class SymbolEditorCanvas {
     ctx.fillStyle = dark ? '#1b1b1d' : '#ffffff';
     ctx.fillRect(0, 0, this.width, this.height);
 
-    this.drawGrid(ctx);
-    this.drawViewBox(ctx);
-
     const scale = this.viewport.scale || 1;
     ctx.save();
     ctx.translate(this.viewport.offsetX, this.viewport.offsetY);
     ctx.scale(scale, scale);
+    this.drawGrid(ctx);
     drawComponentElements(ctx, this.doc.elements, {
       stroke: dark ? '#e2e8f0' : '#0f172a',
-      strokeWidth: 1.6 / scale,
     });
     if (this.temp) {
       drawComponentElements(ctx, [this.temp], {
         stroke: '#60a5fa',
-        strokeWidth: 1.6 / scale,
       });
     }
+    this.drawSelection(ctx);
     ctx.restore();
 
+    this.drawViewBox(ctx);
     this.drawPins(ctx);
-    this.drawSelection(ctx);
+    this.drawSnapHelpers(ctx);
     this.drawMarquee(ctx);
     this.drawSnapIndicator(ctx);
   }
@@ -1508,42 +1721,42 @@ export class SymbolEditorCanvas {
     let step = this.gridStep;
     if (!(step > 0)) return;
     while (step * scale < 8) step *= 5;
-    const topLeft = this.screenToWorld(0, 0);
-    const bottomRight = this.screenToWorld(this.width, this.height);
-    const startX = Math.floor(topLeft.x / step) * step;
-    const endX = Math.ceil(bottomRight.x / step) * step;
-    const startY = Math.floor(topLeft.y / step) * step;
-    const endY = Math.ceil(bottomRight.y / step) * step;
+    // Мировые координаты видимой области (до трансформации)
+    const offsetX = this.viewport.offsetX;
+    const offsetY = this.viewport.offsetY;
+    const topLeftX = -offsetX / scale;
+    const topLeftY = -offsetY / scale;
+    const bottomRightX = (this.width - offsetX) / scale;
+    const bottomRightY = (this.height - offsetY) / scale;
+    const startX = Math.floor(topLeftX / step) * step;
+    const endX = Math.ceil(bottomRightX / step) * step;
+    const startY = Math.floor(topLeftY / step) * step;
+    const endY = Math.ceil(bottomRightY / step) * step;
 
     ctx.save();
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1 / scale;
     ctx.strokeStyle = this.dark ? 'rgba(148,163,184,0.10)' : 'rgba(15,23,42,0.07)';
     ctx.beginPath();
+    // Вертикальные — мировые координаты
     for (let x = startX; x <= endX; x += step) {
-      const sx = Math.round(x * scale + this.viewport.offsetX) + 0.5;
-      ctx.moveTo(sx, 0);
-      ctx.lineTo(sx, this.height);
+      ctx.moveTo(x, topLeftY);
+      ctx.lineTo(x, bottomRightY);
     }
+    // Горизонтальные — мировые координаты
     for (let y = startY; y <= endY; y += step) {
-      const sy = Math.round(y * scale + this.viewport.offsetY) + 0.5;
-      ctx.moveTo(0, sy);
-      ctx.lineTo(this.width, sy);
+      ctx.moveTo(startX, y);
+      ctx.lineTo(endX, y);
     }
     ctx.stroke();
 
     // Оси
     ctx.strokeStyle = this.dark ? 'rgba(96,165,250,0.45)' : 'rgba(37,99,235,0.28)';
+    ctx.lineWidth = 1.2 / scale;
     ctx.beginPath();
-    const ox = Math.round(this.viewport.offsetX) + 0.5;
-    const oy = Math.round(this.viewport.offsetY) + 0.5;
-    if (ox >= 0 && ox <= this.width) {
-      ctx.moveTo(ox, 0);
-      ctx.lineTo(ox, this.height);
-    }
-    if (oy >= 0 && oy <= this.height) {
-      ctx.moveTo(0, oy);
-      ctx.lineTo(this.width, oy);
-    }
+    ctx.moveTo(0, topLeftY);
+    ctx.lineTo(0, bottomRightY);
+    ctx.moveTo(startX, 0);
+    ctx.lineTo(endX, 0);
     ctx.stroke();
     ctx.restore();
   }
@@ -1555,7 +1768,7 @@ export class SymbolEditorCanvas {
     const p2 = this.worldToScreen(vb.x + vb.w, vb.y + vb.h);
     ctx.save();
     ctx.setLineDash([5, 4]);
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.5;
     ctx.strokeStyle = this.dark ? 'rgba(148,163,184,0.5)' : 'rgba(100,116,139,0.45)';
     ctx.strokeRect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
     ctx.restore();
@@ -1592,72 +1805,86 @@ export class SymbolEditorCanvas {
         ctx.setLineDash([]);
       }
       const label = String(pin.name);
-      ctx.font = '700 16px sans-serif';
+      ctx.font = `600 ${12 * scale}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
       // Светлая обводка для читаемости на любом фоне
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = 2.5 * scale;
       ctx.strokeStyle = this.dark ? '#1b1b1d' : '#ffffff';
       ctx.strokeText(label, lx, ly);
-      ctx.fillStyle = isSel ? '#b45309' : (this.dark ? '#bfdbfe' : '#1d4ed8');
+      ctx.fillStyle = isSel ? '#f59e0b' : (this.dark ? '#bfdbfe' : '#1d4ed8');
       ctx.fillText(label, lx, ly);
       ctx.restore();
     }
   }
 
   drawSelection(ctx) {
+    const scale = this.viewport.scale || 1;
     const els = this.getSelectedElements();
     ctx.save();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(37,99,235,0.55)';
-    ctx.setLineDash([4, 3]);
+    ctx.lineWidth = 1 / scale;
+    ctx.strokeStyle = '#2196f3';
+    ctx.setLineDash([4 / scale, 3 / scale]);
     for (const el of els) {
       const b = getElementAABB(el);
-      const p1 = this.worldToScreen(b.x, b.y);
-      const p2 = this.worldToScreen(b.x + b.w, b.y + b.h);
-      ctx.strokeRect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
+      ctx.strokeRect(b.x, b.y, b.w, b.h);
     }
     ctx.setLineDash([]);
 
     if (els.length) {
-      const { handles, rotate } = this.getScreenHandles();
+      const b = this.getSelectionAABB();
+      if (!b) return;
+      const cx = b.x + b.w / 2;
+      const cy = b.y + b.h / 2;
       if (this.canResizeSelection()) {
-        for (const h of handles) {
-          ctx.beginPath();
-          ctx.rect(h.x - 4, h.y - 4, 8, 8);
+        const size = 8 / scale;
+        const corners = [
+          { x: b.x, y: b.y },
+          { x: cx, y: b.y },
+          { x: b.x + b.w, y: b.y },
+          { x: b.x + b.w, y: cy },
+          { x: b.x + b.w, y: b.y + b.h },
+          { x: cx, y: b.y + b.h },
+          { x: b.x, y: b.y + b.h },
+          { x: b.x, y: cy },
+        ];
+        for (const h of corners) {
           ctx.fillStyle = this.dark ? '#1b1b1d' : '#ffffff';
-          ctx.fill();
-          ctx.strokeStyle = '#2563eb';
-          ctx.stroke();
+          ctx.strokeStyle = '#2196f3';
+          ctx.lineWidth = 1 / scale;
+          ctx.fillRect(h.x - size / 2, h.y - size / 2, size, size);
+          ctx.strokeRect(h.x - size / 2, h.y - size / 2, size, size);
         }
       }
-      if (rotate) {
-        const top = handles[1];
-        ctx.beginPath();
-        ctx.moveTo(top.x, top.y - 4);
-        ctx.lineTo(rotate.x, rotate.y + 5);
-        ctx.strokeStyle = '#2563eb';
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(rotate.x, rotate.y, 5, 0, Math.PI * 2);
-        ctx.fillStyle = this.dark ? '#1b1b1d' : '#ffffff';
-        ctx.fill();
-        ctx.strokeStyle = '#2563eb';
-        ctx.stroke();
-      }
+      // Ручка поворота
+      const top = { x: cx, y: b.y };
+      const rotate = { x: cx, y: b.y - ROTATE_OFFSET / scale };
+      ctx.strokeStyle = '#2196f3';
+      ctx.lineWidth = 1 / scale;
+      ctx.beginPath();
+      ctx.moveTo(top.x, top.y - 4 / scale);
+      ctx.lineTo(rotate.x, rotate.y + 5 / scale);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(rotate.x, rotate.y, 5 / scale, 0, Math.PI * 2);
+      ctx.fillStyle = '#2196f3';
+      ctx.fill();
+      ctx.strokeStyle = '#2196f3';
+      ctx.stroke();
     }
     ctx.restore();
   }
 
   drawMarquee(ctx) {
     if (!this.marquee) return;
+    const scale = this.viewport.scale || 1;
     const p1 = this.worldToScreen(this.marquee.x, this.marquee.y);
     const p2 = this.worldToScreen(this.marquee.x + this.marquee.w, this.marquee.y + this.marquee.h);
     ctx.save();
     ctx.fillStyle = 'rgba(37,99,235,0.08)';
     ctx.strokeStyle = 'rgba(37,99,235,0.7)';
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 3]);
+    ctx.lineWidth = 1 / scale;
+    ctx.setLineDash([4 / scale, 3 / scale]);
     ctx.fillRect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
     ctx.strokeRect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
     ctx.restore();
@@ -1714,5 +1941,138 @@ export class SymbolEditorCanvas {
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  // -------------------------------------------------------------------------
+  // Визуальные хелперы: линии привязки, подсветка целей, маркеры
+  // -------------------------------------------------------------------------
+
+  drawSnapHelpers(ctx) {
+    const scale = this.viewport.scale || 1;
+    const helper = this.snapHelperLine;
+    if (!helper) return;
+
+    ctx.save();
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1 / scale;
+    ctx.setLineDash([3 / scale, 3 / scale]);
+
+    // Линия от начальной точки к текущей позиции курсора
+    if (helper.from && helper.to) {
+      ctx.beginPath();
+      ctx.moveTo(helper.from.x, helper.from.y);
+      ctx.lineTo(helper.to.x, helper.to.y);
+      ctx.stroke();
+    }
+
+    ctx.setLineDash([]);
+
+    // Подсветка элемента-цели при примагничивании
+    if (this.snapHelperHighlight) {
+      const b = getElementAABB(this.snapHelperHighlight);
+      const size = 3 / scale;
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 1.5 / scale;
+      ctx.setLineDash([2 / scale, 2 / scale]);
+      ctx.strokeRect(b.x - size, b.y - size, b.w + size * 2, b.h + size * 2);
+      ctx.setLineDash([]);
+
+      // Точки привязки на элементе-цели
+      const snapPts = this.snapHelperHighlight.getSnapPoints ? this.snapHelperHighlight.getSnapPoints() : [];
+      for (const pt of snapPts) {
+        const s = this.worldToScreen(pt.x, pt.y);
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, 4 / scale, 0, Math.PI * 2);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fill();
+        ctx.strokeStyle = this.dark ? '#1b1b1d' : '#ffffff';
+        ctx.lineWidth = 1 / scale;
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // -------------------------------------------------------------------------
+  // Обновление визуальных хелперов
+  // -------------------------------------------------------------------------
+
+  updateSnapHelpers(world) {
+    if (this.pending && this.temp) {
+      // Линия-хелпер при рисовании примитивов
+      this.snapHelperLine = {
+        from: { x: this.pending.x, y: this.pending.y },
+        to: { x: world.x, y: world.y },
+      };
+      this.snapHelperHighlight = null;
+    } else if (this.polyPoints && this.temp) {
+      // Линия-хелпер при рисовании ломаной
+      const last = this.polyPoints[this.polyPoints.length - 1];
+      this.snapHelperLine = {
+        from: { x: last.x, y: last.y },
+        to: { x: world.x, y: world.y },
+      };
+      this.snapHelperHighlight = null;
+    } else if (this.interaction && this.interaction.mode === 'move') {
+      // Поиск ближайшей snap-точки для подсветки
+      const dragIds = this.interaction.elements.map(e => e.id);
+      const candidates = this.getSnapCandidates(new Set(dragIds));
+      const opts = this.snapOptions;
+      const tolWorld = 9 / Math.max(0.0001, this.viewport.scale);
+
+      // Snap-точки перетаскиваемых элементов
+      const dragPts = [];
+      for (const item of this.interaction.elements) {
+        const target = this.doc.elements.find((el) => el._id === item.id);
+        if (!target) continue;
+        const b = getElementBounds(target);
+        const cx = b.x + b.w / 2;
+        const cy = b.y + b.h / 2;
+        dragPts.push(
+          { x: item.data.x, y: item.data.y, type: 'endpoint' },
+          { x: (b.x + b.w), y: item.data.y, type: 'endpoint' },
+          { x: item.data.x, y: (b.y + b.h), type: 'endpoint' },
+          { x: (b.x + b.w), y: (b.y + b.h), type: 'endpoint' },
+          { x: cx, y: cy, type: 'center' },
+        );
+      }
+
+      let bestDist = Infinity;
+      let bestTarget = null;
+      for (const dp of dragPts) {
+        for (const c of candidates) {
+          if (!opts[c.type]) continue;
+          const d = Math.hypot(dp.x - c.x, dp.y - c.y);
+          if (d < tolWorld && d < bestDist) {
+            bestDist = d;
+            // Найти элемент-цель
+            const allShapes = this.doc.elements;
+            for (const shape of allShapes) {
+              if (dragIds.includes(shape._id)) continue;
+              const sb = getElementAABB(shape);
+              if (Math.abs(c.x - (sb.x + sb.w / 2)) < sb.w && Math.abs(c.y - (sb.y + sb.h / 2)) < sb.h) {
+                bestTarget = shape;
+                break;
+              }
+            }
+          }
+        }
+      }
+      this.snapHelperHighlight = bestTarget;
+      this.snapHelperLine = null;
+    } else {
+      this.snapHelperLine = null;
+      this.snapHelperHighlight = null;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Сброс хелперов
+  // -------------------------------------------------------------------------
+
+  clearSnapHelpers() {
+    this.snapHelperLine = null;
+    this.snapHelperHighlight = null;
   }
 }

@@ -593,7 +593,6 @@ export function elementsToSVG(elements, options = {}) {
 
 export function drawComponentElements(ctx, elements, options = {}) {
   const stroke = options.stroke || '#0f172a';
-  const strokeWidth = options.strokeWidth || 2;
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -610,7 +609,7 @@ export function drawComponentElements(ctx, elements, options = {}) {
     }
     ctx.strokeStyle = stroke;
     ctx.fillStyle = stroke;
-    ctx.lineWidth = strokeWidth;
+    ctx.lineWidth = Number(el.strokeWidth) || 2;
     switch (el.type) {
       case 'line':
         ctx.beginPath();

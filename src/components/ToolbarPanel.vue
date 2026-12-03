@@ -21,6 +21,18 @@
         <q-btn v-for="t in tools" :key="t.value" dense flat :icon="t.icon" :title="toolTooltips[t.value]"
           :color="tool === t.value ? 'primary' : undefined" @click="$emit('tool', t.value)" />
       </q-btn-group>
+      <div class="style-controls">
+        <span class="ctrl-label">Обводка</span>
+        <q-input :dark="dark" dense outlined type="color" class="color-input" :model-value="stroke"
+          @update:model-value="(v) => $emit('update:stroke', v)" />
+        <q-input :dark="dark" dense outlined type="number" class="num-input" :model-value="strokeWidth" min="0.5" step="0.5"
+          @update:model-value="(v) => $emit('update:strokeWidth', Number(v))" />
+        <span class="ctrl-label">Заливка</span>
+        <q-input :dark="dark" dense outlined type="color" class="color-input" :model-value="fill === 'none' ? '#ffffff' : fill"
+          @update:model-value="(v) => $emit('update:fill', v)" />
+        <q-btn dense flat icon="format_color_reset" :title="toolTooltips.noFill" :color="fill === 'none' ? 'primary' : undefined"
+          @click="$emit('update:fill', 'none')" />
+      </div>
 
       <q-separator vertical inset />
 
