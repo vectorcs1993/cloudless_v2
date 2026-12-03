@@ -7,6 +7,7 @@
 // ============================================================================
 
 import { getWireFullNumber } from './WireGraph.js';
+import { normalizeDeg } from './ShapeLibrary.js';
 
 function longestSegment(points) {
   let best = null;
@@ -60,6 +61,7 @@ export function computeWorldLabelAnchors(wires, options = {}) {
       text,
       x: anchor.x + anchor.nx * normalOffset,
       y: anchor.y + anchor.ny * normalOffset,
+      rotation: wire.labelRotation ? normalizeDeg(wire.labelRotation) : 0,
     });
   }
   return result;
@@ -148,6 +150,7 @@ export function computeLabelLayout(wires, options = {}) {
       width,
       height,
       fontSize,
+      rotation: wire.labelRotation ? normalizeDeg(wire.labelRotation) : 0,
     });
   }
   return result;
@@ -159,11 +162,28 @@ export function computeLabelLayout(wires, options = {}) {
 export function hitTestLabels(labels, worldX, worldY, padding = 2) {
   for (let i = (labels || []).length - 1; i >= 0; i--) {
     const label = labels[i];
-    const left = label.x - label.width / 2 - padding;
-    const top = label.y - label.height / 2 - padding;
-    if (worldX >= left && worldX <= left + label.width + padding * 2 &&
-      worldY >= top && worldY <= top + label.height + padding * 2) {
-      return label;
+    const w = label.width + padding * 2;
+    const h = label.height + padding * 2;
+    const rot = label.rotation || 0;
+
+    if (rot === 0) {
+      // Быстрая ветка без поворота
+      const left = label.x - label.width / 2 - padding;
+      const top = label.y - label.height / 2 - padding;
+      if (worldX >= left && worldX <= left + w &&
+        worldY >= top && worldY <= top + h) {
+        return label;
+      }
+    } else {
+      // Обратный поворот точки вокруг центра метки
+      const rad = (-rot * Math.PI) / 180;
+      const dx = worldX - label.x;
+      const dy = worldY - label.y;
+      const rx = dx * Math.cos(rad) - dy * Math.sin(rad);
+      const ry = dx * Math.sin(rad) + dy * Math.cos(rad);
+      if (rx >= -w / 2 && rx <= w / 2 && ry >= -h / 2 && ry <= h / 2) {
+        return label;
+      }
     }
   }
   return null;

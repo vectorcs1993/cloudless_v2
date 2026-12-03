@@ -29,8 +29,7 @@
             <span class="device-name">{{ device.name || deviceTemplate?.name }}</span>
           </div>
           <PanelInput :dark="dark" label="БЦО аппарата" :model-value="device.bco" @change="(v) => $emit('update-device', { bco: v })" />
-          <PanelInput :dark="dark" label="Наименование аппарата" :model-value="device.name"
-            @change="(v) => $emit('update-device', { name: v })" />
+          <PanelInput :dark="dark" label="Наименование аппарата" :model-value="device.name" @change="(v) => $emit('update-device', { name: v })" />
           <div class="muted">
             Часть: <b>{{ partName }}</b><br>
             Выводы: {{ activePins.join(', ') || 'все' }}<br>
@@ -50,12 +49,31 @@
         </template>
         <PanelInput :dark="dark" label="Номинал" :model-value="shape.value" @update:model-value="(v) => upd('value', v)" />
         <div class="row-block">
-          <span class="label">Поворот</span>
+          <span class="label">Поворот УГО</span>
           <div class="quick-row">
             <q-btn v-for="deg in [0, 90, 180, 270]" :key="deg" dense outline size="sm" :label="`${deg}°`"
               :color="Math.round(shape.rotation) === deg ? 'primary' : undefined" :title="getPropsTooltip(`rotation${deg}`)"
               @click="upd('rotation', deg)" />
-            <q-btn dense outline size="sm" icon="rotate_right" @click="upd('rotation', shape.rotation + 90)" />
+            <PanelInput :dark="dark" type="number" class="rotation-input" :model-value="shape.rotation" style="width:64px"
+              @update:model-value="(v) => upd('rotation', Number(v) || 0)" />
+          </div>
+        </div>
+        <div class="row-block">
+          <span class="label">Поворот маркировки</span>
+          <div class="quick-row">
+            <q-btn v-for="deg in [0, 90, 180, 270]" :key="deg" dense outline size="sm" :label="`${deg}°`"
+              :color="Math.round(shape.prefixRotation || 0) === deg ? 'primary' : undefined" @click="upd('prefixRotation', deg)" />
+            <PanelInput :dark="dark" type="number" class="rotation-input" :model-value="shape.prefixRotation || 0" style="width:64px"
+              @update:model-value="(v) => upd('prefixRotation', Number(v) || 0)" />
+          </div>
+        </div>
+        <div class="row-block">
+          <span class="label">Поворот номеров выводов</span>
+          <div class="quick-row">
+            <q-btn v-for="deg in [0, 90, 180, 270]" :key="deg" dense outline size="sm" :label="`${deg}°`"
+              :color="Math.round(shape.pinLabelRotation || 0) === deg ? 'primary' : undefined" @click="upd('pinLabelRotation', deg)" />
+            <PanelInput :dark="dark" type="number" class="rotation-input" :model-value="shape.pinLabelRotation || 0" style="width:64px"
+              @update:model-value="(v) => upd('pinLabelRotation', Number(v) || 0)" />
           </div>
         </div>
         <q-toggle v-if="shape.componentType === 'switch'" :dark="dark" :model-value="shape.closed" label="Замкнут"
@@ -74,8 +92,7 @@
         <div class="info-tag">Провод</div>
         <div class="grid2">
           <PanelInput :dark="dark" label="Номер" :model-value="shape.number" @update:model-value="(v) => upd('number', v)" />
-          <PanelInput :dark="dark" label="Префикс (L1, L2…)" :model-value="shape.numberPrefix"
-            @update:model-value="(v) => upd('numberPrefix', v)" />
+          <PanelInput :dark="dark" label="Префикс (L1, L2…)" :model-value="shape.numberPrefix" @update:model-value="(v) => upd('numberPrefix', v)" />
         </div>
         <q-toggle :dark="dark" :model-value="shape.numberLocked" label="Блокировка номера" @update:model-value="() => $emit('toggle-number-lock')" />
         <PanelButton icon="tag" label="Присвоить номер" full @click="$emit('assign-number')" />
@@ -95,6 +112,15 @@
             @update:model-value="(v) => upd('labelOffset', { x: Number(v), y: shape.labelOffset?.y || 0 })" />
           <PanelInput :dark="dark" type="number" label="Смещение Y" :model-value="round(shape.labelOffset?.y)"
             @update:model-value="(v) => upd('labelOffset', { x: shape.labelOffset?.x || 0, y: Number(v) })" />
+        </div>
+        <div class="row-block">
+          <span class="label">Поворот подписи</span>
+          <div class="quick-row">
+            <q-btn v-for="deg in [0, 90, 180, 270]" :key="deg" dense outline size="sm" :label="`${deg}°`"
+              :color="Math.round(shape.labelRotation || 0) === deg ? 'primary' : undefined" @click="upd('labelRotation', deg)" />
+            <PanelInput :dark="dark" type="number" class="rotation-input" :model-value="shape.labelRotation || 0" style="width:64px"
+              @update:model-value="(v) => upd('labelRotation', Number(v) || 0)" />
+          </div>
         </div>
         <q-toggle :dark="dark" :model-value="shape.labelVisible !== false" label="Показывать подпись"
           @update:model-value="(v) => upd('labelVisible', v)" />
@@ -159,28 +185,21 @@
 
       <!-- Примитивы -->
       <template v-else>
-        <PanelInput :dark="dark" v-if="shape.type !== 'text'" label="Имя" :model-value="shape.name"
-          @update:model-value="(v) => upd('name', v)" />
+        <PanelInput :dark="dark" v-if="shape.type !== 'text'" label="Имя" :model-value="shape.name" @update:model-value="(v) => upd('name', v)" />
 
         <template v-if="shape.type === 'line'">
           <div class="grid2">
-            <PanelInput :dark="dark" type="number" label="X1" :model-value="round(shape.x1)"
-              @update:model-value="(v) => upd('x1', Number(v))" />
-            <PanelInput :dark="dark" type="number" label="Y1" :model-value="round(shape.y1)"
-              @update:model-value="(v) => upd('y1', Number(v))" />
-            <PanelInput :dark="dark" type="number" label="X2" :model-value="round(shape.x2)"
-              @update:model-value="(v) => upd('x2', Number(v))" />
-            <PanelInput :dark="dark" type="number" label="Y2" :model-value="round(shape.y2)"
-              @update:model-value="(v) => upd('y2', Number(v))" />
+            <PanelInput :dark="dark" type="number" label="X1" :model-value="round(shape.x1)" @update:model-value="(v) => upd('x1', Number(v))" />
+            <PanelInput :dark="dark" type="number" label="Y1" :model-value="round(shape.y1)" @update:model-value="(v) => upd('y1', Number(v))" />
+            <PanelInput :dark="dark" type="number" label="X2" :model-value="round(shape.x2)" @update:model-value="(v) => upd('x2', Number(v))" />
+            <PanelInput :dark="dark" type="number" label="Y2" :model-value="round(shape.y2)" @update:model-value="(v) => upd('y2', Number(v))" />
           </div>
         </template>
 
         <template v-else-if="shape.type === 'rectangle'">
           <div class="grid2">
-            <PanelInput :dark="dark" type="number" label="X" :model-value="round(shape.x)"
-              @update:model-value="(v) => upd('x', Number(v))" />
-            <PanelInput :dark="dark" type="number" label="Y" :model-value="round(shape.y)"
-              @update:model-value="(v) => upd('y', Number(v))" />
+            <PanelInput :dark="dark" type="number" label="X" :model-value="round(shape.x)" @update:model-value="(v) => upd('x', Number(v))" />
+            <PanelInput :dark="dark" type="number" label="Y" :model-value="round(shape.y)" @update:model-value="(v) => upd('y', Number(v))" />
             <PanelInput :dark="dark" type="number" label="Ширина" :model-value="round(shape.width)"
               @update:model-value="(v) => upd('width', Math.max(0, Number(v)))" />
             <PanelInput :dark="dark" type="number" label="Высота" :model-value="round(shape.height)"
@@ -190,10 +209,8 @@
 
         <template v-else-if="shape.type === 'circle'">
           <div class="grid2">
-            <PanelInput :dark="dark" type="number" label="X центра" :model-value="round(shape.x)"
-              @update:model-value="(v) => upd('x', Number(v))" />
-            <PanelInput :dark="dark" type="number" label="Y центра" :model-value="round(shape.y)"
-              @update:model-value="(v) => upd('y', Number(v))" />
+            <PanelInput :dark="dark" type="number" label="X центра" :model-value="round(shape.x)" @update:model-value="(v) => upd('x', Number(v))" />
+            <PanelInput :dark="dark" type="number" label="Y центра" :model-value="round(shape.y)" @update:model-value="(v) => upd('y', Number(v))" />
             <PanelInput :dark="dark" type="number" label="Радиус" :model-value="round(shape.radius)"
               @update:model-value="(v) => upd('radius', Math.max(0, Number(v)))" />
           </div>
@@ -201,10 +218,8 @@
 
         <template v-else-if="shape.type === 'ellipse'">
           <div class="grid2">
-            <PanelInput :dark="dark" type="number" label="X центра" :model-value="round(shape.x)"
-              @update:model-value="(v) => upd('x', Number(v))" />
-            <PanelInput :dark="dark" type="number" label="Y центра" :model-value="round(shape.y)"
-              @update:model-value="(v) => upd('y', Number(v))" />
+            <PanelInput :dark="dark" type="number" label="X центра" :model-value="round(shape.x)" @update:model-value="(v) => upd('x', Number(v))" />
+            <PanelInput :dark="dark" type="number" label="Y центра" :model-value="round(shape.y)" @update:model-value="(v) => upd('y', Number(v))" />
             <PanelInput :dark="dark" type="number" label="RX" :model-value="round(shape.rx)"
               @update:model-value="(v) => upd('rx', Math.max(0, Number(v)))" />
             <PanelInput :dark="dark" type="number" label="RY" :model-value="round(shape.ry)"
@@ -233,12 +248,13 @@
             <q-btn v-for="deg in [0, 90, 180, 270]" :key="deg" dense outline size="sm" :label="`${deg}°`"
               :color="Math.round(shape.rotation) === deg ? 'primary' : undefined" :title="getPropsTooltip(`rotation${deg}`)"
               @click="upd('rotation', deg)" />
+            <PanelInput :dark="dark" type="number" class="rotation-input" :model-value="shape.rotation"
+              style="width:64px" @update:model-value="(v) => upd('rotation', Number(v) || 0)" />
           </div>
         </div>
 
         <div class="grid2">
-          <PanelInput :dark="dark" type="color" label="Обводка" :model-value="shape.stroke"
-            @update:model-value="(v) => upd('stroke', v)" />
+          <PanelInput :dark="dark" type="color" label="Обводка" :model-value="shape.stroke" @update:model-value="(v) => upd('stroke', v)" />
           <PanelInput :dark="dark" type="number" label="Толщина" step="0.5" min="0.5" :model-value="round(shape.strokeWidth)"
             @update:model-value="(v) => upd('strokeWidth', Math.max(0.5, Number(v)))" />
         </div>
@@ -256,8 +272,7 @@
 
       <div class="props-actions">
         <PanelButton icon="content_copy" label="Дублировать" :title="getPropsTooltip('duplicate')" @click="$emit('duplicate')" />
-        <PanelButton icon="vertical_align_top" label="На передний план" :title="getPropsTooltip('bringFront')"
-          @click="$emit('bring-front')" />
+        <PanelButton icon="vertical_align_top" label="На передний план" :title="getPropsTooltip('bringFront')" @click="$emit('bring-front')" />
         <PanelButton icon="vertical_align_bottom" label="На задний план" :title="getPropsTooltip('sendBack')" @click="$emit('send-back')" />
       </div>
     </div>
@@ -479,6 +494,10 @@ function upd(key, value) {
 
 .fill-input {
   width: 60px;
+}
+
+.rotation-input {
+  width: 64px;
 }
 
 .wp-card {

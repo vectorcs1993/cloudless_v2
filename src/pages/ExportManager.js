@@ -148,12 +148,13 @@ export class ExportManager {
         if (!def) return '';
         const inner = elementsToSVG(getElements(shape.componentType, shape.closed));
         const bco = typeof shape.getBco === 'function' ? shape.getBco() : shape.label;
+        const prefixRot = shape.prefixRotation || 0;
         let labels = '';
         if (bco) {
-          labels += `<text class="cad-label" x="0" y="${def.labelY}" text-anchor="middle" transform="rotate(${-shape.rotation})">${escapeXML(bco)}</text>`;
+          labels += `<text class="cad-label" x="0" y="${def.labelY}" text-anchor="middle" transform="rotate(${-shape.rotation + prefixRot})">${escapeXML(bco)}</text>`;
         }
         if (shape.value) {
-          labels += `<text class="cad-value" x="0" y="${def.labelY + 13}" text-anchor="middle" transform="rotate(${-shape.rotation})">${escapeXML(shape.value)}</text>`;
+          labels += `<text class="cad-value" x="0" y="${def.labelY + 13}" text-anchor="middle" transform="rotate(${-shape.rotation + prefixRot})">${escapeXML(shape.value)}</text>`;
         }
         return `<g transform="translate(${num(shape.x)} ${num(shape.y)}) rotate(${num(shape.rotation)})">${inner}${labels}</g>`;
       }
@@ -215,8 +216,9 @@ export class ExportManager {
     // Номера проводов (если отображение включено)
     const wireLabels = Array.isArray(options.wireLabels) ? options.wireLabels : [];
     for (const label of wireLabels) {
+      const rot = label.rotation ? ` transform="rotate(${num(label.rotation)} ${num(label.x)} ${num(label.y)})"` : '';
       parts.push(
-        `<text class="wire-number" x="${num(label.x)}" y="${num(label.y)}" text-anchor="middle">${escapeXML(label.text)}</text>`
+        `<text class="wire-number" x="${num(label.x)}" y="${num(label.y)}" text-anchor="middle"${rot}>${escapeXML(label.text)}</text>`
       );
     }
 

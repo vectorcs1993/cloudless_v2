@@ -281,7 +281,16 @@ export class CanvasRenderer {
       const hl = selectedIds.has(label.wireId) || (this.hoveredElement && this.hoveredElement.id === label.wireId);
       ctx.font = `${label.fontSize}px sans-serif`;
       ctx.fillStyle = wireColor(wire);
-      ctx.fillText(label.text, label.x, label.y);
+      if (label.rotation) {
+        const rad = (label.rotation * Math.PI) / 180;
+        ctx.save();
+        ctx.translate(label.x, label.y);
+        ctx.rotate(rad);
+        ctx.fillText(label.text, 0, 0);
+        ctx.restore();
+      } else {
+        ctx.fillText(label.text, label.x, label.y);
+      }
     }
     ctx.restore();
     this.wireLabels = layout;

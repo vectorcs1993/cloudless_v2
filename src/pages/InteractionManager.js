@@ -1115,8 +1115,14 @@ export class InteractionManager {
     const { shape, center, startAngle, startRotation } = state;
     const angle = Math.atan2(world.y - center.y, world.x - center.x);
     let deg = startRotation + ((angle - startAngle) * 180) / Math.PI;
-    if (shiftKey) deg = Math.round(deg / 15) * 15;
-    shape.rotation = deg;
+    if (shiftKey) {
+      // Shift — свободный поворот без шага
+      shape.rotation = deg;
+    } else {
+      // По умолчанию шаг 5°
+      deg = Math.round(deg / 5) * 5;
+      shape.rotation = deg;
+    }
     this.onChange();
   }
 

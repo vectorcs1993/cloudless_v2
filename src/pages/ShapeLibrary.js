@@ -802,6 +802,8 @@ export class ComponentShape extends Shape {
       : {};
     this.prefixOffsetX = Number(data.prefixOffsetX) || 0;
     this.prefixOffsetY = Number(data.prefixOffsetY) || 0;
+    this.prefixRotation = normalizeDeg(data.prefixRotation);
+    this.pinLabelRotation = normalizeDeg(data.pinLabelRotation);
     this.closed = data.closed === true;
     this.labelVisible = data.labelVisible !== false;
     this.fill = 'none';
@@ -1005,41 +1007,57 @@ export class ComponentShape extends Shape {
     }
     ctx.globalAlpha = 1;
 
-    // Подписи рисуем без поворота
+    // Подписи рисуются без поворота компонента, но с учётом пользовательского поворота метки.
+    // Контекст повёрнут на this.rotation, поэтому компенсируем его и добавляем userRotation.
     ctx.rotate((-this.rotation * Math.PI) / 180);
 
-    // Номера выводов и БЦО скрываются вместе с маркировкой аппаратов; поворот на них не влияет
-    const rad = ((this.rotation || 0) * Math.PI) / 180;
-    const cos = Math.cos(rad);
-    const sin = Math.sin(rad);
+    // Номера выводов — позиция пина поворачивается вместе с компонентом (как в оригинале)
     if (showLabels) {
       ctx.font = '500 9px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
+      const compRad = ((this.rotation || 0) * Math.PI) / 180;
+      const cos = Math.cos(compRad);
+      const sin = Math.sin(compRad);
       for (const pin of pins) {
         const offset = this.getPinLabelOffset(pin.name);
         const pinX = pin.x * cos - pin.y * sin;
         const pinY = pin.x * sin + pin.y * cos;
+        const pinLabelRad = ((this.pinLabelRotation || 0) * Math.PI) / 180;
+        ctx.save();
+        ctx.translate(pinX + offset.x, pinY + offset.y);
+        ctx.rotate(pinLabelRad);
         ctx.fillStyle = labelColor;
-        ctx.fillText(String(pin.name), pinX + offset.x, pinY + offset.y);
+        ctx.fillText(String(pin.name), 0, 0);
+        ctx.restore();
       }
     }
 
+    // БЦО и номинал — локальные координаты относительно (this.x, this.y)
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillStyle = labelColor;
+    const prefixLabelRad = ((this.prefixRotation || 0) * Math.PI) / 180;
+    const bco = this.getBco();
     const baseY = def.labelY;
     const ox = this.prefixOffsetX || 0;
-    const oy = this.prefixOffsetY || 0;
-    const bco = this.getBco();
+    const oy = baseY + (this.prefixOffsetY || 0);
     if (bco && showLabels) {
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.rotate(prefixLabelRad);
       ctx.font = '600 12px sans-serif';
-      ctx.fillText(bco, ox, baseY + oy);
+      ctx.fillStyle = labelColor;
+      ctx.fillText(bco, 0, 0);
+      ctx.restore();
     }
     if (this.value) {
+      ctx.save();
+      ctx.translate(ox, oy + 13);
+      ctx.rotate(prefixLabelRad);
       ctx.font = '11px sans-serif';
       ctx.fillStyle = valueColor;
-      ctx.fillText(this.value, ox, baseY + oy + 13);
+      ctx.fillText(this.value, 0, 0);
+      ctx.restore();
     }
 
     ctx.restore();
@@ -1079,6 +1097,8 @@ export class ComponentShape extends Shape {
     }
     if (data.prefixOffsetX !== undefined) this.prefixOffsetX = Number(data.prefixOffsetX);
     if (data.prefixOffsetY !== undefined) this.prefixOffsetY = Number(data.prefixOffsetY);
+    if (data.prefixRotation !== undefined) this.prefixRotation = normalizeDeg(data.prefixRotation);
+    if (data.pinLabelRotation !== undefined) this.pinLabelRotation = normalizeDeg(data.pinLabelRotation);
     if (data.closed !== undefined) this.closed = !!data.closed;
     if (data.labelVisible !== undefined) this.labelVisible = !!data.labelVisible;
   }
@@ -1096,6 +1116,8 @@ export class ComponentShape extends Shape {
       pinLabelOffsets: this.pinLabelOffsets,
       prefixOffsetX: this.prefixOffsetX,
       prefixOffsetY: this.prefixOffsetY,
+      prefixRotation: this.prefixRotation,
+      pinLabelRotation: this.pinLabelRotation,
       closed: this.closed,
       labelVisible: this.labelVisible,
     };
@@ -1171,6 +1193,7 @@ export class WireShape extends Shape {
     this.customTags = (data.customTags && typeof data.customTags === 'object')
       ? { ...data.customTags }
       : {};
+    this.labelRotation = normalizeDeg(data.labelRotation);
     if (!data.name) this.name = SHAPE_TYPES.wire;
   }
 
@@ -1414,6 +1437,7 @@ export class WireShape extends Shape {
     this.customTags = (data.customTags && typeof data.customTags === 'object')
       ? { ...data.customTags }
       : {};
+    if (data.labelRotation !== undefined) this.labelRotation = normalizeDeg(data.labelRotation);
   }
 
   toJSON() {
@@ -1433,6 +1457,7 @@ export class WireShape extends Shape {
       commonNodeId: this.commonNodeId,
       labelOffset: { x: this.labelOffset.x, y: this.labelOffset.y },
       labelVisible: this.labelVisible,
+      labelRotation: this.labelRotation,
       phase: this.phase,
       section: this.section,
       voltage: this.voltage,
@@ -1593,4 +1618,33 @@ export function getPinLabelHandles(shape, scale = 1) {
       handleHit: worldBox(handle.x, handleY, size / 2 + 3, size / 2 + 3, s),
     };
   });
+}
+
+// ---------------------------------------------------------------------------
+// Утилиты для поворота маркировки
+// ---------------------------------------------------------------------------
+
+/** Нормализация угла в диапазон [0, 360). */
+export function normalizeDeg(v) {
+  const d = Number(v) % 360;
+  return Number.isFinite(d) ? (d + 360) % 360 : 0;
+}
+
+/** AABB повёрнутого прямоугольника: центр (cx,cy), размеры w×h, угол deg. */
+export function rotatedTextHitBox(cx, cy, w, h, deg) {
+  if (!deg) return { x: cx - w / 2, y: cy - h / 2, width: w, height: h };
+  const rad = ((deg || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const hw = w / 2;
+  const hh = h / 2;
+  const corners = [
+    [-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh],
+  ].map(([dx, dy]) => ({
+    x: cx + dx * cos - dy * sin,
+    y: cy + dx * sin + dy * cos,
+  }));
+  const xs = corners.map((p) => p.x);
+  const ys = corners.map((p) => p.y);
+  return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
 }
