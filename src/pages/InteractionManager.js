@@ -474,15 +474,15 @@ export class InteractionManager {
       return;
     }
 
+    if (this.panning) {
+      this.updatePan(e);
+      return;
+    }
+
     if (this.wireDraft) {
       this.updateWirePreview(world, e.shiftKey);
       this.setCursor('crosshair');
       this.onChange();
-      return;
-    }
-
-    if (this.panning) {
-      this.updatePan(e);
       return;
     }
 
