@@ -1,4 +1,4 @@
-import { getElementBounds } from './SymbolDocument.js';
+import { getElementBounds, toFiniteNumber } from './SymbolDocument.js';
 
 // ============================================================================
 // ComponentLibrary.js — библиотека электрических компонентов
@@ -561,6 +561,19 @@ export function elementsToSVG(elements, options = {}) {
       case 'ellipse':
         markup = `<ellipse class="${el.filled ? 'sym-fill' : cls}" cx="${el.cx}" cy="${el.cy}" rx="${el.rx}" ry="${el.ry}"${strokeAttr}/>`;
         break;
+      case 'arc': {
+        const r = Math.max(0.01, el.r);
+        const startRad = ((toFiniteNumber(el.startAngle, 0)) * Math.PI) / 180;
+        const endRad = ((toFiniteNumber(el.endAngle, 90)) * Math.PI) / 180;
+        const x1 = el.cx + r * Math.cos(startRad);
+        const y1 = el.cy + r * Math.sin(startRad);
+        const x2 = el.cx + r * Math.cos(endRad);
+        const y2 = el.cy + r * Math.sin(endRad);
+        const largeArc = Math.abs(endRad - startRad) > Math.PI ? 1 : 0;
+        const sweep = endRad > startRad ? 1 : 0;
+        markup = `<path class="${cls}" d="M ${x1} ${y1} A ${r} ${r} 0 ${largeArc} ${sweep} ${x2} ${y2}"${strokeAttr}/>`;
+        break;
+      }
       case 'polyline':
         markup = `<polyline class="${cls}" points="${pointsToString(el.points)}"${strokeAttr}/>`;
         break;
@@ -640,6 +653,15 @@ export function drawComponentElements(ctx, elements, options = {}) {
         if (el.filled) ctx.fill();
         ctx.stroke();
         break;
+      case 'arc': {
+        const r = Math.max(0.01, el.r);
+        const startRad = ((toFiniteNumber(el.startAngle, 0)) * Math.PI) / 180;
+        const endRad = ((toFiniteNumber(el.endAngle, 90)) * Math.PI) / 180;
+        ctx.beginPath();
+        ctx.arc(el.cx, el.cy, r, startRad, endRad);
+        ctx.stroke();
+        break;
+      }
       case 'polyline': {
         if (!el.points || el.points.length < 2) break;
         ctx.beginPath();

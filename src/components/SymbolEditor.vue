@@ -214,6 +214,23 @@
                 @update:model-value="(v) => setElFlag('filled', v)" />
             </div>
 
+            <div v-else-if="selectedElement.type === 'arc'" class="prop-grid prop-grid--4">
+              <PanelInput v-for="f in ['cx', 'cy']" :key="f" dense outlined :dark="dark" type="number" :label="f.toUpperCase()"
+                :model-value="selectedElement[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
+                @update:model-value="(v) => setElNumber(f, v)" />
+              <PanelInput dense outlined :dark="dark" type="number" label="R" :model-value="selectedElement.r"
+                @focus="beginFieldEdit" @blur="endFieldEdit"
+                @update:model-value="(v) => setElNumber('r', v)" />
+              <PanelInput dense outlined :dark="dark" type="number" label="Нач. угол°" :model-value="selectedElement.startAngle ?? 0"
+                @focus="beginFieldEdit" @blur="endFieldEdit"
+                @update:model-value="(v) => setElNumber('startAngle', v)" />
+              <PanelInput dense outlined :dark="dark" type="number" label="Кон. угол°" :model-value="selectedElement.endAngle ?? 90"
+                @focus="beginFieldEdit" @blur="endFieldEdit"
+                @update:model-value="(v) => setElNumber('endAngle', v)" />
+              <q-toggle dense :dark="dark" label="Заливка" :model-value="!!selectedElement.filled"
+                @update:model-value="(v) => setElFlag('filled', v)" />
+            </div>
+
             <div v-else-if="selectedElement.type === 'polyline'" class="prop-grid prop-grid--2">
               <q-toggle dense :dark="dark" label="Замкнутая" :model-value="!!selectedElement.closed"
                 @update:model-value="(v) => setElFlag('closed', v)" />
@@ -351,6 +368,7 @@ const tools = [
   { value: 'rect', icon: 'crop_square', label: 'Прямоугольник' },
   { value: 'circle', icon: 'radio_button_unchecked', label: 'Круг' },
   { value: 'ellipse', icon: 'panorama_fish_eye', label: 'Эллипс' },
+  { value: 'arc', icon: 'adjust', label: 'Дуга' },
   { value: 'polyline', icon: 'polyline', label: 'Ломаная' },
   { value: 'freehand', icon: 'gesture', label: 'Кривая' },
   { value: 'text', icon: 'text_fields', label: 'Текст' },
@@ -362,6 +380,7 @@ const TYPE_LABELS = {
   rect: 'прямоугольник',
   circle: 'круг',
   ellipse: 'эллипс',
+  arc: 'дуга',
   polyline: 'ломаная',
   polygon: 'полигон',
   path: 'кривая',

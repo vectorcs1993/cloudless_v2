@@ -118,6 +118,10 @@ export function getElementBounds(el) {
       const ry = Math.abs(toFiniteNumber(el.ry));
       return { x: toFiniteNumber(el.cx) - rx, y: toFiniteNumber(el.cy) - ry, w: rx * 2, h: ry * 2 };
     }
+    case 'arc': {
+      const r = Math.abs(toFiniteNumber(el.r));
+      return { x: toFiniteNumber(el.cx) - r, y: toFiniteNumber(el.cy) - r, w: r * 2, h: r * 2 };
+    }
     case 'polyline':
     case 'polygon':
       return boundsOfPoints(el.points);
@@ -260,6 +264,7 @@ export function translateElement(el, dx, dy) {
       break;
     case 'circle':
     case 'ellipse':
+    case 'arc':
       el.cx += dx;
       el.cy += dy;
       break;
@@ -326,6 +331,14 @@ export function normalizeElement(raw) {
       base.cy = toFiniteNumber(base.cy);
       base.rx = Math.max(0, toFiniteNumber(base.rx));
       base.ry = Math.max(0, toFiniteNumber(base.ry));
+      base.filled = !!base.filled;
+      break;
+    case 'arc':
+      base.cx = toFiniteNumber(base.cx);
+      base.cy = toFiniteNumber(base.cy);
+      base.r = Math.max(0, toFiniteNumber(base.r));
+      base.startAngle = toFiniteNumber(base.startAngle, 0);
+      base.endAngle = toFiniteNumber(base.endAngle, 90);
       base.filled = !!base.filled;
       break;
     case 'polygon':

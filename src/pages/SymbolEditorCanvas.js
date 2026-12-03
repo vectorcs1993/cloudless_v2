@@ -606,6 +606,15 @@ export class SymbolEditorCanvas {
           push(el.cx, el.cy + el.ry, 'endpoint', 1);
           push(el.cx, el.cy - el.ry, 'endpoint', 1);
         }
+      } else if (el.type === 'arc') {
+        const r = Math.max(0.01, el.r);
+        const startRad = ((toFiniteNumber(el.startAngle, 0)) * Math.PI) / 180;
+        const endRad = ((toFiniteNumber(el.endAngle, 90)) * Math.PI) / 180;
+        if (opts.endpoints) {
+          push(el.cx + r * Math.cos(startRad), el.cy + r * Math.sin(startRad), 'endpoint', 1);
+          push(el.cx + r * Math.cos(endRad), el.cy + r * Math.sin(endRad), 'endpoint', 1);
+        }
+        if (opts.centers) push(el.cx, el.cy, 'center', 4);
       } else if (el.type === 'polyline' || el.type === 'polygon') {
         const pts = el.points || [];
         if (opts.endpoints) pts.forEach((pt) => push(pt.x, pt.y, 'endpoint', 1));
@@ -697,6 +706,27 @@ export class SymbolEditorCanvas {
         const v = ((p.x - el.cx) / rx) ** 2 + ((p.y - el.cy) / ry) ** 2;
         if (el.filled) return v <= 1.2;
         return Math.abs(Math.sqrt(v) - 1) <= tol / Math.max(rx, ry, 1);
+      }
+      case 'arc': {
+        const r = Math.max(0.01, el.r);
+        const dx = p.x - el.cx;
+        const dy = p.y - el.cy;
+        const dist = Math.hypot(dx, dy);
+        const angle = Math.atan2(dy, dx) * (180 / Math.PI);
+        let startA = toFiniteNumber(el.startAngle, 0);
+        let endA = toFiniteNumber(el.endAngle, 90);
+        // Нормализуем углы в [0, 360)
+        startA = ((startA % 360) + 360) % 360;
+        endA = ((endA % 360) + 360) % 360;
+        // Проверяем, попадает ли точка в диапазон углов дуги
+        let inArc = false;
+        if (startA <= endA) {
+          inArc = angle >= startA && angle <= endA;
+        } else {
+          inArc = angle >= startA || angle <= endA;
+        }
+        if (el.filled) return inArc && dist <= r + tol;
+        return inArc && Math.abs(dist - r) <= tol;
       }
       case 'polyline':
       case 'polygon': {
@@ -930,6 +960,9 @@ export class SymbolEditorCanvas {
     if (tool === 'ellipse') {
       return { type: 'ellipse', cx: start.x, cy: start.y, rx: 0, ry: 0, filled: false, rotation: 0, strokeWidth: 2, _temp: true };
     }
+    if (tool === 'arc') {
+      return { type: 'arc', cx: start.x, cy: start.y, r: 0, startAngle: 0, endAngle: 90, filled: false, rotation: 0, strokeWidth: 2, _temp: true };
+    }
     return null;
   }
 
@@ -967,6 +1000,13 @@ export class SymbolEditorCanvas {
       }
       this.temp.rx = rx;
       this.temp.ry = ry;
+    } else if (tool === 'arc') {
+      this.temp.r = Math.hypot(p.x - start.x, p.y - start.y);
+      const angle = Math.atan2(p.y - start.y, p.x - start.x) * (180 / Math.PI);
+      const startDeg = 0;
+      const endDeg = angle >= 0 ? angle : 360 + angle;
+      this.temp.startAngle = startDeg;
+      this.temp.endAngle = endDeg;
     }
   }
 
@@ -976,6 +1016,7 @@ export class SymbolEditorCanvas {
     if (el.type === 'rect') return el.w >= 0.5 && el.h >= 0.5;
     if (el.type === 'circle') return el.r >= 0.5;
     if (el.type === 'ellipse') return el.rx >= 0.5 && el.ry >= 0.5;
+    if (el.type === 'arc') return el.r >= 0.5;
     return false;
   }
 

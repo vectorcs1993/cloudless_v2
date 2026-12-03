@@ -116,7 +116,6 @@ const tools = [
   { value: 'ellipse', label: 'Эллипс', icon: 'radio_button_unchecked', key: 'E' },
   { value: 'text', label: 'Текст', icon: 'title', key: 'T' },
   { value: 'polyline', label: 'Ломаная', icon: 'polyline', key: 'P' },
-  { value: 'freehand', label: 'Кривая', icon: 'gesture', key: 'F' },
   { value: 'wire', label: 'Провод', icon: 'cable', key: 'W' },
 ];
 
@@ -128,7 +127,6 @@ const toolTooltips = computed(() => ({
   ellipse: getToolbarTooltip('tool_ellipse'),
   text: getToolbarTooltip('tool_text'),
   polyline: getToolbarTooltip('tool_polyline'),
-  freehand: getToolbarTooltip('tool_freehand'),
   wire: getToolbarTooltip('tool_wire'),
   undo: getToolbarTooltip('undo'),
   redo: getToolbarTooltip('redo'),

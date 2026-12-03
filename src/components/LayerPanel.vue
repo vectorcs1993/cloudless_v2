@@ -8,7 +8,7 @@
     </div>
 
     <div class="search-row">
-      <PanelInput :dark="dark" clearable v-model="search" placeholder="Поиск элементов" :title="getLayerTooltip('search')">
+      <PanelInput :dark="dark" clearable v-model="search" label="Поиск" :title="getLayerTooltip('search')">
         <template #prepend><q-icon name="search" size="15px" /></template>
       </PanelInput>
     </div>
