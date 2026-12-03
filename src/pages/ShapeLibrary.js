@@ -353,6 +353,19 @@ export class LineShape extends Shape {
     this.y += dy;
   }
 
+  // Установка конца линии в локальных координатах (для трансформации за ручку)
+  setEndpoint(which, x, y) {
+    if (which === 'p1') {
+      this.x1 = x;
+      this.y1 = y;
+      this.x = x;
+      this.y = y;
+    } else {
+      this.x2 = x;
+      this.y2 = y;
+    }
+  }
+
   scaleGeometry(sx, sy, ox, oy) {
     // Масштабируем относительно точки (ox, oy)
     this.x1 = ox + (this.x1 - ox) * sx;
@@ -1468,7 +1481,23 @@ export function createShapeFromJSON(data) {
 // Ручки выделения
 // ---------------------------------------------------------------------------
 
+// Линия (аналог КОМПАС-3D): только 3 ручки — два конца и середина.
+// Концы меняют длину/направление, середина перемещает линию целиком.
+function getLineHandles(shape) {
+  const c = shape.getCenter();
+  const defs = [
+    ['p1', shape.x1, shape.y1],
+    ['p2', shape.x2, shape.y2],
+    ['mid', (shape.x1 + shape.x2) / 2, (shape.y1 + shape.y2) / 2],
+  ];
+  return defs.map(([name, x, y]) => {
+    const p = rotatePoint(x, y, c.x, c.y, shape.rotation);
+    return { name, x: p.x, y: p.y };
+  });
+}
+
 export function getShapeHandles(shape, scale = 1) {
+  if (shape && shape.type === 'line') return getLineHandles(shape);
   const b = shape.getBounds();
   const c = shape.getCenter();
   const rotOffset = 24 / (scale || 1);

@@ -34,6 +34,10 @@ const HANDLE_CURSORS = {
   e: 'ew-resize',
   w: 'ew-resize',
   rot: 'grab',
+  // Линия (КОМПАС): концы и середина
+  p1: 'crosshair',
+  p2: 'crosshair',
+  mid: 'move',
 };
 
 export class InteractionManager {
@@ -61,6 +65,7 @@ export class InteractionManager {
     this.polylinePoints = null;
 
     this.resizing = null;
+    this.lineDragging = null;
     this.rotating = null;
     this.prefixDragging = null;
     this.pinLabelDragging = null;
@@ -491,6 +496,11 @@ export class InteractionManager {
       return;
     }
 
+    if (this.lineDragging) {
+      this.updateLineDrag(world, e.shiftKey);
+      return;
+    }
+
     if (this.rotating) {
       this.updateRotate(world, e.shiftKey);
       return;
@@ -594,6 +604,13 @@ export class InteractionManager {
       this.onChange();
       return;
     }
+    if (this.lineDragging) {
+      this.lineDragging = null;
+      this.renderer.setSnapPoint(null);
+      this.setCursor('default');
+      this.onChange();
+      return;
+    }
     if (this.rotating) {
       this.rotating = null;
       this.onChange();
@@ -655,6 +672,10 @@ export class InteractionManager {
       this.dragSnapType = null;
     }
     if (this.resizing) this.resizing = null;
+    if (this.lineDragging) {
+      this.lineDragging = null;
+      this.renderer.setSnapPoint(null);
+    }
     if (this.rotating) this.rotating = null;
     if (this.prefixDragging) this.prefixDragging = null;
     if (this.pinLabelDragging) this.pinLabelDragging = null;
@@ -758,6 +779,8 @@ export class InteractionManager {
     if (handle) {
       this.deps.onBeforeChange?.();
       if (handle.name === 'rot') this.startRotate(handle.shape, world);
+      else if (handle.name === 'p1' || handle.name === 'p2' || handle.name === 'mid')
+        this.startLineDrag(handle.shape, handle.name, world);
       else this.startResize(handle.shape, handle.name);
       return;
     }
@@ -1001,6 +1024,78 @@ export class InteractionManager {
     const sizeScale = (h.includes('e') || h.includes('w')) ? sx : sy;
     shape.scaleGeometry(sx, sy, anchorX, anchorY, sizeScale);
     this.onChange();
+  }
+
+  // -------------------------------------------------------------------------
+  // Трансформация линии (КОМПАС-3D): конец — продление, середина — перемещение
+  // -------------------------------------------------------------------------
+  startLineDrag(shape, handleName, world) {
+    this.lineDragging = {
+      shape,
+      handle: handleName,
+      json: shape.toJSON(),
+      center: shape.getCenter(),
+      startWorld: { x: world.x, y: world.y },
+    };
+    this.setCursor(handleName === 'mid' ? 'move' : 'crosshair');
+  }
+
+  updateLineDrag(world, shiftKey) {
+    const state = this.lineDragging;
+    if (!state) return;
+    const shape = state.shape;
+    // Откат к исходному состоянию — все вычисления от исходной геометрии
+    shape.loadFromJSON(state.json);
+
+    if (state.handle === 'mid') {
+      // Середина — перемещение всей линии с магнитными привязками
+      const dx = world.x - state.startWorld.x;
+      const dy = world.y - state.startWorld.y;
+      this.applyLineMove(shape, state, dx, dy);
+      this.onChange();
+      return;
+    }
+
+    // Конец линии — продление/изменение направления.
+    // Неподвижный конец — якорь, перетаскиваемый следует за курсором точно.
+    const anchor = state.handle === 'p1'
+      ? { x: shape.x2, y: shape.y2 }
+      : { x: shape.x1, y: shape.y1 };
+
+    // Привязка перетаскиваемого конца (мировые координаты)
+    const snapped = this.snap({ x: world.x, y: world.y }, [shape.id]);
+    // Перевод в локальные координаты линии (учёт поворота)
+    const local = shape.toLocal(snapped.x, snapped.y, state.center);
+    let px = local.x;
+    let py = local.y;
+
+    // Shift — орт по горизонтали/вертикали относительно неподвижного конца
+    if (shiftKey) {
+      if (Math.abs(px - anchor.x) >= Math.abs(py - anchor.y)) py = anchor.y;
+      else px = anchor.x;
+    }
+
+    shape.setEndpoint(state.handle, px, py);
+    this.onChange();
+  }
+
+  // Перемещение линии с магнитной привязкой snap-точек к статичным объектам
+  applyLineMove(shape, state, dx, dy) {
+    const snapPts = shape.getSnapPoints ? shape.getSnapPoints() : [];
+    const dragSnapPoints = snapPts.map((p) => ({ x: p.x + dx, y: p.y + dy, type: p.type }));
+    const allShapes = this.deps.layerManager.getAllShapes();
+    const staticShapes = allShapes.filter((s) => s.id !== shape.id);
+    const res = this.deps.snapper.snapDrag(
+      dragSnapPoints, staticShapes, [shape.id], this.scale, null
+    );
+    if (res.snapped) {
+      dx += res.dx;
+      dy += res.dy;
+      this.renderer.setSnapPoint({ x: shape.x + dx, y: shape.y + dy, snapped: true, type: res.type });
+    } else {
+      this.renderer.setSnapPoint(null);
+    }
+    shape.move(dx, dy);
   }
 
   startRotate(shape, world) {
@@ -1746,6 +1841,7 @@ export class InteractionManager {
     this.wireDraft = null;
     this.pendingComponentType = null;
     this.resizing = null;
+    this.lineDragging = null;
     this.rotating = null;
     this.prefixDragging = null;
     this.pinLabelDragging = null;

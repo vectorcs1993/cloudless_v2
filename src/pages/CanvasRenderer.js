@@ -428,6 +428,29 @@ export class CanvasRenderer {
   drawSelection(ctx, shape) {
     const bounds = shape.getBounds();
     const center = shape.getCenter();
+
+    // Линия (КОМПАС-3D): без рамки-ограждения, только 3 ручки —
+    // два конца (квадраты) и середина (круг для перемещения)
+    if (shape.type === 'line') {
+      const handles = getHandlesForShape(shape, this.scale);
+      const size = 8 / this.scale;
+      for (const handle of handles) {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#2196f3';
+        ctx.lineWidth = 1 / this.scale;
+        if (handle.name === 'mid') {
+          ctx.beginPath();
+          ctx.arc(handle.x, handle.y, size / 2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillRect(handle.x - size / 2, handle.y - size / 2, size, size);
+          ctx.strokeRect(handle.x - size / 2, handle.y - size / 2, size, size);
+        }
+      }
+      return;
+    }
+
     ctx.save();
     if (shape.rotation) {
       ctx.translate(center.x, center.y);
