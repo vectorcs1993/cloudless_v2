@@ -108,7 +108,7 @@
     <DeviceNumberingDialog v-model="deviceNumberingDialogOpen" :dark="isDarkTheme" :state="deviceNumbering" :selection-count="devices.length"
       :active-layer-name="activeLayerName" @apply="applyDeviceNumbering" />
 
-    <DeviceTableDialog v-model="deviceTableDialogOpen" :devices="devices" :device-instances="getDeviceInstances" @create-device="onDeviceTableCreate"
+    <DeviceTableDialog v-model="deviceTableDialogOpen" :dark="isDarkTheme" :devices="devices" :device-instances="getDeviceInstances" @create-device="onDeviceTableCreate"
       @delete-selected="onDeleteSelectedDevices" @delete-single="onDeleteDeviceById" @rename="onDeviceRename" @select-parts="onSelectDevicePartsById"
       @focus-device="onFocusDevice" @export-csv="exportDeviceTableCSV" />
 

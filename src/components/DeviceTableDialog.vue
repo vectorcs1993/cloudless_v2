@@ -1,6 +1,6 @@
 <template>
-  <q-dialog :model-value="modelValue" class="theme-dark" maximized @update:model-value="(v) => $emit('update:modelValue', v)">
-    <q-card class="device-table-card column">
+  <q-dialog :model-value="modelValue" :dark="dark" maximized @update:model-value="(v) => $emit('update:modelValue', v)">
+    <q-card class="device-table-card column" :class="{ 'theme-dark': dark }" :dark="dark">
       <!-- Заголовок -->
       <q-card-section class="row items-center q-gutter-sm table-head col-auto">
         <div class="text-h6">Таблица аппаратов</div>
@@ -13,12 +13,12 @@
 
       <!-- Панель инструментов -->
       <q-card-section class="device-toolbar col-auto">
-        <PanelInput v-model="search" label="Поиск по БЦО / названию" class="search-input"
+        <PanelInput :dark="dark" v-model="search" label="Поиск по БЦО / названию" class="search-input"
           clearable>
           <template #prepend><q-icon name="search" /></template>
         </PanelInput>
 
-        <q-select v-model="activeFilter" :options="categoryOptions"
+        <q-select :dark="dark" v-model="activeFilter" :options="categoryOptions"
           option-label="label" option-value="value" emit-value map-options label="Категория"
           class="filter-select" />
 
@@ -38,7 +38,7 @@
             <q-list dense style="min-width: 180px">
               <q-item v-for="col in columns" :key="col.key" clickable @click="toggleColumn(col.key)">
                 <q-item-section avatar>
-                  <q-checkbox :model-value="!hiddenColumns.includes(col.key)" @click.stop="toggleColumn(col.key)" />
+                  <q-checkbox :dark="dark" :model-value="!hiddenColumns.includes(col.key)" @click.stop="toggleColumn(col.key)" />
                 </q-item-section>
                 <q-item-section>{{ col.label }}</q-item-section>
               </q-item>
@@ -52,7 +52,7 @@
       <!-- Таблица -->
       <q-card-section class="table-body col">
         <div v-if="!filtered.length" class="empty">Аппаратов не найдено</div>
-        <q-table :rows="filtered" :columns="visibleColumns" row-key="deviceId" dense flat
+        <q-table :dark="dark" :rows="filtered" :columns="visibleColumns" row-key="deviceId" dense flat
           :pagination="{ rowsPerPage: 0 }" :rows-per-page-options="[0]" hide-pagination
           selection="multiple" :selected="selectedRows"
           @update:selected="onTableSelection"
@@ -67,14 +67,14 @@
 
           <template v-slot:body-cell-bco="cellProps">
             <q-td :props="cellProps">
-              <q-input dense borderless class="cell-input" :model-value="cellProps.row.bco"
+              <q-input :dark="dark" dense borderless class="cell-input" :model-value="cellProps.row.bco"
                 @change="(v) => $emit('rename', { deviceId: cellProps.row.deviceId, bco: v, name: cellProps.row.name })" />
             </q-td>
           </template>
 
           <template v-slot:body-cell-name="cellProps">
             <q-td :props="cellProps">
-              <q-input dense borderless class="cell-input" :model-value="cellProps.row.name"
+              <q-input :dark="dark" dense borderless class="cell-input" :model-value="cellProps.row.name"
                 @change="(v) => $emit('rename', { deviceId: cellProps.row.deviceId, bco: cellProps.row.bco, name: v })" />
             </q-td>
           </template>
@@ -132,6 +132,7 @@ import PanelInput from './PanelInput.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
+  dark: { type: Boolean, default: false },
   devices: { type: Array, default: () => [] },
   deviceInstances: { type: Function, default: () => () => [] },
 });
@@ -281,190 +282,109 @@ function exportCSV() {
 
 <style scoped>
 .device-table-card {
+  width: 100%;
+  height: 100%;
+  max-height: 100vh;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden;
   background: #ffffff;
   color: #0f172a;
 }
 
-.theme-dark .device-table-card {
+.device-table-card.theme-dark {
   background: #252526;
   color: #e5e7eb;
 }
 
-/* ===== Тёмная тема — таблица ===== */
-.theme-dark .device-table-card :deep(.q-table__container),
-.theme-dark .device-table-card :deep(.q-table__card) {
+.device-table-card.theme-dark .table-body {
+  background: #1e1e1e;
+}
+
+.device-table-card.theme-dark :deep(.q-table__container),
+.device-table-card.theme-dark :deep(.q-table__card) {
   background: transparent;
   color: #e5e7eb;
 }
 
-.theme-dark .device-table-card :deep(.q-table thead tr) {
-  background: #252526;
-  color: #cbd5e1;
+.device-table-card.theme-dark :deep(.q-table thead tr),
+.device-table-card.theme-dark :deep(.q-table tbody td) {
+  color: #e5e7eb;
 }
 
-.theme-dark .device-table-card :deep(.q-table thead th) {
+.device-table-card.theme-dark :deep(thead th) {
   color: #cbd5e1;
   border-color: rgba(148, 163, 184, 0.25);
 }
 
-.theme-dark .device-table-card :deep(.q-table tbody td) {
+.device-table-card.theme-dark :deep(tbody td) {
   color: #e5e7eb;
   border-color: rgba(148, 163, 184, 0.15);
 }
 
-.theme-dark .device-table-card :deep(.q-table tbody tr) {
-  background: transparent;
+.device-table-card.theme-dark :deep(.q-expansion-item__container) {
+  background: #252526;
 }
 
-.theme-dark .device-table-card :deep(.q-table tbody tr:hover) {
-  background: rgba(96, 165, 250, 0.08);
+.device-table-card.theme-dark .row-selected {
+  background: rgba(96, 165, 250, 0.18);
 }
 
-.theme-dark .device-table-card :deep(.row-selected) {
-  background: rgba(96, 165, 250, 0.18) !important;
-}
-
-.theme-dark .device-table-card :deep(.q-checkbox__inner) {
-  color: #e5e7eb;
-}
-
-.theme-dark .device-table-card :deep(.q-field__control) {
-  color: #e5e7eb;
-}
-
-.theme-dark .device-table-card :deep(.q-field__native),
-.theme-dark .device-table-card :deep(.q-field__input) {
-  color: #e5e7eb;
-}
-
-.theme-dark .device-table-card :deep(.q-field__label) {
-  color: rgba(229, 231, 235, 0.6);
-}
-
-.theme-dark .device-table-card :deep(.q-field--focused .q-field__label),
-.theme-dark .device-table-card :deep(.q-field--filled .q-field__label) {
-  color: #93c5fd;
-}
-
-.theme-dark .device-table-card :deep(.q-field__marginal) {
+.device-table-card.theme-dark .selection-info,
+.device-table-card.theme-dark .empty {
   color: #94a3b8;
-}
-
-.theme-dark .device-table-card :deep(.q-select__dialog) {
-  background: #252526;
-  color: #e5e7eb;
-}
-
-.theme-dark .device-table-card :deep(.q-select__dialog .q-virtual-scroll__content) {
-  background: #252526;
-}
-
-.theme-dark .device-table-card :deep(.q-select__dialog .q-item) {
-  color: #e5e7eb;
-}
-
-.theme-dark .device-table-card :deep(.q-select__dialog .q-item--active) {
-  background: rgba(37, 99, 235, 0.25);
-}
-
-.theme-dark .device-table-card :deep(.q-menu) {
-  background: #252526;
-  color: #e5e7eb;
-}
-
-.theme-dark .device-table-card :deep(.q-menu .q-item) {
-  color: #e5e7eb;
-}
-
-.theme-dark .device-table-card :deep(.q-menu .q-item--active) {
-  background: rgba(37, 99, 235, 0.25);
-}
-
-/* ===== Светлая тема ===== */
-.device-table-card :deep(.q-table thead th) {
-  color: #0f172a;
-  border-color: rgba(148, 163, 184, 0.2);
-}
-
-.device-table-card :deep(.q-table tbody td) {
-  color: #0f172a;
-  border-color: rgba(148, 163, 184, 0.1);
-}
-
-.device-table-card :deep(.q-field__label) {
-  color: rgba(15, 23, 42, 0.6);
-}
-
-.device-table-card :deep(.q-field__native),
-.device-table-card :deep(.q-field__input) {
-  color: #0f172a;
-}
-
-.device-table-card :deep(.q-field__marginal) {
-  color: #64748b;
 }
 
 .table-head {
-  padding: 8px 12px;
+  flex-shrink: 0;
 }
 
 .device-toolbar {
-  display: flex;
-  flex-wrap: wrap;
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center;
   gap: 6px;
-  padding: 8px 12px;
+  height: auto !important;
+  flex: 0 0 auto !important;
+  padding: 8px !important;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
 }
 
-.filter-select {
-  min-width: 140px;
+.device-toolbar > * {
+  flex: 0 0 auto;
 }
 
 .search-input {
-  min-width: 240px;
+  width: 240px;
+}
+
+.filter-select {
+  width: 160px;
 }
 
 .table-body {
-  flex: 1;
-  min-height: 0;
+  flex: 1 1 auto !important;
+  min-height: 160px;
   overflow: auto;
-  padding: 0;
-}
-
-.empty {
-  padding: 32px;
-  text-align: center;
-  color: #94a3b8;
-  font-size: 14px;
-}
-
-.theme-dark .empty {
-  color: #64748b;
 }
 
 .device-table {
-  width: 100%;
-}
-
-.device-table :deep(.q-table__top),
-.device-table :deep(.q-table__bottom) {
-  display: none;
-}
-
-.device-table :deep(.q-table__middle table) {
+  font-size: 12px;
   width: 100%;
 }
 
 .col-head {
   cursor: pointer;
+  white-space: nowrap;
   user-select: none;
 }
 
-.col-head:hover {
-  background: rgba(37, 99, 235, 0.08);
-}
-
-.theme-dark .col-head:hover {
-  background: rgba(37, 99, 235, 0.15);
+.actions-col {
+  width: 90px;
+  white-space: nowrap;
 }
 
 .row-selected {
@@ -472,31 +392,18 @@ function exportCSV() {
 }
 
 .cell-input {
-  width: 100%;
+  min-width: 60px;
 }
 
-.cell-input :deep(.q-field__control) {
-  min-height: 24px;
-}
-
-.template-name {
-  font-size: 12px;
-}
-
-.actions-col {
-  white-space: nowrap;
-}
-
-.table-foot {
-  padding: 8px 12px;
+.empty {
+  padding: 32px;
+  text-align: center;
+  color: #94a3b8;
 }
 
 .selection-info {
   font-size: 12px;
   color: #64748b;
-}
-
-.theme-dark .selection-info {
-  color: #94a3b8;
+  margin-left: 12px;
 }
 </style>
