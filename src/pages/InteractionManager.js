@@ -959,8 +959,6 @@ export class InteractionManager {
       handle: handleName,
       bounds: { ...shape.getBounds() },
       center: shape.getCenter(),
-      ox: shape.x,
-      oy: shape.y,
       json: shape.toJSON(),
     };
     this.setCursor(HANDLE_CURSORS[handleName] || 'nwse-resize');
@@ -986,7 +984,22 @@ export class InteractionManager {
 
     const sx = b.width > 0.5 ? (right - left) / b.width : 1;
     const sy = b.height > 0.5 ? (bottom - top) / b.height : 1;
-    shape.scaleGeometry(sx, sy, state.ox, state.oy);
+
+    // Якорь масштабирования — противоположный край/угол рамки,
+    // поэтому неподвижный край остаётся на месте, а край под курсором
+    // следует за мышью точно.
+    const h = state.handle;
+    let anchorX = b.x + b.width / 2;
+    let anchorY = b.y + b.height / 2;
+    if (h.includes('w')) anchorX = right;
+    else if (h.includes('e')) anchorX = left;
+    if (h.includes('n')) anchorY = bottom;
+    else if (h.includes('s')) anchorY = top;
+
+    // Для текста (единый font-size) — основной масштаб по ведущей оси ручки,
+    // чтобы размер шрифта точно следовал за курсором.
+    const sizeScale = (h.includes('e') || h.includes('w')) ? sx : sy;
+    shape.scaleGeometry(sx, sy, anchorX, anchorY, sizeScale);
     this.onChange();
   }
 

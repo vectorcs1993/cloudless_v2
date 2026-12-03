@@ -4,9 +4,16 @@
 
       <q-btn dense flat icon="undo" :title="toolTooltips.undo" :disable="!canUndo" @click="$emit('undo')" />
       <q-btn dense flat icon="redo" :title="toolTooltips.redo" :disable="!canRedo" @click="$emit('redo')" />
-      <!-- <q-btn dense flat icon="rotate_right" :title="toolTooltips.rotate" :disable="!selectionCount" @click="$emit('rotate')" />
-      <q-btn dense flat icon="content_copy" :title="toolTooltips.duplicate" :disable="!selectionCount" @click="$emit('duplicate')" />
-      <q-btn dense flat icon="delete" color="negative" :title="toolTooltips.delete" :disable="!selectionCount" @click="$emit('delete')" /> -->
+
+      <q-separator vertical inset />
+      <q-btn dense flat icon="grid_on" :title="toolTooltips.toggleGrid" :color="showGrid ? 'primary' : undefined" @click="$emit('toggle-grid')" />
+
+
+
+      <q-btn dense flat icon="control_point" :title="toolTooltips.toggleSnap" :color="snapEnabled ? 'primary' : undefined"
+        @click="$emit('toggle-snap')" />
+      <q-btn dense flat icon="tune" :title="toolTooltips.settings" @click="$emit('settings')" />
+
 
       <q-separator vertical inset />
 
@@ -30,35 +37,15 @@
 
       <q-separator vertical inset />
 
-      <div class="style-controls">
-        <span class="ctrl-label">Обводка</span>
-        <PanelInput :dark="dark" type="color" class="color-input" :model-value="stroke"
-          @update:model-value="(v) => $emit('update:stroke', v)" />
-        <PanelInput :dark="dark" type="number" class="num-input" :model-value="strokeWidth" min="0.5" step="0.5"
-          @update:model-value="(v) => $emit('update:strokeWidth', Number(v))" />
-        <span class="ctrl-label">Заливка</span>
-        <PanelInput :dark="dark" type="color" class="color-input" :model-value="fill === 'none' ? '#ffffff' : fill"
-          @update:model-value="(v) => $emit('update:fill', v)" />
-        <q-btn dense flat icon="format_color_reset" :title="toolTooltips.noFill" :color="fill === 'none' ? 'primary' : undefined"
-          @click="$emit('update:fill', 'none')" />
-      </div>
-
       <q-space />
 
       <q-btn dense flat icon="zoom_in" :title="toolTooltips.zoomIn" @click="$emit('zoom-in')" />
       <span class="zoom-label">{{ zoom }}%</span>
       <q-btn dense flat icon="zoom_out" :title="toolTooltips.zoomOut" @click="$emit('zoom-out')" />
       <q-btn dense flat icon="fit_screen" :title="toolTooltips.zoomFit" @click="$emit('zoom-fit')" />
-
-      <q-separator vertical inset />
-
-      <q-btn dense flat icon="grid_on" :title="toolTooltips.toggleGrid" :color="showGrid ? 'primary' : undefined" @click="$emit('toggle-grid')" />
-      <q-btn dense flat icon="control_point" :title="toolTooltips.toggleSnap" :color="snapEnabled ? 'primary' : undefined"
-        @click="$emit('toggle-snap')" />
-      <q-btn dense flat icon="tune" :title="toolTooltips.settings" @click="$emit('settings')" />
       <q-btn dense flat :icon="dark ? 'light_mode' : 'dark_mode'" :title="toolTooltips.toggleDark" @click="$emit('toggle-dark')" />
-
       <q-separator vertical inset />
+
 
       <template v-if="selectionCount > 1">
         <span class="ctrl-label">Выравнивание</span>

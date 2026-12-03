@@ -354,6 +354,7 @@ export class LineShape extends Shape {
   }
 
   scaleGeometry(sx, sy, ox, oy) {
+    // Масштабируем относительно точки (ox, oy)
     this.x1 = ox + (this.x1 - ox) * sx;
     this.y1 = oy + (this.y1 - oy) * sy;
     this.x2 = ox + (this.x2 - ox) * sx;
@@ -630,10 +631,14 @@ export class TextShape extends Shape {
     this.y += dy;
   }
 
-  scaleGeometry(sx, sy, ox, oy) {
+  // Текст имеет единый масштаб (font-size), произвольный aspect ratio невозможен.
+  // sizeScale — масштаб по основной оси захватываемой ручки, чтобы размер
+  // текста точно следовал за курсором.
+  scaleGeometry(sx, sy, ox, oy, sizeScale) {
     this.x = ox + (this.x - ox) * sx;
     this.y = oy + (this.y - oy) * sy;
-    this.fontSize *= sy;
+    const s = sizeScale !== undefined ? sizeScale : sy;
+    if (s > 0) this.fontSize *= s;
   }
 
   toJSON() {
