@@ -1006,11 +1006,11 @@ export class ComponentShape extends Shape {
     // Терминалы рисуем В ПОВЁРНУТОЙ системе координат (иначе они «отстают»)
     const active = isSelected || isHovered;
     const pins = this.getActivePins();
-    const r = (active ? 5 : 4) / (scale || 1);
+    const r = active ? 5 : 4;
     ctx.globalAlpha = active ? 1 : 0.5;
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = color;
-    ctx.lineWidth = 1.4 / (scale || 1);
+    ctx.lineWidth = 1.4;
     for (const pin of pins) {
       ctx.beginPath();
       ctx.arc(pin.x, pin.y, r, 0, Math.PI * 2);
@@ -1057,7 +1057,7 @@ export class ComponentShape extends Shape {
       ctx.save();
       ctx.translate(ox, oy);
       ctx.rotate(prefixLabelRad);
-      ctx.font = '600 12px sans-serif';
+      ctx.font = `600 12px sans-serif`;
       ctx.fillStyle = labelColor;
       ctx.fillText(bco, 0, 0);
       ctx.restore();

@@ -92,7 +92,7 @@
 
           <!-- Границы -->
           <div class="prop-section">
-            <div class="prop-title">Границы символа (vb)</div>
+            <div class="prop-title">Границы</div>
             <div class="prop-row">
               <PanelSelect dense outlined :dark="dark" label="Режим" :model-value="viewBoxView.mode"
                 :options="vbModeOptions" emit-value map-options
@@ -119,7 +119,7 @@
                 @update:model-value="setSnapStep" />
             </div>
             <q-toggle dense :dark="dark" label="Показать сетку" :model-value="showGrid" @update:model-value="setShowGrid" />
-            <q-toggle dense :dark="dark" label="Границы символа" :model-value="showViewBox" @update:model-value="setShowViewBox" />
+            <q-toggle dense :dark="dark" label="Границы" :model-value="showViewBox" @update:model-value="setShowViewBox" />
             <div class="prop-grid prop-grid--2">
               <q-toggle dense :dark="dark" label="К сетке" :model-value="snapOptions.grid" @update:model-value="(v) => setSnap('grid', v)" />
               <q-toggle dense :dark="dark" label="К выводам" :model-value="snapOptions.pins" @update:model-value="(v) => setSnap('pins', v)" />
