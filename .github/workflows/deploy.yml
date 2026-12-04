@@ -2,7 +2,7 @@ name: Deploy Quasar to GitHub Pages
 
 on:
   push:
-    branches: ["master"]
+    branches: ["test_schemas"]  # ← Изменено с "master" на "test_schemas"
   workflow_dispatch:
 
 permissions:
@@ -33,10 +33,15 @@ jobs:
       - name: Build Quasar app
         run: npx quasar build
       
+      - name: Prepare deployment folder
+        run: |
+          mkdir -p deploy
+          cp -r dist/spa/* deploy/
+      
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./dist/spa
+          path: ./deploy
 
   deploy:
     environment:
