@@ -325,21 +325,111 @@ export class SymbolEditorCanvas {
 
   updateCursor() {
     if (!this.canvas) return;
+    let cursor = null;
+
+    // ── Панорамирование ──────────────────────────────────────────────
     if (this.spaceDown || this.tool === 'hand') {
-      this.canvas.style.cursor = this.interaction && this.interaction.mode === 'pan' ? 'grabbing' : 'grab';
-      return;
+      cursor = (this.interaction && this.interaction.mode === 'pan') ? 'grabbing' : 'grab';
     }
-    // Курсор для ручек линии
-    if (this.interaction && this.interaction.mode === 'line') {
-      this.canvas.style.cursor = this.interaction.handle === 'mid' ? 'move' : 'crosshair';
-      return;
+    // ── Активные взаимодействия ──────────────────────────────────────
+    else if (this.interaction) {
+      switch (this.interaction.mode) {
+        case 'pan':
+          cursor = 'grabbing';
+          break;
+        case 'move':
+        case 'pin':
+        case 'pinLabel':
+          cursor = 'grabbing';
+          break;
+        case 'line':
+          cursor = this.interaction.handle === 'mid' ? 'move' : 'nwse-resize';
+          break;
+        case 'resize':
+          cursor = this._resizeCursor(this.interaction.handle);
+          break;
+        case 'rotate':
+          cursor = 'grab';
+          break;
+        case 'freehand':
+          cursor = 'crosshair';
+          break;
+        case 'marquee':
+          cursor = 'crosshair';
+          break;
+        default:
+          cursor = 'default';
+      }
     }
-    // Курсор при перемещении
-    if (this.interaction && this.interaction.mode === 'move') {
-      this.canvas.style.cursor = 'grabbing';
-      return;
+    // ── Рисование примитивов (pending / temp) ────────────────────────
+    else if (this.pending || this.temp || this.polyPoints || this.freehandPoints) {
+      cursor = 'crosshair';
     }
-    this.canvas.style.cursor = this.tool === 'select' ? 'default' : 'crosshair';
+    // ── Hover в режиме выделения ────────────────────────────────────
+    else if (this.tool === 'select') {
+      cursor = this._hoverCursor();
+    }
+    // ── Режимы рисования (без active drawing) ────────────────────────
+    else {
+      cursor = 'crosshair';
+    }
+
+    // Изменяем курсор только при реальном изменении (минимизация DOM writes)
+    if (this.canvas.style.cursor !== cursor) {
+      this.canvas.style.cursor = cursor;
+    }
+  }
+
+  /** Направленный курсор для ручки ресайза */
+  _resizeCursor(handle) {
+    const map = {
+      nw: 'nwse-resize',
+      n:  'ns-resize',
+      ne: 'nesw-resize',
+      e:  'ew-resize',
+      se: 'nwse-resize',
+      s:  'ns-resize',
+      sw: 'nesw-resize',
+      w:  'ew-resize',
+    };
+    return map[handle] || 'default';
+  }
+
+  /** Курсор при наведении в режиме select */
+  _hoverCursor() {
+    const p = this._lastPointer;
+    if (!p) return 'default';
+
+    const els = this.getSelectedElements();
+
+    // Ресайз-ручки
+    if (els.length > 0) {
+      const { handles, rotate } = this.getScreenHandles();
+      for (const h of handles) {
+        if (distance(p.x, p.y, h.x, h.y) <= HANDLE_RADIUS + 2) {
+          return this._resizeCursor(h.name);
+        }
+      }
+      if (rotate && distance(p.x, p.y, rotate.x, rotate.y) <= HANDLE_RADIUS + 2) {
+        return 'grab';
+      }
+      // Ручки линии
+      if (els.length === 1 && els[0].type === 'line') {
+        for (const h of handles) {
+          if (distance(p.x, p.y, h.x, h.y) <= HANDLE_RADIUS + 2) {
+            return 'move';
+          }
+        }
+      }
+    }
+
+    // Пины / подписи пинов / элементы
+    const screenP = this.worldToScreen(this.cursorWorld.x, this.cursorWorld.y);
+    if (this.hitPin(p) || this.hitPinLabel(p) || this.hitElement(this.cursorWorld)) {
+      return 'pointer';
+    }
+
+    return 'default';
   }
 
   // -------------------------------------------------------------------------
@@ -841,6 +931,7 @@ export class SymbolEditorCanvas {
     const { handles, rotate } = this.getScreenHandles();
     if (rotate && distance(p.x, p.y, rotate.x, rotate.y) <= HANDLE_RADIUS) {
       this.startRotate(world);
+      this.updateCursor();
       return;
     }
     // Ручки линии (p1, p2, mid) — проверяем ДО бокс-резайза
@@ -849,6 +940,7 @@ export class SymbolEditorCanvas {
       for (const h of handles) {
         if (distance(p.x, p.y, h.x, h.y) <= HANDLE_RADIUS) {
           this.startLineDrag(h.name, world);
+          this.updateCursor();
           return;
         }
       }
@@ -857,6 +949,7 @@ export class SymbolEditorCanvas {
       for (const h of handles) {
         if (distance(p.x, p.y, h.x, h.y) <= HANDLE_RADIUS) {
           this.startResize(h.name, world);
+          this.updateCursor();
           return;
         }
       }
@@ -867,6 +960,7 @@ export class SymbolEditorCanvas {
     if (labelPin) {
       this.selectPin(labelPin.name, additive);
       this.startPinLabelDrag(labelPin, world);
+      this.updateCursor();
       return;
     }
 
@@ -875,6 +969,7 @@ export class SymbolEditorCanvas {
     if (pin) {
       this.selectPin(pin.name, additive);
       this.startPinDrag(pin, snapped);
+      this.updateCursor();
       return;
     }
 
@@ -888,6 +983,7 @@ export class SymbolEditorCanvas {
         this.selectElement(el, false);
       }
       this.startMove(snapped);
+      this.updateCursor();
       return;
     }
 
@@ -900,6 +996,7 @@ export class SymbolEditorCanvas {
     if (pin) {
       this.selectPin(pin.name, event.shiftKey);
       this.startPinDrag(pin, snapped);
+      this.updateCursor();
       return;
     }
     this.beginEdit();
@@ -1299,17 +1396,9 @@ export class SymbolEditorCanvas {
     if (this.destroyed) return;
     this._shiftKey = !!event.shiftKey;
     const p = this.getPointer(event);
+    this._lastPointer = p;
     const world = this.screenToWorld(p.x, p.y);
     const interaction = this.interaction;
-
-    if (interaction && interaction.mode === 'pan') {
-      this.viewport.offsetX = interaction.offsetX + (p.x - interaction.startX);
-      this.viewport.offsetY = interaction.offsetY + (p.y - interaction.startY);
-      this.notifyViewport();
-      this.scheduleRender();
-      return;
-    }
-
     const snapped = this.snapPoint(world, {
       excludeIds: interaction && (interaction.mode === 'move' || interaction.mode === 'resize' || interaction.mode === 'line')
         ? new Set(this.selection.elements)
@@ -1329,26 +1418,39 @@ export class SymbolEditorCanvas {
     }
 
     if (interaction) {
-      if (interaction.mode === 'move') {
+      if (interaction.mode === 'pan') {
+        this.viewport.offsetX = interaction.offsetX + (p.x - interaction.startX);
+        this.viewport.offsetY = interaction.offsetY + (p.y - interaction.startY);
+        this.notifyViewport();
+        this.scheduleRender();
+      } else if (interaction.mode === 'move') {
         this.updateMove(interaction, snapped);
+        this.updateCursor();
       } else if (interaction.mode === 'resize') {
         this.updateResize(interaction, snapped);
+        this.updateCursor();
       } else if (interaction.mode === 'rotate') {
         this.updateRotate(interaction, snapped);
+        this.updateCursor();
       } else if (interaction.mode === 'line') {
         this.updateLineDrag(interaction, snapped, event.shiftKey);
+        this.updateCursor();
       } else if (interaction.mode === 'pin') {
         this.updatePinDrag(interaction, snapped);
+        this.updateCursor();
       } else if (interaction.mode === 'pinLabel') {
         this.updatePinLabelDrag(interaction, world);
+        this.updateCursor();
       } else if (interaction.mode === 'marquee') {
         this.updateMarquee(interaction, world);
+        this.updateCursor();
       } else if (interaction.mode === 'freehand') {
         const last = this.freehandPoints[this.freehandPoints.length - 1];
         if (!last || distance(last.x, last.y, world.x, world.y) * this.viewport.scale >= 1.5) {
           this.freehandPoints.push({ x: world.x, y: world.y });
           this.temp.points = this.freehandPoints;
         }
+        this.updateCursor();
       }
       this.scheduleRender();
       return;
@@ -1357,11 +1459,14 @@ export class SymbolEditorCanvas {
     if (this.pending && this.temp) {
       this.updateTempElement(snapped, event.shiftKey);
       this.updateSnapHelpers(snapped);
+      this.updateCursor();
     } else if (this.polyPoints && this.temp) {
       this.temp.points = [...this.polyPoints, { x: snapped.x, y: snapped.y }];
       this.updateSnapHelpers(snapped);
+      this.updateCursor();
     } else {
       this.clearSnapHelpers();
+      this.updateCursor();
     }
     this.scheduleRender();
   }
@@ -1594,6 +1699,7 @@ export class SymbolEditorCanvas {
     if (interaction.mode === 'pan') {
       this.interaction = null;
       this.updateCursor();
+      this.scheduleRender();
       return;
     }
     if (interaction.mode === 'freehand') {
@@ -1604,6 +1710,7 @@ export class SymbolEditorCanvas {
       this.applyMarquee(interaction);
       this.interaction = null;
       this.marquee = null;
+      this.updateCursor();
       this.scheduleRender();
       return;
     }
