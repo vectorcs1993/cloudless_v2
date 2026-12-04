@@ -44,17 +44,10 @@
       <div class="sym-editor__body">
         <!-- Инструменты -->
         <div class="sym-editor__tools">
-          <q-btn v-for="t in tools" :key="t.value" class="sym-tool" dense :outline="tool !== t.value"
+          <q-btn v-for="t in tools" :key="t.value" class="sym-tool" dense :outline="tool !== t.value" :title="`${t.label}`"
             :color="tool === t.value ? 'primary' : undefined" :icon="t.icon" @click="selectTool(t.value)">
-            <q-tooltip>{{ t.label }}</q-tooltip>
           </q-btn>
           <q-separator class="q-my-sm" />
-          <q-btn class="sym-tool" dense outline icon="delete" color="negative" @click="controller?.deleteSelection()">
-            <q-tooltip>Удалить (Delete)</q-tooltip>
-          </q-btn>
-          <q-btn class="sym-tool" dense outline icon="content_copy" @click="controller?.duplicateSelection()">
-            <q-tooltip>Дублировать (Ctrl+D)</q-tooltip>
-          </q-btn>
         </div>
 
         <!-- Холст -->
