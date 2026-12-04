@@ -85,6 +85,7 @@ export class SymbolEditorCanvas {
     this.snapStep = 1;
     this.showGrid = true;
     this.showViewBox = true;
+    this.showBcoLabel = false;
     this.snapOptions = {
       grid: true,
       endpoints: true,
@@ -314,6 +315,11 @@ export class SymbolEditorCanvas {
     this.scheduleRender();
   }
 
+  setShowBcoLabel(value) {
+    this.showBcoLabel = !!value;
+    this.scheduleRender();
+  }
+
   setSnapOption(key, value) {
     this.snapOptions[key] = value;
   }
@@ -340,6 +346,7 @@ export class SymbolEditorCanvas {
         case 'move':
         case 'pin':
         case 'pinLabel':
+        case 'bcoLabel':
           cursor = 'grabbing';
           break;
         case 'line':
@@ -423,10 +430,9 @@ export class SymbolEditorCanvas {
       }
     }
 
-    // Пины / подписи пинов / элементы
-    const screenP = this.worldToScreen(this.cursorWorld.x, this.cursorWorld.y);
-    if (this.hitPin(p) || this.hitPinLabel(p) || this.hitElement(this.cursorWorld)) {
-      return 'pointer';
+    // Пины / подписи пинов / элементы / метка БЦО
+    if (this.hitPin(p) || this.hitPinLabel(p) || this.hitElement(this.cursorWorld) || this.hitBcoLabel(p)) {
+      return 'grab';
     }
 
     return 'default';
@@ -883,6 +889,29 @@ export class SymbolEditorCanvas {
     return null;
   }
 
+  hitBcoLabel(screen) {
+    const doc = this.doc;
+    if (!doc) return null;
+    const prefix = doc.prefix || '';
+    if (!prefix) return null;
+
+    const vb = doc.getEffectiveViewBox();
+    const centerX = vb.x + vb.w / 2;
+    const centerY = vb.y + vb.h / 2;
+    const labelX = doc.labelX || 0;
+    const labelY = doc.labelY || 30;
+
+    const s = this.worldToScreen(centerX, centerY);
+    const lx = s.x + labelX * this.viewport.scale;
+    const ly = s.y + labelY * this.viewport.scale;
+
+    // Хит-зона ~80px (как у пинов)
+    if (distance(screen.x, screen.y, lx, ly) < 40) {
+      return { x: lx, y: ly, worldX: labelX, worldY: labelY };
+    }
+    return null;
+  }
+
   // -------------------------------------------------------------------------
   // Указатель
   // -------------------------------------------------------------------------
@@ -960,6 +989,14 @@ export class SymbolEditorCanvas {
     if (labelPin) {
       this.selectPin(labelPin.name, additive);
       this.startPinLabelDrag(labelPin, world);
+      this.updateCursor();
+      return;
+    }
+
+    // Метка БЦО
+    const bcoHit = this.hitBcoLabel(p);
+    if (bcoHit) {
+      this.startBcoLabelDrag(snapped);
       this.updateCursor();
       return;
     }
@@ -1278,6 +1315,16 @@ export class SymbolEditorCanvas {
     };
   }
 
+  startBcoLabelDrag(snapped) {
+    this.interaction = {
+      mode: 'bcoLabel',
+      startWorld: { x: snapped.x, y: snapped.y },
+      startOffsetX: this.doc.labelX || 0,
+      startOffsetY: this.doc.labelY || 30,
+      moved: false,
+    };
+  }
+
   // -------------------------------------------------------------------------
   // Трансформация линии (КОМПАС-3D): конец — изменение, середина — перемещение
   // -------------------------------------------------------------------------
@@ -1440,6 +1487,9 @@ export class SymbolEditorCanvas {
         this.updateCursor();
       } else if (interaction.mode === 'pinLabel') {
         this.updatePinLabelDrag(interaction, world);
+        this.updateCursor();
+      } else if (interaction.mode === 'bcoLabel') {
+        this.updateBcoLabelDrag(interaction, snapped);
         this.updateCursor();
       } else if (interaction.mode === 'marquee') {
         this.updateMarquee(interaction, world);
@@ -1678,6 +1728,18 @@ export class SymbolEditorCanvas {
     if (this.options.onChange) this.options.onChange();
   }
 
+  updateBcoLabelDrag(interaction, snapped) {
+    if (!interaction.moved) {
+      interaction.moved = true;
+      this.beginEdit();
+    }
+    const dx = snapped.x - interaction.startWorld.x;
+    const dy = snapped.y - interaction.startWorld.y;
+    this.doc.labelX = interaction.startOffsetX + dx;
+    this.doc.labelY = interaction.startOffsetY + dy;
+    if (this.options.onChange) this.options.onChange();
+  }
+
   updateMarquee(interaction, world) {
     interaction.current = { x: world.x, y: world.y };
     const x = Math.min(interaction.start.x, world.x);
@@ -1862,6 +1924,7 @@ export class SymbolEditorCanvas {
 
     this.drawViewBox(ctx);
     this.drawPins(ctx);
+    if (this.showBcoLabel) this.drawBcoLabel(ctx);
     this.drawSnapHelpers(ctx);
     this.drawMarquee(ctx);
     this.drawSnapIndicator(ctx);
@@ -1968,6 +2031,65 @@ export class SymbolEditorCanvas {
       ctx.fillText(label, lx, ly);
       ctx.restore();
     }
+  }
+
+  drawBcoLabel(ctx) {
+    const scale = this.viewport.scale || 1;
+    const doc = this.doc;
+    if (!doc) return;
+
+    const prefix = doc.prefix || '';
+    if (!prefix) return;
+
+    const vb = doc.getEffectiveViewBox();
+    const centerX = vb.x + vb.w / 2;
+    const centerY = vb.y + vb.h / 2;
+    const labelX = doc.labelX || 0;
+    const labelY = doc.labelY || 30;
+
+    // Конвертируем мировые координаты в экранные
+    const s = this.worldToScreen(centerX, centerY);
+    const labelScreenX = s.x + labelX * scale;
+    const labelScreenY = s.y + labelY * scale;
+    const fontSize = 15; // чуть больше чем пины (12px)
+
+    ctx.save();
+    ctx.font = `700 ${fontSize}px "Segoe UI", Arial, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const text = `${prefix}1`;
+    const x = labelScreenX;
+    const y = labelScreenY;
+
+    // Тень/обводка для читаемости
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = this.dark ? '#1b1b1d' : '#ffffff';
+    ctx.lineJoin = 'round';
+    ctx.strokeText(text, x, y);
+
+    // Цвет — акцентный (жёлто-оранжевый для видимости)
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillText(text, x, y);
+
+    // Рамка-хендл вокруг метки
+    const metrics = ctx.measureText(text);
+    const tw = metrics.width;
+    const th = fontSize;
+    const pad = 6;
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 2]);
+    ctx.strokeRect(x - tw / 2 - pad, y - th / 2 - pad, tw + pad * 2, th + pad * 2);
+    ctx.setLineDash([]);
+
+    // Маленькая точка на позиции labelY
+    ctx.beginPath();
+    ctx.arc(x, y, 3, 0, Math.PI * 2);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fill();
+
+    ctx.restore();
   }
 
   drawSelection(ctx) {

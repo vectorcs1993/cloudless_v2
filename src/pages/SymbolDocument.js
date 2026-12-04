@@ -409,6 +409,7 @@ export class SymbolDocument {
     this.prefix = data.prefix || '';
     this.defaultBcoPrefix = data.defaultBcoPrefix || '';
     this.cat = data.cat || 'custom';
+    this.labelX = toFiniteNumber(data.labelX, 0);
     this.labelY = toFiniteNumber(data.labelY, 30);
     this.vb = normalizeVB(data.vb);
     this.vbMode = data.vbMode === 'manual' ? 'manual' : 'auto';
@@ -444,6 +445,7 @@ export class SymbolDocument {
       prefix: this.prefix,
       defaultBcoPrefix: this.defaultBcoPrefix,
       cat: this.cat,
+      labelX: this.labelX,
       labelY: this.labelY,
       vb: { ...this.vb },
       vbMode: this.vbMode,
@@ -476,6 +478,7 @@ export class SymbolDocument {
       name: String(this.name || '').trim(),
       prefix: String(this.prefix || '').trim(),
       cat: this.cat,
+      labelX: toFiniteNumber(this.labelX, 0),
       labelY: toFiniteNumber(this.labelY, 30),
       vb: this.getEffectiveViewBox(),
       elements,

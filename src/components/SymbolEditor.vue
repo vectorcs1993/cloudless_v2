@@ -76,9 +76,16 @@
               :options="catOptions" emit-value map-options
               @update:model-value="(v) => setMetaDiscrete('cat', v)" />
             <div class="prop-row">
+              <PanelInput dense outlined :dark="dark" type="number" label="labelX" :model-value="metaView.labelX"
+                @focus="beginFieldEdit" @blur="endFieldEdit"
+                @update:model-value="(v) => setMetaNumber('labelX', v)" />
               <PanelInput dense outlined :dark="dark" type="number" label="labelY" :model-value="metaView.labelY"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setMetaNumber('labelY', v)" />
+              <q-btn flat dense round size="sm" icon="visibility" :color="showBcoLabel ? 'primary' : undefined"
+                @click="showBcoLabel = !showBcoLabel; controllerRef?.setShowBcoLabel(showBcoLabel)">
+                <q-tooltip>Показать БЦО на холсте</q-tooltip>
+              </q-btn>
               <div class="prop-mono prop-mono--inline">sym: {{ metaView.symbolId || '—' }}</div>
             </div>
           </div>
@@ -331,6 +338,7 @@ const gridStep = ref(5);
 const snapStep = ref(1);
 const showGrid = ref(true);
 const showViewBox = ref(true);
+const showBcoLabel = ref(false);
 const snapOptions = reactive({
   grid: true,
   pins: true,
@@ -413,6 +421,7 @@ const metaView = computed(() => {
     prefix: d.prefix,
     defaultBcoPrefix: d.defaultBcoPrefix,
     cat: d.cat,
+    labelX: d.labelX,
     labelY: d.labelY,
     symbolId: d.symbolId,
   };
@@ -517,6 +526,7 @@ function loadDocument() {
   pinError.value = '';
   dirty.value = false;
   tool.value = 'select';
+  showBcoLabel.value = false;
   controllerRef.value?.setTool('select');
   history.reset(JSON.stringify({ doc: nextDoc.toSnapshot(), selection: { elements: [], pins: [] } }));
   refreshHistory();
