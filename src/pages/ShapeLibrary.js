@@ -191,6 +191,94 @@ export function routeWirePointsWithWaypoints(a, b, waypoints) {
 }
 
 // ---------------------------------------------------------------------------
+// Редактирование ортогонального маршрута (модель «спины» как у Simulink)
+// ---------------------------------------------------------------------------
+const ROUTE_EPS = 0.5;
+
+// Удаляет дубликаты подряд идущих точек
+function routeDedupe(points) {
+  const out = [];
+  for (const p of points || []) {
+    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+    const last = out[out.length - 1];
+    if (last && Math.abs(last.x - p.x) < 0.001 && Math.abs(last.y - p.y) < 0.001) continue;
+    out.push({ x: p.x, y: p.y });
+  }
+  return out;
+}
+
+// Удаляет коллинеарные средние точки ортогональной ломаной
+function routeRemoveCollinear(points) {
+  if (points.length < 3) return points;
+  const out = [points[0]];
+  for (let i = 1; i < points.length - 1; i++) {
+    const a = out[out.length - 1];
+    const b = points[i];
+    const c = points[i + 1];
+    const collinearH = Math.abs(a.y - b.y) < ROUTE_EPS && Math.abs(b.y - c.y) < ROUTE_EPS;
+    const collinearV = Math.abs(a.x - b.x) < ROUTE_EPS && Math.abs(b.x - c.x) < ROUTE_EPS;
+    if (collinearH || collinearV) continue;
+    out.push(b);
+  }
+  out.push(points[points.length - 1]);
+  return out;
+}
+
+// Приводит ломаную к строго ортогональному виду: вставляет углы в диагональные
+// сегменты, убирает вырожденные и коллинеарные точки.
+export function normalizeOrthogonalPoints(points) {
+  const base = routeDedupe(points);
+  if (base.length < 2) return base;
+  const out = [base[0]];
+  for (let i = 1; i < base.length; i++) {
+    const prev = out[out.length - 1];
+    const cur = base[i];
+    const dx = Math.abs(cur.x - prev.x) > ROUTE_EPS;
+    const dy = Math.abs(cur.y - prev.y) > ROUTE_EPS;
+    if (dx && dy) out.push({ x: prev.x, y: cur.y });
+    out.push(cur);
+  }
+  return routeRemoveCollinear(out);
+}
+
+// Сдвиг сегмента k ломаной перпендикулярно на newCoord.
+// Концы ломаной (индексы 0 и n-1) неподвижны: при необходимости вставляются углы.
+export function shiftRouteSegment(points, segIndex, newCoord) {
+  const pts = points;
+  const n = pts.length;
+  if (n < 2) return pts;
+  const k = Math.max(0, Math.min(n - 2, Math.trunc(segIndex)));
+  const a = pts[k];
+  const b = pts[k + 1];
+  const horizontal = Math.abs(a.y - b.y) < ROUTE_EPS;
+  const startFixed = k === 0;
+  const endFixed = k === n - 2;
+
+  const result = [];
+  if (startFixed) {
+    result.push(pts[0]);
+  } else {
+    for (let i = 0; i < k; i++) result.push(pts[i]);
+  }
+
+  const startPoint = startFixed
+    ? (horizontal ? { x: pts[0].x, y: newCoord } : { x: newCoord, y: pts[0].y })
+    : (horizontal ? { x: a.x, y: newCoord } : { x: newCoord, y: a.y });
+  const endPoint = endFixed
+    ? (horizontal ? { x: pts[n - 1].x, y: newCoord } : { x: newCoord, y: pts[n - 1].y })
+    : (horizontal ? { x: b.x, y: newCoord } : { x: newCoord, y: b.y });
+
+  result.push(startPoint, endPoint);
+
+  if (endFixed) {
+    result.push(pts[n - 1]);
+  } else {
+    for (let i = k + 2; i < n; i++) result.push(pts[i]);
+  }
+  return result;
+}
+
+// ---------------------------------------------------------------------------
 // Базовый класс
 // ---------------------------------------------------------------------------
 
@@ -1370,6 +1458,113 @@ export class WireShape extends Shape {
     if (index < 0 || index >= this.waypoints.length) return false;
     this.waypoints.splice(index, 1);
     return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // Редактирование ортогонального маршрута (стиль Simulink)
+  // -------------------------------------------------------------------------
+
+  // Полный список сегментов маршрута
+  getSegments() {
+    const pts = this.getPoints();
+    const segs = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const horizontal = Math.abs(a.y - b.y) < ROUTE_EPS;
+      segs.push({
+        index: i,
+        a: { x: a.x, y: a.y },
+        b: { x: b.x, y: b.y },
+        orientation: horizontal ? 'h' : 'v',
+        fixedCoord: horizontal ? a.y : a.x,
+        mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+        length: Math.hypot(b.x - a.x, b.y - a.y),
+      });
+    }
+    return segs;
+  }
+
+  // Записать полный маршрут: внутренние вершины становятся спиной (waypoints)
+  setRoutePoints(points) {
+    const norm = normalizeOrthogonalPoints(points);
+    if (norm.length < 2) return false;
+    this.waypoints = norm.slice(1, -1).map((p) => ({ x: p.x, y: p.y }));
+    return true;
+  }
+
+  // Сдвиг сегмента перпендикулярно (простое перетаскивание отрезка)
+  moveSegment(segIndex, newCoord) {
+    const pts = this.getPoints();
+    if (pts.length < 2) return false;
+    const next = shiftRouteSegment(pts, segIndex, newCoord);
+    return this.setRoutePoints(next);
+  }
+
+  // Перемещение угла (вершины) — двигает два примыкающих сегмента
+  moveVertex(vertexIndex, target) {
+    const pts = this.getPoints();
+    const n = pts.length;
+    const vi = Math.trunc(vertexIndex);
+    if (vi <= 0 || vi >= n - 1 || !target) return false;
+    const A = pts[vi - 1];
+    const B = pts[vi];
+    const C = pts[vi + 1];
+    const prevH = Math.abs(A.y - B.y) < ROUTE_EPS;
+    const nextH = Math.abs(B.y - C.y) < ROUTE_EPS;
+    if (prevH === nextH) return false;
+
+    const startFixed = vi - 1 === 0;
+    const endFixed = vi + 1 === n - 1;
+    const out = [];
+    for (let i = 0; i < vi - 1; i++) out.push(pts[i]);
+
+    let newA;
+    let newC;
+    if (prevH) {
+      newA = { x: A.x, y: target.y };
+      newC = { x: target.x, y: C.y };
+    } else {
+      newA = { x: target.x, y: A.y };
+      newC = { x: C.x, y: target.y };
+    }
+    const newB = { x: target.x, y: target.y };
+
+    if (startFixed) {
+      out.push(A);
+      out.push(newA);
+    } else {
+      out.push(newA);
+    }
+    out.push(newB);
+    if (endFixed) {
+      out.push(newC);
+      out.push(C);
+    } else {
+      out.push(newC);
+    }
+    for (let i = vi + 2; i < n; i++) out.push(pts[i]);
+    return this.setRoutePoints(out);
+  }
+
+  // Приведение маршрута к ортогональному виду (миграция/нормализация)
+  normalizeOrthogonal() {
+    const pts = this.getPoints();
+    if (pts.length < 2) return false;
+    const norm = normalizeOrthogonalPoints(pts);
+    this.waypoints = norm.slice(1, -1).map((p) => ({ x: p.x, y: p.y }));
+    return true;
+  }
+
+  // Перестройка маршрута между концами внешним роутером
+  rerouteEnds(routeFn, obstacles = []) {
+    if (typeof routeFn !== 'function') return false;
+    const a = this.getEndpoint(this.a);
+    const b = this.getEndpoint(this.b);
+    if (!a || !b) return false;
+    const pts = routeFn(a, b, obstacles);
+    if (!pts || pts.length < 2) return false;
+    return this.setRoutePoints(pts);
   }
 
   // Разбиение маршрута узлом (junction) на сегменте segIndex в точке point.

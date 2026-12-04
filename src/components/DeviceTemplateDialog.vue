@@ -16,8 +16,7 @@
             <PanelInput v-model="name" :dark="dark" label="Наименование аппарата" />
           </div>
           <div class="col-4">
-            <PanelInput v-model="prefix" :dark="dark" label="Префикс БЦО"
-              hint="Например KM" />
+            <PanelInput v-model="prefix" :dark="dark" label="Префикс БЦО" />
           </div>
         </div>
 

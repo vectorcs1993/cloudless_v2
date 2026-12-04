@@ -60,11 +60,11 @@
                 <div class="hint-title">Пустой холст</div>
                 <div class="hint-text">
                   Выберите компонент в палитре (двойной клик) и кликните на холсте.<br>
-                  Провод: инструмент «Провод» — клик начало, клики фиксируют вершины,
-                  клик по терминалу или проводу завершает прокладку.<br>
-                  Пробел / Shift — сменить направление сегмента, Enter — завершить, Esc — отмена.<br>
-                  Провода строятся ортогонально, как в КОМПАС-Электрик.<br>
-                  Клик по проводу в режиме выделения — создать узел (junction).
+                  Провод: инструмент «Провод» — клик по терминалу/точке, затем клик по цели.<br>
+                  Маршрут строится ортогонально и автоматически обходит компоненты.<br>
+                  Тяните сегмент провода мышью — соседние сегменты подстраиваются.<br>
+                  Тяните за угол — двигаются два примыкающих сегмента.<br>
+                  Т-стыки образуют автоматические узлы (точки).
                 </div>
               </div>
             </div>
@@ -76,10 +76,10 @@
                 :device-template="selectedDeviceTemplate" :device-instances="selectedDeviceInstances" :wire-numbering="wireNumbering"
                 :net-info="selectedWireNet" :common-node="selectedCommonNode" :wp-selected-index="waypointSubSelected?.waypointIndex"
                 @update="onShapeUpdate" @delete="deleteSelected" @duplicate="duplicateSelected" @bring-front="bringToFront" @send-back="sendToBack" @edit-symbol="openEditComponent"
-                @create-junction="onCreateJunction" @add-waypoint="onAddWaypoint" @update-device="onDeviceUpdate" @delete-device="onDeleteDevice"
+                @update-device="onDeviceUpdate" @delete-device="onDeleteDevice"
                 @add-part="onAddPartRequested" @select-device-parts="onSelectDeviceParts" @assign-number="onAssignNumber"
                 @clear-number="onClearNumber" @toggle-number-lock="onToggleNumberLock" @open-wire-table="wireTableDialogOpen = true"
-                @wp-add="onWpAdd" @wp-remove="onWpRemove" @wp-highlight="highlightWaypoint" />
+                @wp-highlight="highlightWaypoint" />
             </aside>
           </template>
         </q-splitter>
@@ -334,6 +334,7 @@ import { AlignManager } from './AlignManager.js';
 import { ExportManager } from './ExportManager.js';
 import { HistoryManager } from './HistoryManager.js';
 import { buildWireGraph, applyGraphToWires, applyWireFullNumber } from './WireGraph.js';
+import { routeOrthogonal } from './OrthogonalRouter.js';
 import {
   createWireNumberingState,
   normalizeSettings,
@@ -835,7 +836,6 @@ const interactionDeps = {
   placeComponent,
   createWire,
   toggleSwitch,
-  addJunctionOnWire,
   editText,
   editWireNumber: (wire) => openNumberEditDialog(wire),
   // Универсальная привязка для waypoints (единая система для всех объектов)
@@ -1336,9 +1336,9 @@ function refPoint(ref) {
 }
 
 // Поиск провода и сегмента под точкой (для Т-образных соединений)
-function findWireAttachmentAt(point) {
+function findWireAttachmentAt(point, tolPx = 12) {
   if (!point) return null;
-  const tolerance = 12 / (scale.value || 1);
+  const tolerance = tolPx / (scale.value || 1);
   let best = null;
   for (const s of layerManager.getAllShapes()) {
     if (s.type !== 'wire' || typeof s.findSegmentAt !== 'function') continue;
@@ -1365,84 +1365,55 @@ function midpointOnWire(wire) {
   return { segIndex: best.index, point: { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 } };
 }
 
-// Создание узла на проводе с разбиением провода на две части.
-// Геометрия сохраняется: все вершины текущего маршрута становятся
-// явными точками изгиба новых проводов.
-function createJunctionOnWire(wire, segIndex, point) {
-  if (!wire || wire.type !== 'wire') return null;
-  const split = wire.splitRouteAtSegment(segIndex, point);
-  if (!split) return null;
-
-  const layer = layerManager.getLayerOfShape(wire);
-  if (!layer) return null;
-
-  const existing = layerManager.getAllShapes().find(
-    (s) => s.type === 'component' && s.componentType === 'junction' &&
-      Math.abs(s.x - split.point.x) < 0.5 && Math.abs(s.y - split.point.y) < 0.5
-  );
-  if (existing) return existing;
-
-  const junction = new ComponentShape({
-    componentType: 'junction',
-    x: split.point.x,
-    y: split.point.y,
-  });
-  layerManager.addShapeToLayer(junction, layer.id);
-
-  const index = layer.elements.findIndex((s) => s.id === wire.id);
-  if (index !== -1) {
-    const jRef = { shapeId: junction.id, terminal: 0 };
-    // Наследование номера и настроек подписи при разбиении провода
-    const inherited = {
-      number: wire.number || '',
-      numberPrefix: wire.numberPrefix || '',
-      numberLocked: wire.numberLocked === true,
-      labelOffset: { ...(wire.labelOffset || { x: 0, y: 0 }) },
-      labelVisible: wire.labelVisible !== false,
-      phase: wire.phase || '',
-      section: wire.section || '',
-      voltage: wire.voltage || '',
-      potential: wire.potential || '',
-      note: wire.note || '',
-      customTags: { ...(wire.customTags || {}) },
-    };
-    const perNet = wireNumbering.value.settings.mode === 'perNet';
-    const w1 = new WireShape({
-      a: wire.a,
-      b: jRef,
-      waypoints: split.leftWaypoints,
-      stroke: wire.stroke,
-      strokeWidth: wire.strokeWidth,
-      ...inherited,
-    });
-    const w2 = new WireShape({
-      a: jRef,
-      b: wire.b,
-      waypoints: split.rightWaypoints,
-      stroke: wire.stroke,
-      strokeWidth: wire.strokeWidth,
-      ...inherited,
-      // В режиме perWire номер остаётся только у первого сегмента
-      number: perNet ? inherited.number : '',
-    });
-    layer.elements.splice(index, 1, w1, w2);
+// Препятствия для роутера — bounding box компонентов (кроме указанных)
+function collectObstacles(excludeIds = []) {
+  const exclude = new Set(excludeIds);
+  const rects = [];
+  for (const s of layerManager.getInteractiveShapes()) {
+    if (!s || s.type !== 'component') continue;
+    if (exclude.has(s.id)) continue;
+    if (s.componentType === 'junction') continue;
+    const b = s.getAABB ? s.getAABB() : s.getBounds();
+    if (b && b.width > 0 && b.height > 0) rects.push(b);
   }
-  return junction;
+  return rects;
 }
 
-// Создание провода: refA → refB с явными точками изгиба.
-// Свободные концы, лежащие на существующих проводах, автоматически
-// подключаются через узел (Т-образное соединение).
+// Сегменты существующих проводов — на них нельзя ставить точку сгиба
+function collectWireSegments(excludeIds = []) {
+  const exclude = new Set(excludeIds);
+  const segs = [];
+  for (const s of layerManager.getInteractiveShapes()) {
+    if (!s || s.type !== 'wire' || exclude.has(s.id)) continue;
+    const pts = typeof s.getPoints === 'function' ? s.getPoints() : [];
+    for (let i = 0; i < pts.length - 1; i++) segs.push({ a: pts[i], b: pts[i + 1] });
+  }
+  return segs;
+}
+
+// Создание провода: refA → refB.
+// Маршрут строится ортогонально с обходом компонентов (A*).
+// Свободные концы, лежащие на других проводах, образуют автоматический
+// узел (branch point) — отдельный компонент не создаётся.
 function createWire(refA, refB, waypoints = [], wireHit = null) {
   if (!refA || !refB) return;
   let a = refA;
   let b = refB;
-  const wps = Array.isArray(waypoints)
-    ? waypoints.map((p) => {
-      const wp = { x: Number(p.x) || 0, y: Number(p.y) || 0 };
-      if (p.preferVertical === true || p.preferVertical === false) wp.preferVertical = p.preferVertical;
-      return wp;
-    })
+
+  // Проекция свободных концов точно на ближайший провод → автоматический Т-узел
+  const projA = refPoint(a);
+  if (a && a.shapeId === undefined && projA) {
+    const hit = findWireAttachmentAt(projA, 6);
+    if (hit) a = { x: hit.point.x, y: hit.point.y };
+  }
+  const projB = refPoint(b);
+  if (b && b.shapeId === undefined && projB) {
+    const hit = findWireAttachmentAt(projB, 6);
+    if (hit) b = { x: hit.point.x, y: hit.point.y };
+  }
+
+  let wps = Array.isArray(waypoints)
+    ? waypoints.map((p) => ({ x: Number(p.x) || 0, y: Number(p.y) || 0 }))
     : [];
 
   // Проверка дубликата
@@ -1457,23 +1428,18 @@ function createWire(refA, refB, waypoints = [], wireHit = null) {
 
   pushHistory();
 
-  // Старт на существующем проводе → узел
-  const aPoint = refPoint(a);
-  if (a.shapeId === undefined && aPoint) {
-    const hit = wireHit && wireHit.wire ? wireHit : findWireAttachmentAt(aPoint);
-    if (hit) {
-      const junction = createJunctionOnWire(hit.wire, hit.segIndex, hit.point);
-      if (junction) a = { shapeId: junction.id, terminal: 0 };
-    }
-  }
-
-  // Конец на существующем проводе → узел
-  const bPoint = refPoint(b);
-  if (b.shapeId === undefined && bPoint) {
-    const hit = findWireAttachmentAt(bPoint);
-    if (hit) {
-      const junction = createJunctionOnWire(hit.wire, hit.segIndex, hit.point);
-      if (junction) b = { shapeId: junction.id, terminal: 0 };
+  // Если маршрут не задан явно — прокладываем с обходом препятствий
+  if (wps.length === 0) {
+    const pa = refPoint(a);
+    const pb = refPoint(b);
+    if (pa && pb) {
+      const exclude = [];
+      if (a.shapeId !== undefined && a.shapeId !== null) exclude.push(a.shapeId);
+      if (b.shapeId !== undefined && b.shapeId !== null) exclude.push(b.shapeId);
+      const obstacles = collectObstacles(exclude);
+      const avoidSegments = collectWireSegments();
+      const route = routeOrthogonal(pa, pb, obstacles, { avoidSegments });
+      wps = route.slice(1, -1).map((p) => ({ x: p.x, y: p.y }));
     }
   }
 
@@ -1499,18 +1465,6 @@ function toggleSwitch(shape) {
   scheduleRender();
 }
 
-function addJunctionOnWire(wire, world) {
-  if (!wire || wire.type !== 'wire') return;
-  const tolerance = 12 / (scale.value || 1);
-  const seg = wire.findSegmentAt(world.x, world.y, tolerance);
-  if (!seg) return;
-  pushHistory();
-  const junction = createJunctionOnWire(wire, seg.index, seg.point);
-  recomputeWireNets();
-  if (junction) setSelection([junction]);
-  scheduleRender();
-}
-
 function editText(shape) {
   if (!shape || shape.type !== 'text') return;
   openTextDialog((text) => {
@@ -1518,62 +1472,6 @@ function editText(shape) {
     shape.text = text;
     scheduleRender();
   }, shape.text);
-}
-
-function onCreateJunction() {
-  const wire = selectedShape.value;
-  if (!wire || wire.type !== 'wire') return;
-  const mid = midpointOnWire(wire);
-  if (!mid) return;
-  pushHistory();
-  const junction = createJunctionOnWire(wire, mid.segIndex, mid.point);
-  recomputeWireNets();
-  if (junction) setSelection([junction]);
-  scheduleRender();
-}
-
-function onAddWaypoint() {
-  const wire = selectedShape.value;
-  if (!wire || wire.type !== 'wire') return;
-  const mid = midpointOnWire(wire);
-  if (!mid) return;
-  pushHistory();
-  if (!wire.insertWaypointOnSegment(mid.segIndex, mid.point)) {
-    notify('Не удалось добавить точку изгиба', 'warning');
-    return;
-  }
-  scheduleRender();
-}
-
-// ===========================================================================
-// Обработчики менеджмента точек изгиба
-// ===========================================================================
-function onWpAdd() {
-  const wire = selectedShape.value;
-  if (!wire || wire.type !== 'wire') return;
-  pushHistory();
-  const wps = wire.waypoints || [];
-  const mid = midpointOnWire(wire);
-  const wp = { x: mid?.point?.x || 0, y: mid?.point?.y || 0 };
-  wps.push(wp);
-  wire.waypoints = wps;
-  scheduleRender();
-}
-
-function onWpRemove(index) {
-  const wire = selectedShape.value;
-  if (!wire || wire.type !== 'wire') return;
-  pushHistory();
-  const removed = wire.removeWaypoint(index);
-  if (removed) {
-    if (waypointSubSelected.value?.waypointIndex === index) {
-      waypointSubSelected.value = null;
-      renderer?.setWaypointHighlight(null);
-    } else if (waypointSubSelected.value?.waypointIndex > index) {
-      waypointSubSelected.value.waypointIndex--;
-    }
-    scheduleRender();
-  }
 }
 
 // ===========================================================================
@@ -2334,8 +2232,8 @@ function confirmText() {
 // ===========================================================================
 function buildProjectData() {
   return {
-    version: '3.0',
-    formatVersion: 3,
+    version: '4.0',
+    formatVersion: 4,
     savedAt: new Date().toISOString(),
     settings: {
       gridStep: gridStep.value,
@@ -2376,6 +2274,39 @@ function saveProject(silent = false) {
     if (!silent) notify('Проект сохранён', 'positive');
   } catch (e) {
     if (!silent) notify('Ошибка сохранения', 'negative');
+  }
+}
+
+// Миграция старых проектов: узлы-компоненты → свободные точки (авто-узлы),
+// нормализация ортогональных маршрутов проводов.
+function migrateJunctionsAndRoutes() {
+  for (const layer of layers.value) {
+    const junctions = new Map();
+    for (const el of layer.elements) {
+      if (el && el.type === 'component' && el.componentType === 'junction') {
+        junctions.set(el.id, el);
+      }
+    }
+    if (junctions.size) {
+      for (const el of layer.elements) {
+        if (!el || el.type !== 'wire') continue;
+        for (const endKey of ['a', 'b']) {
+          const ref = el[endKey];
+          if (ref && ref.shapeId !== undefined && ref.shapeId !== null && junctions.has(ref.shapeId)) {
+            const j = junctions.get(ref.shapeId);
+            el[endKey] = { x: j.x, y: j.y };
+          }
+        }
+      }
+      layer.elements = layer.elements.filter(
+        (el) => !(el && el.type === 'component' && el.componentType === 'junction')
+      );
+    }
+    for (const el of layer.elements) {
+      if (el && el.type === 'wire' && typeof el.normalizeOrthogonal === 'function') {
+        el.normalizeOrthogonal();
+      }
+    }
   }
 }
 
@@ -2425,6 +2356,7 @@ function applyProjectData(rawData) {
     elements: (layer.elements || []).map(createShapeFromJSON).filter(Boolean),
   }));
   if (!layers.value.length) layers.value = [makeLayer('layer_1', 'Слой 1')];
+  migrateJunctionsAndRoutes();
 
   groups.value = Array.isArray(data.groups)
     ? data.groups.map((g) => ({
@@ -2740,7 +2672,7 @@ function executeWireAction(action) {
   const placeActions = [
     'place-resistor', 'place-capacitor', 'place-inductor', 'place-lamp',
     'place-switch', 'place-diode', 'place-led', 'place-fuse',
-    'place-junction', 'place-ground', 'place-battery', 'place-sourceDC',
+    'place-ground', 'place-battery', 'place-sourceDC',
     'place-sourceAC', 'place-contact', 'place-breaker', 'place-motor',
     'place-relay', 'place-ammeter', 'place-voltmeter'
   ];
@@ -2757,7 +2689,7 @@ function executeWireAction(action) {
   switch (action) {
     case 'create-junction':
       if (targetShape.type === 'wire') {
-        addJunctionOnWire(targetShape, world);
+        interaction?.rerouteWire(targetShape);
       }
       break;
     case 'delete':
@@ -2914,29 +2846,6 @@ function onKeyDown(e) {
 
   if (e.key === 'Delete' || e.key === 'Backspace') {
     e.preventDefault();
-    // Если выделена конкретная точка изгиба — удалить её
-    if (waypointSubSelected.value) {
-      const wire = layerManager.getShapeById(waypointSubSelected.value.shapeId);
-      if (wire && wire.type === 'wire') {
-        pushHistory();
-        const idx = waypointSubSelected.value.waypointIndex;
-        wire.removeWaypoint(idx);
-        waypointSubSelected.value = null;
-        renderer?.setWaypointHighlight(null);
-        scheduleRender();
-        return;
-      }
-    }
-    // Если выделен провод с точками изгиба — удалить последнюю точку
-    if (selectedShape.value && selectedShape.value.type === 'wire') {
-      const wire = selectedShape.value;
-      if (wire.waypoints && wire.waypoints.length > 0) {
-        pushHistory();
-        wire.removeWaypoint(wire.waypoints.length - 1);
-        scheduleRender();
-        return;
-      }
-    }
     deleteSelected();
     return;
   }

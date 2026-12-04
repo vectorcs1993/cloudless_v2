@@ -130,57 +130,9 @@
         </div>
         <PanelInput :dark="dark" label="Примечание" :model-value="shape.note" @update:model-value="(v) => upd('note', v)" />
         <div class="muted">
-          Провода строятся ортогонально. Двойной клик по подписи — редактирование номера.<br>
-          Точки изгиба: <b>{{ waypoints.length }}</b>.
+          Провода строятся ортогонально. Тяните сегмент или угол мышью для изменения маршрута.<br>
+          Двойной клик по подписи — редактирование номера. Двойной клик по проводу — перепрокладка.
         </div>
-
-        <!-- Менеджмент точек изгиба -->
-        <q-card :dark="dark" flat section class="wp-card">
-          <q-card-section>
-            <div class="text-subtitle2 text-primary">Точки изгиба</div>
-          </q-card-section>
-
-          <q-separator />
-
-          <q-card-section v-if="waypoints.length === 0" class="text-center">
-            <q-icon name="route" size="24px" />
-            <div class="text-caption text-grey-7 q-mt-xs">
-              Нет точек изгиба. Добавьте через кнопку + или двойной клик по проводу.
-            </div>
-          </q-card-section>
-
-          <q-list v-else separator>
-            <q-item v-for="(wp, idx) in waypoints" :key="idx" clickable dense :class="{ 'wp-item--selected': wpSelectedIndex === idx }"
-              @click="$emit('wp-highlight', idx)">
-              <q-item-section avatar>
-                <q-badge :label="`#${idx + 1}`" color="primary" outline />
-              </q-item-section>
-
-              <q-item-section>
-                <q-item-label class="text-body2">X: {{ round(wp.x) }}, Y: {{ round(wp.y) }}</q-item-label>
-              </q-item-section>
-
-              <q-item-section side>
-                <q-btn dense flat round icon="delete" color="negative" size="sm" @click.stop="$emit('wp-remove', idx)">
-                  <q-tooltip>Удалить точку изгиба #{{ idx + 1 }}</q-tooltip>
-                </q-btn>
-              </q-item-section>
-            </q-item>
-          </q-list>
-
-          <q-card-section class="text-caption text-grey-7">
-            <q-icon name="info" size="14px" class="q-mr-xs" />
-            Клик — подсветить на холсте. Drag — переместить. Delete — удалить.
-          </q-card-section>
-
-          <q-separator />
-
-          <q-card-actions align="right">
-            <PanelButton icon="add" label="Добавить" @click="$emit('wp-add')" />
-          </q-card-actions>
-        </q-card>
-
-        <PanelButton icon="link" label="Создать узел" full @click="$emit('create-junction')" />
       </template>
 
       <!-- Примитивы -->

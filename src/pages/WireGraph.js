@@ -6,6 +6,17 @@
 //  • сложность близкая к линейной, рассчитано на 2000+ проводов
 // ============================================================================
 
+// Расстояние от точки до отрезка (локальная копия, чтобы не тянуть импорт)
+function distToSegment(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+  let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
 /**
  * Простая реализация union-find (система непересекающихся множеств).
  */
@@ -259,7 +270,35 @@ export function buildWireGraph(shapes, options = {}) {
     const aKey = resolveRef(wire.a, wire);
     const bKey = resolveRef(wire.b, wire);
     wireEnds.set(wire.id, { aKey, bKey });
-    if (aKey && bKey) uf.union(aKey, bKey);
+    // Узел самого провода — позволяет связывать Т-стыки и ветви
+    const wKey = registerNode(`W:${wire.id}`, { kind: 'wire', wireId: wire.id });
+    if (aKey) uf.union(wKey, aKey);
+    if (bKey) uf.union(wKey, bKey);
+  }
+
+  // Геометрические Т-стыки: свободный конец, лежащий на другом проводе,
+  // соединяется с этим проводом (автоматический узел без компонента).
+  const wireSegments = [];
+  for (const wire of wires) {
+    const pts = typeof wire.getPoints === 'function' ? wire.getPoints() : [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      wireSegments.push({ wireId: wire.id, a: pts[i], b: pts[i + 1] });
+    }
+  }
+  const T_JUNCTION_TOL = 3;
+  for (const wire of wires) {
+    const ends = wireEnds.get(wire.id) || {};
+    for (const key of [ends.aKey, ends.bKey]) {
+      if (!key || !String(key).startsWith('P:')) continue;
+      const meta = nodeMeta.get(key);
+      if (!meta) continue;
+      for (const seg of wireSegments) {
+        if (seg.wireId === wire.id) continue;
+        if (distToSegment(meta.x, meta.y, seg.a.x, seg.a.y, seg.b.x, seg.b.y) <= T_JUNCTION_TOL) {
+          uf.union(key, `W:${seg.wireId}`);
+        }
+      }
+    }
   }
 
   // Внутренние связи компонентов (клеммники, шины, земля и т.п.)
@@ -424,4 +463,41 @@ export function applyGraphToWires(wires, graph) {
     wire.netId = net.netId;
     wire.commonNodeId = net.commonNodeIds.length ? net.commonNodeIds[0] : null;
   }
+}
+
+/**
+ * Автоматические узлы (branch points): точки, где конец провода касается
+ * другого провода. Отдельные компоненты-узлы больше не создаются.
+ * @returns {Array<{x:number,y:number,wireIds:number[]}>}
+ */
+export function computeJunctionDots(shapes, tolerance = 3) {
+  const list = Array.isArray(shapes) ? shapes : [];
+  const wires = list.filter((s) => s && s.type === 'wire');
+  const segs = [];
+  for (const wire of wires) {
+    const pts = typeof wire.getPoints === 'function' ? wire.getPoints() : [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      segs.push({ wireId: wire.id, a: pts[i], b: pts[i + 1] });
+    }
+  }
+  const dots = [];
+  const seen = new Set();
+  for (const wire of wires) {
+    const pts = typeof wire.getPoints === 'function' ? wire.getPoints() : [];
+    if (pts.length < 2) continue;
+    const endpoints = [pts[0], pts[pts.length - 1]];
+    for (const p of endpoints) {
+      for (const seg of segs) {
+        if (seg.wireId === wire.id) continue;
+        if (distToSegment(p.x, p.y, seg.a.x, seg.a.y, seg.b.x, seg.b.y) <= tolerance) {
+          const key = `${Math.round(p.x * 100) / 100}:${Math.round(p.y * 100) / 100}`;
+          if (seen.has(key)) break;
+          seen.add(key);
+          dots.push({ x: p.x, y: p.y, wireIds: [wire.id, seg.wireId] });
+          break;
+        }
+      }
+    }
+  }
+  return dots;
 }

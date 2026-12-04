@@ -9,7 +9,7 @@
 import { getHandlesForShape, getPrefixHandle, getPinLabelHandles, routeWirePoints, MARKING_HANDLE_SIZE, MARKING_HANDLE_GAP, pointInWorldBox, SELECT_COLOR, HOVER_COLOR } from './ShapeLibrary.js';
 import { getDefinition, drawComponentElements, getElements } from './ComponentLibrary.js';
 import { computeLabelLayout, hitTestLabels } from './WireLabelLayout.js';
-import { getWireFullNumber } from './WireGraph.js';
+import { getWireFullNumber, computeJunctionDots } from './WireGraph.js';
 
 function isDarkColor(color) {
   if (!color || color === 'none') return false;
@@ -57,6 +57,8 @@ export class CanvasRenderer {
     this.wireLabelHandles = [];
     // Подсветка конкретной точки изгиба: { shapeId, waypointIndex }
     this.waypointHighlight = null;
+    // Подсветка сегмента провода под курсором: { shape, segIndex }
+    this.hoveredSegment = null;
   }
 
   // Состояние подсистемы нумерации (ref)
@@ -113,6 +115,10 @@ export class CanvasRenderer {
 
   getWaypointHighlight() {
     return this.waypointHighlight;
+  }
+
+  setHoveredSegment(segment) {
+    this.hoveredSegment = segment || null;
   }
 
   startSelectionRect(x, y) {
@@ -212,8 +218,14 @@ export class CanvasRenderer {
       if (shape && shape.visible) this.drawSelection(ctx, shape);
     }
 
-    // Точки изгиба на выделенных проводах
+    // Ручки вершин на выделенных проводах
     this.drawWaypoints(ctx);
+
+    // Подсветка сегмента под курсором
+    this.drawHoveredSegment(ctx);
+
+    // Автоматические узлы (branch points)
+    this.drawJunctionDots(ctx);
 
     // Привязка
     if (this.snapPoint) this.drawSnapPoint(ctx);
@@ -518,66 +530,73 @@ export class CanvasRenderer {
   drawWaypoints(ctx) {
     for (const shape of this.selectedElements) {
       if (!shape || shape.type !== 'wire') continue;
-      const waypoints = shape.waypoints;
-      if (!waypoints || waypoints.length === 0) continue;
-
-      const r = (5 / this.scale);
-      const hitRadius = 10 / this.scale;
-
-      for (let i = 0; i < waypoints.length; i++) {
-        const wp = waypoints[i];
-        const isHovered = this.hoveredElement && this.hoveredElement.id === shape.id;
-        // Подсветка конкретной точки изгиба из PropertiesPanel
+      let pts = [];
+      try {
+        pts = shape.getPoints() || [];
+      } catch (e) {
+        pts = [];
+      }
+      if (pts.length < 2) continue;
+      const size = 7 / this.scale;
+      ctx.save();
+      ctx.lineWidth = 1.5 / this.scale;
+      for (let i = 1; i < pts.length - 1; i++) {
+        const p = pts[i];
         const isHighlighted = this.waypointHighlight &&
           this.waypointHighlight.shapeId === shape.id &&
-          this.waypointHighlight.waypointIndex === i;
-
-        ctx.save();
-
-        if (isHighlighted) {
-          // Пульсирующая подсветка — увеличенный круг с прозрачностью
-          const pulseR = r * 2.5 / this.scale;
-          ctx.beginPath();
-          ctx.arc(wp.x, wp.y, pulseR, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(33, 150, 243, 0.15)';
-          ctx.fill();
-          ctx.beginPath();
-          ctx.arc(wp.x, wp.y, pulseR, 0, Math.PI * 2);
-          ctx.strokeStyle = 'rgba(33, 150, 243, 0.5)';
-          ctx.lineWidth = 2 / this.scale;
-          ctx.stroke();
-        }
-
-        // Кружок точки изгиба
-        ctx.beginPath();
-        ctx.arc(wp.x, wp.y, r, 0, Math.PI * 2);
-        ctx.fillStyle = isHighlighted ? '#2196f3' : (isHovered ? '#ff9800' : '#ffffff');
-        ctx.fill();
+          this.waypointHighlight.waypointIndex === i - 1;
+        ctx.fillStyle = isHighlighted ? '#2196f3' : '#ffffff';
         ctx.strokeStyle = isHighlighted ? '#1565c0' : '#ff9800';
-        ctx.lineWidth = isHighlighted ? 2.5 / this.scale : 2 / this.scale;
-        ctx.stroke();
-
-        // Крестик внутри
-        const s = r * 0.5;
-        ctx.beginPath();
-        ctx.moveTo(wp.x - s, wp.y);
-        ctx.lineTo(wp.x + s, wp.y);
-        ctx.moveTo(wp.x, wp.y - s);
-        ctx.lineTo(wp.x, wp.y + s);
-        ctx.strokeStyle = isHighlighted ? '#1565c0' : '#ff9800';
-        ctx.lineWidth = 1.2 / this.scale;
-        ctx.stroke();
-
-        // Номер точки изгиба
-        ctx.fillStyle = isHighlighted ? '#ffffff' : '#ff9800';
-        ctx.font = `${Math.max(8, 9 / this.scale)}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'bottom';
-        ctx.fillText(`#${i + 1}`, wp.x, wp.y - r - 2 / this.scale);
-
-        ctx.restore();
+        ctx.fillRect(p.x - size / 2, p.y - size / 2, size, size);
+        ctx.strokeRect(p.x - size / 2, p.y - size / 2, size, size);
       }
+      ctx.restore();
     }
+  }
+
+  // Подсветка сегмента провода под курсором
+  drawHoveredSegment(ctx) {
+    const hs = this.hoveredSegment;
+    if (!hs || !hs.shape) return;
+    let segs = [];
+    try {
+      segs = hs.shape.getSegments() || [];
+    } catch (e) {
+      segs = [];
+    }
+    const seg = segs[hs.segIndex];
+    if (!seg) return;
+    ctx.save();
+    ctx.strokeStyle = '#ff9800';
+    ctx.lineWidth = (hs.shape.strokeWidth || 2) + 3;
+    ctx.globalAlpha = 0.45;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(seg.a.x, seg.a.y);
+    ctx.lineTo(seg.b.x, seg.b.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Автоматические узлы (branch points) — залитые точки в Т-стыках
+  drawJunctionDots(ctx) {
+    let dots = [];
+    try {
+      dots = computeJunctionDots(this.getVisibleShapes());
+    } catch (e) {
+      dots = [];
+    }
+    if (!dots.length) return;
+    const r = 3.5 / this.scale;
+    const fill = this.isDark() ? '#e5e7eb' : '#0f172a';
+    ctx.save();
+    for (const d of dots) {
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   drawSnapPoint(ctx) {

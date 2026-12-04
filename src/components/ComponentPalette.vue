@@ -122,14 +122,17 @@ watch(paletteMode, () => {
 
 const items = computed(() => {
   void props.version;
-  return getAllDefinitions().map((def) => ({
-    type: def.type,
-    name: def.name,
-    cat: def.cat || 'basic',
-    isCustom: !!def.isCustom,
-    overridden: !!def.hasOverride,
-    preview: getPreviewSVG(def.type),
-  }));
+  return getAllDefinitions()
+    // Узел (junction) больше не размещается вручную — создаётся автоматически
+    .filter((def) => def.type !== 'junction')
+    .map((def) => ({
+      type: def.type,
+      name: def.name,
+      cat: def.cat || 'basic',
+      isCustom: !!def.isCustom,
+      overridden: !!def.hasOverride,
+      preview: getPreviewSVG(def.type),
+    }));
 });
 
 const filteredItems = computed(() => {
