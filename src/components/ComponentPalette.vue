@@ -147,7 +147,7 @@ const deviceItems = computed(() => {
   void deviceVersion.value;
   return getAllDeviceTemplates().map((template) => {
     const part = getDefaultDevicePart(template);
-    const def = part ? getDefinition(part.symbolId) : null;
+    const def = part ? getDefinition(part.ugoCode) : null;
     return {
       templateId: template.templateId,
       name: template.name,

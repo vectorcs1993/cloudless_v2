@@ -5,7 +5,7 @@
 //  • утилиты автонумерации БЦО
 //
 // Шаблон аппарата не содержит графики. Он описывает набор частей, каждая из
-// которых ссылается на symbolId из ComponentLibrary и список активных выводов.
+// которых ссылается на ugoCode из ComponentLibrary и список активных выводов.
 // ============================================================================
 
 const STORAGE_TEMPLATES = 'cad_device_templates_v1';
@@ -25,19 +25,19 @@ export const BUILTIN_DEVICE_TEMPLATES = {
       {
         partId: 'coil',
         name: 'Катушка',
-        symbolId: 'coil_km',
+        ugoCode: 'coil_km',
         activePins: ['A1', 'A2'],
       },
       {
         partId: 'main',
         name: 'Главный контакт',
-        symbolId: 'contact_no',
+        ugoCode: 'contact_no',
         activePins: ['1', '2'],
       },
       {
         partId: 'aux',
         name: 'Вспомогательный контакт',
-        symbolId: 'contact_aux_no',
+        ugoCode: 'contact_aux_no',
         activePins: ['13', '14'],
       },
     ],
@@ -52,25 +52,25 @@ export const BUILTIN_DEVICE_TEMPLATES = {
       {
         partId: 'coil',
         name: 'Катушка',
-        symbolId: 'coil_km',
+        ugoCode: 'coil_km',
         activePins: ['A1', 'A2'],
       },
       {
         partId: 'main1',
         name: 'Главный контакт 1',
-        symbolId: 'contact_no',
+        ugoCode: 'contact_no',
         activePins: ['1', '2'],
       },
       {
         partId: 'main2',
         name: 'Главный контакт 2',
-        symbolId: 'contact_no',
+        ugoCode: 'contact_no',
         activePins: ['1', '2'],
       },
       {
         partId: 'aux',
         name: 'Вспомогательный контакт',
-        symbolId: 'contact_aux_no',
+        ugoCode: 'contact_aux_no',
         activePins: ['13', '14'],
       },
     ],
@@ -85,19 +85,19 @@ export const BUILTIN_DEVICE_TEMPLATES = {
       {
         partId: 'coil',
         name: 'Катушка реле',
-        symbolId: 'coil_k',
+        ugoCode: 'coil_k',
         activePins: ['A1', 'A2'],
       },
       {
         partId: 'contact_no',
         name: 'Замыкающий контакт',
-        symbolId: 'contact_aux_no',
+        ugoCode: 'contact_aux_no',
         activePins: ['13', '14'],
       },
       {
         partId: 'contact_nc',
         name: 'Размыкающий контакт',
-        symbolId: 'contact_aux_nc',
+        ugoCode: 'contact_aux_nc',
         activePins: ['13', '14'],
       },
     ],
@@ -150,10 +150,10 @@ export function normalizeDeviceTemplate(data = {}) {
     .map((part, index) => ({
       partId: String(part.partId || `part_${index + 1}`),
       name: String(part.name || `Часть ${index + 1}`),
-      symbolId: String(part.symbolId || ''),
+      ugoCode: String(part.ugoCode || ''),
       activePins: normalizePins(part.activePins),
     }))
-    .filter((part) => !!part.symbolId);
+    .filter((part) => !!part.ugoCode);
 
   return {
     templateId: String(data.templateId || ''),

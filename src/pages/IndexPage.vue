@@ -878,7 +878,7 @@ function getDeviceInstances(deviceId) {
 function createDevicePartInstance(device, part, x, y) {
   if (!device || !part) return null;
   const shape = new ComponentShape({
-    componentType: part.symbolId,
+    componentType: part.ugoCode,
     x,
     y,
     label: device.bco,
@@ -926,7 +926,7 @@ function onPlaceDevice(templateId) {
   }
   pendingDevicePart = null;
   pendingDeviceTemplateId = templateId;
-  interaction?.startComponentPlacement(part.symbolId);
+  interaction?.startComponentPlacement(part.ugoCode);
   leftTab.value = 'library';
 }
 
@@ -1062,7 +1062,7 @@ function onAddPartChosen(partId) {
   if (!part) return;
   pendingDeviceTemplateId = null;
   pendingDevicePart = { deviceId: device.deviceId, part };
-  interaction?.startComponentPlacement(part.symbolId);
+  interaction?.startComponentPlacement(part.ugoCode);
 }
 
 function onCreateDeviceTemplate() {
@@ -3304,3 +3304,4 @@ body,
   font-size: 12px;
 }
 </style>
+ 

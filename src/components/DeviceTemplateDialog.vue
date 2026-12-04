@@ -37,7 +37,7 @@
               <PanelInput v-model="part.name" :dark="dark" label="Название части" />
             </div>
             <div class="col-6">
-              <PanelSelect v-model="part.symbolId" :dark="dark" emit-value map-options
+              <PanelSelect v-model="part.ugoCode" :dark="dark" emit-value map-options
                 :options="symbolOptions" label="УГО" @update:model-value="onSymbolChange(part)" />
             </div>
             <div class="col-1">
@@ -45,8 +45,8 @@
             </div>
           </div>
           <PanelSelect v-model="part.activePins" :dark="dark" multiple use-chips
-            :options="pinsFor(part.symbolId)" label="Активные выводы" class="q-mt-sm"
-            :disable="!part.symbolId" />
+            :options="pinsFor(part.ugoCode)" label="Активные выводы" class="q-mt-sm"
+            :disable="!part.ugoCode" />
         </q-card>
 
         <div v-if="error" class="text-caption text-negative">{{ error }}</div>
@@ -103,7 +103,7 @@ function blankPart() {
   return {
     partId: `part_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
     name: 'Новая часть',
-    symbolId: '',
+    ugoCode: '',
     activePins: [],
   };
 }
@@ -129,14 +129,14 @@ watch(() => props.templateId, () => {
   if (props.modelValue) load();
 });
 
-function pinsFor(symbolId) {
-  const def = getDefinition(symbolId);
+function pinsFor(ugoCode) {
+  const def = getDefinition(ugoCode);
   if (!def) return [];
   return (def.pins || []).map((p) => String(p.name));
 }
 
 function onSymbolChange(part) {
-  part.activePins = pinsFor(part.symbolId);
+  part.activePins = pinsFor(part.ugoCode);
 }
 
 function addPart() {
@@ -153,7 +153,7 @@ function save() {
     error.value = 'Укажите наименование аппарата';
     return;
   }
-  const validParts = parts.value.filter((p) => p.symbolId);
+  const validParts = parts.value.filter((p) => p.ugoCode);
   if (!validParts.length) {
     error.value = 'Добавьте хотя бы одну часть с выбранным УГО';
     return;
