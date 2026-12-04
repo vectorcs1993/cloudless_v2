@@ -2,7 +2,7 @@ name: Deploy Quasar to GitHub Pages
 
 on:
   push:
-    branches: ["test_schemas"]  # ← Изменено с "master" на "test_schemas"
+    branches: ["master"]
   workflow_dispatch:
 
 permissions:
