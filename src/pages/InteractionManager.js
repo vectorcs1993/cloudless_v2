@@ -1,1234 +1,1876 @@
-// InteractionManager.js
+// ============================================================================
+// InteractionManager.js — взаимодействие с холстом
+//  • инструменты: select, line, rect, circle, ellipse, text, polyline, freehand, wire
+//  • размещение компонентов из палитры (ghost)
+//  • подключение терминалов проводами
+//  • перемещение / изменение размера / поворот
+//  • привязки (сетка, концы, центры, середины, терминалы, пересечения)
+// ============================================================================
 
-import { ElementFactory } from './ElementFactory.js';
+import {
+  LineShape,
+  RectangleShape,
+  CircleShape,
+  EllipseShape,
+  TextShape,
+  PolylineShape,
+  FreehandShape,
+  createShapeFromJSON,
+  getHandlesForShape,
+  getPrefixHandle,
+  getPinLabelHandles,
+  pointInWorldBox,
+  getNextShapeId,
+  buildOrthogonalRoute,
+} from './ShapeLibrary.js';
+
+const HANDLE_CURSORS = {
+  nw: 'nwse-resize',
+  se: 'nwse-resize',
+  ne: 'nesw-resize',
+  sw: 'nesw-resize',
+  n: 'ns-resize',
+  s: 'ns-resize',
+  e: 'ew-resize',
+  w: 'ew-resize',
+  rot: 'grab',
+  // Линия (КОМПАС): концы и середина
+  p1: 'crosshair',
+  p2: 'crosshair',
+  mid: 'move',
+};
 
 export class InteractionManager {
-  constructor(canvas, elements, renderer, connectionManager, selectionManager, options, layerManager = null, currentTool) {
+  constructor(canvas, renderer, options, deps) {
     this.canvas = canvas;
     this.renderer = renderer;
-    this.connectionManager = connectionManager;
-    this.selectionManager = selectionManager;
-    this.layerManager = layerManager;
     this.options = options;
+    this.deps = deps;
 
-    // Состояния
-    this.isDragging = false;
-    this.isPanning = false;
-    this.isSelecting = false;
-    this.dragElements = [];
-    this.dragCallout = null;
+    this.dragging = false;
     this.dragStartWorld = null;
-    this.dragStartPan = { x: 0, y: 0 };
-    this.dragStartScreen = { x: 0, y: 0 };
-    this.dragStartPositions = [];
-    this.selectionStart = null;
-    this.autoUpdateConnections = true;
+    this.dragItems = [];
+    this.dragIds = [];
 
-    // Режим рисования трассы
-    this.traceActive = false;
-    this.traceStartPort = null;
-    this.traceStartPoint = null;
-    this.traceGhostPoints = [];
+    this.panning = false;
+    this.panStartClient = null;
+    this.panStartValue = null;
 
-    // Кэши для оптимизации
-    this.snapCache = new Map();
-    this.lastSnapCheck = 0;
-    this.snapCheckThrottle = 16;
-    this._dragFrameRequest = null;
+    this.selecting = false;
+    this.selectionStartClient = null;
+    this.selectionAdditive = false;
 
-    this.currentTool = currentTool; // ref
+    this.drawing = null;
+    this.pendingLineStart = null;
+    this.polylinePoints = null;
 
-    this.transformActive = false;
-    this.transformPort = null;
-    this.transformElement = null;
+    this.resizing = null;
+    this.lineDragging = null;
+    this.rotating = null;
+    this.prefixDragging = null;
+    this.pinLabelDragging = null;
+    this.wireLabelDragging = null;
 
-    this.currentSnapPoint = null;
-    this.currentSnapType = null; // 'port' или 'grid'
+    // Черновик прокладки провода (ортогональная трассировка)
+    this.wireDraft = null;
+
+    this.pendingComponentType = null;
+
+    // Состояние перетаскивания точки изгиба
+    this.waypointDragging = null;
+
+    // Подвыделение точки изгиба: { shapeId, waypointIndex }
+    this.waypointSubSelected = null;
+
+    // Состояние snap для drag
+    this.dragInSnap = false; // true когда уже в snap-режиме
+    this.dragSnapLastDx = 0; // последнее snap-смещение (для применения)
+    this.dragSnapLastDy = 0;
+
+    this._middleButtonPressed = false;
+
+    this._cursor = 'default';
   }
 
-  // ========== РЕЖИМ РИСОВАНИЯ ==========
-
-  updateSnapIndicator(worldPos) {
-    if (this.currentTool?.value !== 'trace') {
-      this.currentSnapPoint = null;
-      this.currentSnapType = null;
-      return;
-    }
-
-    // 1. Сначала ищем порт (приоритет)
-    const port = this.findPortAt(worldPos.x, worldPos.y, 20);
-    if (port && this.isInteractive(this.findElementById(port.elementId))) {
-      this.currentSnapPoint = { x: port.worldX, y: port.worldY };
-      this.currentSnapType = 'port';
-      return;
-    }
-
-    // 2. Если порта нет и включена сетка - привязываем к сетке
-    if (this.options.showGrid?.value && this.options.gridStepM?.value) {
-      const gridStepWorld = this.options.gridStepM.value;
-      this.currentSnapPoint = {
-        x: Math.round(worldPos.x / gridStepWorld) * gridStepWorld,
-        y: Math.round(worldPos.y / gridStepWorld) * gridStepWorld
-      };
-      this.currentSnapType = 'grid';
-      return;
-    }
-
-    // 3. Нет привязки
-    this.currentSnapPoint = null;
-    this.currentSnapType = null;
+  // -------------------------------------------------------------------------
+  // Утилиты
+  // -------------------------------------------------------------------------
+  get scale() {
+    return this.options.scale.value || 1;
   }
 
-  startTrace(port) {
-    if (!port) return;
-    this.traceActive = true;
-    this.traceStartPort = port;
-    this.traceStartPoint = null;
-    // КРИТИЧНО: точка старта строго из координат порта
-    this.traceStartWorldPoint = { x: port.worldX, y: port.worldY };
-    this.canvas.style.cursor = 'crosshair';
-    if (this.onTraceStart) this.onTraceStart(port);
+  // Маркировка аппаратов (БЦО и номера выводов) скрыта настройкой showLabels
+  deviceLabelsHidden() {
+    return this.options.deviceNumbering?.value?.settings?.showLabels === false;
   }
 
-  startTraceFromPoint(point) {
-    this.traceActive = true;
-    this.traceStartPort = null;
-    this.traceStartPoint = point;
-
-    // Привязываем начальную точку к сетке если она включена
-    let snappedPoint = { ...point };
-    if (this.options.showGrid?.value && this.options.gridStepM?.value) {
-      const gridStepWorld = this.options.gridStepM.value;
-      snappedPoint = {
-        x: Math.round(point.x / gridStepWorld) * gridStepWorld,
-        y: Math.round(point.y / gridStepWorld) * gridStepWorld
-      };
-    }
-
-    this.traceStartWorldPoint = { x: snappedPoint.x, y: snappedPoint.y };
-    this.canvas.style.cursor = 'crosshair';
-    if (this.onTraceStart) this.onTraceStart(null);
+  // Совместимость: внешний код проверяет наличие активного черновика провода
+  get pendingWire() {
+    return this.wireDraft;
   }
 
-  cancelTrace() {
-    this.traceActive = false;
-    this.traceStartPort = null;
-    this.traceStartPoint = null;
-    this.traceStartWorldPoint = null;
-    this.traceGhostPoints = [];
-    this.currentSnapPoint = null;
-    this.currentSnapType = null;
-
-    if (this.renderer) {
-      this.renderer.setTraceGhostPoints([]);
-      this.renderer.setSnapPoint(null, null);
-      this.renderer.draw();
-    }
-
-    this.canvas.style.cursor = '';
-    if (this.onTraceCancel) this.onTraceCancel();
+  world(e) {
+    return this.renderer.screenToWorld(e.clientX, e.clientY);
   }
 
-  snapLengthToGrid(distancePx, mmPerPx) {
-    const snapLengthMm = this.options.snapLengthMm?.value || 50;
-    const distanceMm = distancePx * mmPerPx;
-    const snappedMm = Math.round(distanceMm / snapLengthMm) * snapLengthMm;
-    const snappedPx = snappedMm / mmPerPx;
-    return Math.max(30 / mmPerPx, snappedPx);
-  }
-
-  createDuctFromPortToPoint(startPort, endPoint, endPort = null) {
-    const activeLayer = this.layerManager?.getActiveLayer();
-    if (!activeLayer || activeLayer.locked) {
-      if (this.onError) this.onError('Слой заблокирован');
-      return null;
-    }
-
-    let dx = endPoint.x - startPort.worldX;
-    let dy = endPoint.y - startPort.worldY;
-    let distance = Math.hypot(dx, dy);
-
-    if (distance < 5) {
-      if (this.onError) this.onError('Слишком короткий воздуховод');
-      return null;
-    }
-
-    const mmPerPx = this.options.mmPerPx?.value || 2;
-    const snapLengthMm = this.options.snapLengthMm?.value || 50;
-    const snapAngleDeg = this.options.snapAngleDeg?.value || 45;
-
-    // Привязка длины к шагу (в миллиметрах)
-    let distanceMm = distance * mmPerPx;
-    const snappedDistanceMm = Math.round(distanceMm / snapLengthMm) * snapLengthMm;
-    const finalDistance = Math.max(30, snappedDistanceMm) / mmPerPx;
-
-    // Вычисляем угол
-    let angle = Math.atan2(dy, dx) * 180 / Math.PI;
-    if (angle < 0) angle += 360;
-
-    // Привязка углов с заданным шагом
-    const snapAngles = [];
-    for (let a = 0; a < 360; a += snapAngleDeg) {
-      snapAngles.push(a);
-    }
-
-    let minDiff = 180;
-    let snappedAngle = angle;
-
-    for (const sa of snapAngles) {
-      let diff = Math.abs(angle - sa);
-      if (diff > 180) diff = 360 - diff;
-      if (diff < minDiff) {
-        minDiff = diff;
-        snappedAngle = sa;
-      }
-    }
-
-    const finalAngle = minDiff <= (snapAngleDeg / 2) ? snappedAngle : angle;
-
-    // Вычисляем конечную точку
-    const rad = finalAngle * Math.PI / 180;
-    const finalDx = Math.cos(rad) * finalDistance;
-    const finalDy = Math.sin(rad) * finalDistance;
-
-    const distanceMmFinal = finalDistance * mmPerPx;
-
-    if (distanceMmFinal < 30) {
-      if (this.onError) this.onError('Слишком короткий воздуховод (мин. 30 мм)');
-      return null;
-    }
-
-    const halfLengthPx = finalDistance / 2;
-    const centerX = startPort.worldX + Math.cos(rad) * halfLengthPx;
-    const centerY = startPort.worldY + Math.sin(rad) * halfLengthPx;
-
-    let elementType = 'duct';
-    let params = {
-      b: Math.max(30, distanceMmFinal),
-      a: 125,
-      sectionType: 'round',
-      rotation: finalAngle
-    };
-
-    const sourceElement = this.findElementById(startPort.elementId);
-    if (sourceElement && sourceElement.a) params.a = sourceElement.a;
-
-    if (endPort) {
-      const targetElement = this.findElementById(endPort.elementId);
-      if (targetElement && targetElement.a && targetElement.a !== params.a) {
-        elementType = 'transition';
-        params.a2 = targetElement.a;
-      }
-    }
-
-    const newId = this.layerManager?.getNextElementId();
-    if (!newId) {
-      if (this.onError) this.onError('Ошибка получения ID элемента');
-      return null;
-    }
-
-    const newElement = ElementFactory.createElement(elementType, newId, centerX, centerY, params);
-    if (!newElement) return null;
-
-    if (newElement.ports) {
-      for (const port of newElement.ports) {
-        const newPortId = this.layerManager?.getNextPortId();
-        if (newPortId) port.id = newPortId;
-      }
-    }
-
-    newElement.updatePorts();
-
-    const topLeft = newElement.getTopLeft();
-    newElement.addCallout(newElement.x, topLeft.y - 50);
-    newElement.updateCalloutText();
-    newElement.showCallout = true;
-
-    activeLayer.elements.push(newElement);
-
-    const inletPort = newElement.ports.find(p => p.direction === 'inlet' || p.direction === 'left');
-    const outletPort = newElement.ports.find(p => p.direction === 'outlet' || p.direction === 'right');
-
-    if (startPort && inletPort) {
-      this.connectionManager?.connectPorts(startPort, inletPort);
-    }
-    if (endPort && outletPort) {
-      this.connectionManager?.connectPorts(endPort, outletPort);
-    }
-
-    if (this.onElementCreated) this.onElementCreated(newElement);
-    return newElement;
-  }
-
-  createDuctFromPointToPoint(startPoint, endPoint) {
-    const activeLayer = this.layerManager?.getActiveLayer();
-    if (!activeLayer || activeLayer.locked) {
-      if (this.onError) this.onError('Слой заблокирован');
-      return null;
-    }
-
-    let dx = endPoint.x - startPoint.x;
-    let dy = endPoint.y - startPoint.y;
-    let distancePx = Math.hypot(dx, dy);
-
-    if (distancePx < 5) {
-      if (this.onError) this.onError('Слишком короткий воздуховод');
-      return null;
-    }
-
-    const mmPerPx = this.options.mmPerPx?.value || 2;
-    const snapLengthMm = this.options.snapLengthMm?.value || 50;
-    const snapAngleDeg = this.options.snapAngleDeg?.value || 45;
-
-    // Привязка длины
-    let distanceMm = distancePx * mmPerPx;
-    const snappedDistanceMm = Math.round(distanceMm / snapLengthMm) * snapLengthMm;
-    const finalDistancePx = Math.max(30, snappedDistanceMm) / mmPerPx;
-
-    // Привязка угла
-    let angle = Math.atan2(dy, dx) * 180 / Math.PI;
-    if (angle < 0) angle += 360;
-
-    const snapAngles = [];
-    for (let a = 0; a < 360; a += snapAngleDeg) {
-      snapAngles.push(a);
-    }
-
-    let minDiff = 180;
-    let snappedAngle = angle;
-
-    for (const sa of snapAngles) {
-      let diff = Math.abs(angle - sa);
-      if (diff > 180) diff = 360 - diff;
-      if (diff < minDiff) {
-        minDiff = diff;
-        snappedAngle = sa;
-      }
-    }
-
-    const finalAngle = minDiff <= (snapAngleDeg / 2) ? snappedAngle : angle;
-    const rad = finalAngle * Math.PI / 180;
-
-    const halfLengthPx = finalDistancePx / 2;
-    const centerX = startPoint.x + Math.cos(rad) * halfLengthPx;
-    const centerY = startPoint.y + Math.sin(rad) * halfLengthPx;
-
-    const params = {
-      b: Math.max(30, snappedDistanceMm),
-      a: 125,
-      sectionType: 'round',
-      rotation: finalAngle
-    };
-
-    const newId = this.layerManager?.getNextElementId();
-    if (!newId) {
-      if (this.onError) this.onError('Ошибка получения ID элемента');
-      return null;
-    }
-
-    const newElement = ElementFactory.createElement('duct', newId, centerX, centerY, params);
-    if (!newElement) return null;
-
-    if (newElement.ports) {
-      for (const port of newElement.ports) {
-        const newPortId = this.layerManager?.getNextPortId();
-        if (newPortId) port.id = newPortId;
-      }
-    }
-
-    newElement.updatePorts();
-
-    const topLeft = newElement.getTopLeft();
-    newElement.addCallout(newElement.x, topLeft.y - 50);
-    newElement.updateCalloutText();
-    newElement.showCallout = true;
-
-    activeLayer.elements.push(newElement);
-
-    if (this.onElementCreated) this.onElementCreated(newElement);
-    return newElement;
-  }
-
-  createDuctFromPointToPort(startPoint, endPort) {
-    const activeLayer = this.layerManager?.getActiveLayer();
-    if (!activeLayer || activeLayer.locked) {
-      if (this.onError) this.onError('Слой заблокирован');
-      return null;
-    }
-
-    let dx = endPort.worldX - startPoint.x;
-    let dy = endPort.worldY - startPoint.y;
-    let distance = Math.hypot(dx, dy);
-
-    if (distance < 5) {
-      if (this.onError) this.onError('Слишком короткий воздуховод');
-      return null;
-    }
-
-    const gridStepPx = this.options.gridStepM?.value || 50;
-    const snappedDistance = this.snapLengthToGrid(distance, gridStepPx);
-
-    let angle = Math.atan2(dy, dx) * 180 / Math.PI;
-    if (angle < 0) angle += 360;
-
-    const snapAngles = [0, 45, 90, 135, 180, 225, 270, 315];
-    let minDiff = 180;
-    let snappedAngle = angle;
-
-    for (const sa of snapAngles) {
-      let diff = Math.abs(angle - sa);
-      if (diff > 180) diff = 360 - diff;
-      if (diff < minDiff) {
-        minDiff = diff;
-        snappedAngle = sa;
-      }
-    }
-
-    let finalDistance = snappedDistance;
-    let finalAngle = angle;
-
-    if (minDiff <= 30) {
-      finalAngle = snappedAngle;
-    }
-
-    const rad = finalAngle * Math.PI / 180;
-    const finalDx = Math.cos(rad) * finalDistance;
-    const finalDy = Math.sin(rad) * finalDistance;
-
-    const mmPerPx = this.options.mmPerPx?.value || 2;
-    const distanceMm = finalDistance * mmPerPx;
-
-    if (distanceMm < 30) {
-      if (this.onError) this.onError('Слишком короткий воздуховод (мин. 30 мм)');
-      return null;
-    }
-
-    const halfLengthPx = finalDistance / 2;
-    const centerX = startPoint.x + Math.cos(rad) * halfLengthPx;
-    const centerY = startPoint.y + Math.sin(rad) * halfLengthPx;
-
-    let elementType = 'duct';
-    let params = {
-      b: Math.max(30, distanceMm),
-      a: 125,
-      sectionType: 'round',
-      rotation: finalAngle
-    };
-
-    const targetElement = this.findElementById(endPort.elementId);
-    if (targetElement && targetElement.a && targetElement.a !== params.a) {
-      elementType = 'transition';
-      params.a2 = targetElement.a;
-    }
-
-    const newId = this.layerManager?.getNextElementId();
-    if (!newId) {
-      if (this.onError) this.onError('Ошибка получения ID элемента');
-      return null;
-    }
-
-    const newElement = ElementFactory.createElement(elementType, newId, centerX, centerY, params);
-    if (!newElement) return null;
-
-    if (newElement.ports) {
-      for (const port of newElement.ports) {
-        const newPortId = this.layerManager?.getNextPortId();
-        if (newPortId) port.id = newPortId;
-      }
-    }
-
-    newElement.updatePorts();
-
-    const topLeft = newElement.getTopLeft();
-    newElement.addCallout(newElement.x, topLeft.y - 50);
-    newElement.updateCalloutText();
-    newElement.showCallout = true;
-
-    activeLayer.elements.push(newElement);
-
-    const outletPort = newElement.ports.find(p => p.direction === 'outlet' || p.direction === 'right');
-    if (endPort && outletPort) {
-      this.connectionManager?.connectPorts(endPort, outletPort);
-    }
-
-    if (this.onElementCreated) this.onElementCreated(newElement);
-    return newElement;
-  }
-
-  handleTraceClick(worldPos) {
-    if (!this.traceActive) return false;
-
-    const startPort = this.traceStartPort;
-    const startPoint = this.traceStartPoint;
-
-    if (!startPort && !startPoint) return false;
-
-    // Используем сохраненную точку старта
-    const startWorldPoint = this.traceStartWorldPoint;
-    if (!startWorldPoint) return false;
-
-    const targetPort = this.findPortAt(worldPos.x, worldPos.y, 5);
-
-    let newElement = null;
-    if (startPort) {
-      // Рисование от порта - используем мир.координаты порта
-      if (targetPort && targetPort !== startPort) {
-        newElement = this.createDuctFromPortToPoint(
-          startPort,
-          { x: targetPort.worldX, y: targetPort.worldY },
-          targetPort
-        );
-      } else {
-        newElement = this.createDuctFromPortToPoint(startPort, worldPos, null);
-      }
-    } else if (startPoint) {
-      // Рисование от точки на холсте
-      if (targetPort) {
-        newElement = this.createDuctFromPointToPort(startWorldPoint, targetPort);
-      } else {
-        newElement = this.createDuctFromPointToPoint(startWorldPoint, worldPos);
-      }
-    }
-
-    if (newElement) {
-      if (this.autoUpdateConnections) {
-        setTimeout(() => {
-          this.connectionManager?.updateAllPortsAndConnections(
-            this.options.snapDistance?.value || 10,
-            this.layerManager
-          );
-          this.renderer?.draw();
-        }, 50);
-      }
-
-      if (this.onElementCreated) this.onElementCreated(newElement);
-
-      // После создания элемента продолжаем рисование от его выходного порта
-      const outletPort = newElement.ports.find(p => p.direction === 'outlet' || p.direction === 'right');
-      if (outletPort) {
-        this.traceStartPort = outletPort;
-        this.traceStartPoint = null;
-        this.traceStartWorldPoint = { x: outletPort.worldX, y: outletPort.worldY };
-      } else {
-        this.cancelTrace();
-      }
-      return true;
-    }
-    return false;
-  }
-
-  updateTracePreview(worldPos) {
-    if (!this.traceActive) return;
-    if (!this.traceStartWorldPoint) return;
-
-    const startPoint = this.traceStartWorldPoint;
-
-    // Получаем привязанную точку
-    let endPoint;
-    const port = this.findPortAt(worldPos.x, worldPos.y, 20);
-
-    if (port && this.isInteractive(this.findElementById(port.elementId))) {
-      // Привязка к порту
-      endPoint = { x: port.worldX, y: port.worldY };
-      this.currentSnapPoint = endPoint;
-      this.currentSnapType = 'port';
-    } else if (this.options.showGrid?.value && this.options.gridStepM?.value) {
-      // Привязка к сетке
-      const gridStepWorld = this.options.gridStepM.value;
-      endPoint = {
-        x: Math.round(worldPos.x / gridStepWorld) * gridStepWorld,
-        y: Math.round(worldPos.y / gridStepWorld) * gridStepWorld
-      };
-      this.currentSnapPoint = endPoint;
-      this.currentSnapType = 'grid';
-    } else {
-      endPoint = worldPos;
-      this.currentSnapPoint = null;
-      this.currentSnapType = null;
-    }
-
-    const dx = endPoint.x - startPoint.x;
-    const dy = endPoint.y - startPoint.y;
-    let distancePx = Math.hypot(dx, dy);
-
-    const mmPerPx = this.options.mmPerPx?.value || 2;
-    const snapLengthMm = this.options.snapLengthMm?.value || 50;
-    const snapAngleDeg = this.options.snapAngleDeg?.value || 45;
-
-    // Привязка длины
-    let distanceMm = distancePx * mmPerPx;
-    const snappedDistanceMm = Math.round(distanceMm / snapLengthMm) * snapLengthMm;
-    const snappedDistancePx = snappedDistanceMm / mmPerPx;
-
-    // Привязка угла
-    let angle = Math.atan2(dy, dx) * 180 / Math.PI;
-    if (angle < 0) angle += 360;
-
-    const snapAngles = [];
-    for (let a = 0; a < 360; a += snapAngleDeg) {
-      snapAngles.push(a);
-    }
-
-    let minDiff = 180;
-    let snappedAngle = angle;
-
-    for (const sa of snapAngles) {
-      let diff = Math.abs(angle - sa);
-      if (diff > 180) diff = 360 - diff;
-      if (diff < minDiff) {
-        minDiff = diff;
-        snappedAngle = sa;
-      }
-    }
-
-    // Применяем привязку если угол близок
-    if (minDiff <= (snapAngleDeg / 2)) {
-      const rad = snappedAngle * Math.PI / 180;
-      endPoint = {
-        x: startPoint.x + Math.cos(rad) * snappedDistancePx,
-        y: startPoint.y + Math.sin(rad) * snappedDistancePx
-      };
-      // Обновляем snap point для отображения
-      this.currentSnapPoint = endPoint;
-    } else {
-      // Если угол не привязывается, просто привязываем длину
-      const rad = angle * Math.PI / 180;
-      endPoint = {
-        x: startPoint.x + Math.cos(rad) * snappedDistancePx,
-        y: startPoint.y + Math.sin(rad) * snappedDistancePx
-      };
-      this.currentSnapPoint = endPoint;
-    }
-
-    this.traceGhostPoints = [startPoint, endPoint];
-
-    // Передаем точку привязки в рендерер
-    this.renderer?.setSnapPoint(this.currentSnapPoint, this.currentSnapType);
-
-    this.renderer?.setTraceGhostPoints(this.traceGhostPoints);
-    this.renderer?.draw();
-  }
-
-
-  setTransformActive(active, port = null, element = null) {
-    this.transformActive = active;
-    this.transformPort = port;
-    this.transformElement = element;
-    if (active) {
-      this.canvas.style.cursor = 'move';
-    } else {
-      this.canvas.style.cursor = '';
-    }
-  }
-
-  isTransformMode() {
-    return this.currentTool?.value === 'transform';
-  }
-
-  // ========== ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ ==========
-
-  setAutoUpdateConnections(enabled) {
-    this.autoUpdateConnections = enabled;
-  }
-
-  setOnElementCreated(callback) { this.onElementCreated = callback; }
-  setOnTraceStart(callback) { this.onTraceStart = callback; }
-  setOnTraceCancel(callback) { this.onTraceCancel = callback; }
-  setOnError(callback) { this.onError = callback; }
-
-  isInteractive(element) {
-    return !this.layerManager?.isLayerLocked(element);
-  }
-
-  getInteractiveElements() {
-    return this.layerManager?.getInteractiveElements() || [];
-  }
-
-  isPointOverCallout(x, y) {
-    if (!this.options.showCallouts?.value) return false;
-    const elements = this.getInteractiveElements();
-    for (const el of elements) {
-      if (el.callouts?.length && el.showCallout !== false) {
-        for (const callout of el.callouts) {
-          if (callout.hitTest(x, y, this.options.scale?.value || 1, el).hit) return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  findElementAt(x, y) {
-    if (this.isPointOverCallout(x, y)) return null;
-    const ctx = this.canvas.getContext('2d');
-    const elements = this.getInteractiveElements();
-    for (let i = elements.length - 1; i >= 0; i--) {
-      if (elements[i].hitTest(x, y, ctx)) return elements[i];
-    }
-    return null;
-  }
-
-  findCalloutAt(x, y) {
-    if (!this.options.showCallouts?.value) return null;
-    const elements = this.getInteractiveElements();
-    for (const el of elements) {
-      if (el.callouts?.length && el.showCallout !== false) {
-        for (const callout of el.callouts) {
-          const hit = callout.hitTest(x, y, this.options.scale?.value || 1, el);
-          if (hit.hit) return { callout, element: el, isHandle: hit.isHandle };
-        }
-      }
-    }
-    return null;
-  }
-
-  findPortAt(x, y, maxDist = 5) {
-    if (this.isPointOverCallout(x, y)) return null;
-    const ports = this.connectionManager?.getAllPorts() || [];
-    let closestPort = null;
-    let closestDist = maxDist;
-
-    for (const port of ports) {
-      const el = this.findElementById(port.elementId);
-      if (el && !this.isInteractive(el)) continue;
-      const dist = Math.hypot(port.worldX - x, port.worldY - y);
-      if (dist < closestDist) {
-        closestDist = dist;
-        closestPort = port;
-      }
-    }
-    return closestPort;
-  }
-
-  findElementById(id) {
-    const all = this.layerManager?.getAllElements() || [];
-    return all.find(el => el.id === id);
-  }
-
-  // ========== МЕТОДЫ ПЕРЕМЕЩЕНИЯ ==========
-
-  moveWithSnap(elements, dx, dy, startPositions) {
-    if (!elements?.length) return;
-    this.resetToStartPositions(startPositions);
-
-    let snapOffset = null;
-    if (this.options.snapToPorts?.value && (Math.abs(dx) > 0.1 || Math.abs(dy) > 0.1)) {
-      snapOffset = this.findBestSnapOffset(elements, dx, dy);
-    }
-
-    const offset = snapOffset || { ox: dx, oy: dy };
-    this.applyOffsetToElements(elements, offset);
-
-    if (snapOffset && this.autoUpdateConnections) {
-      this.highlightSnappedPorts(elements, offset);
-    } else {
-      this.renderer?.setHighlightedPort(null);
-    }
-  }
-
-  resetToStartPositions(startPositions) {
-    for (const p of startPositions) {
-      p.el.x = p.x;
-      p.el.y = p.y;
-      if (p.el.updatePorts) p.el.updatePorts();
-      if (p.el.callouts && p.startCalloutPositions) {
-        for (let i = 0; i < p.el.callouts.length; i++) {
-          if (p.startCalloutPositions[i]) {
-            p.el.callouts[i].x = p.startCalloutPositions[i].x;
-            p.el.callouts[i].y = p.startCalloutPositions[i].y;
-          }
-        }
-      }
-      if (p.el.updateCalloutText) p.el.updateCalloutText();
-    }
-  }
-
-  findBestSnapOffset(elements, dx, dy) {
-    const now = Date.now();
-    const useCache = (now - this.lastSnapCheck) < this.snapCheckThrottle;
-    const movingPorts = this.getMovingPorts(elements);
-    if (movingPorts.length === 0) return null;
-
-    let staticPorts;
-    if (useCache && this.snapCache.has('staticPorts')) {
-      staticPorts = this.snapCache.get('staticPorts');
-    } else {
-      staticPorts = this.getStaticPorts(elements);
-      this.snapCache.set('staticPorts', staticPorts);
-      this.lastSnapCheck = now;
-    }
-
-    let bestDist = Infinity;
-    let bestSnapOffset = null;
-    const predictedPorts = movingPorts.map(mp => ({
-      predictedX: mp.worldX + dx,
-      predictedY: mp.worldY + dy,
-      originalX: mp.worldX,
-      originalY: mp.worldY
-    }));
-    const snapDistSq = (this.options.snapDistance?.value || 10) ** 2;
-
-    for (const pred of predictedPorts) {
-      for (const tp of staticPorts) {
-        const dx2 = pred.predictedX - tp.worldX;
-        const dy2 = pred.predictedY - tp.worldY;
-        const distSq = dx2 * dx2 + dy2 * dy2;
-        if (distSq < bestDist && distSq < snapDistSq) {
-          bestDist = distSq;
-          bestSnapOffset = { ox: tp.worldX - pred.originalX, oy: tp.worldY - pred.originalY };
-          if (distSq < 25) break;
-        }
-      }
-      if (bestDist < 25) break;
-    }
-    return bestSnapOffset;
-  }
-
-  getMovingPorts(elements) {
-    const ports = [];
-    for (const el of elements) {
-      if (el.ports?.length) {
-        for (const port of el.ports) {
-          if (port.worldX !== undefined && port.worldY !== undefined) {
-            ports.push({ ...port, elementId: el.id });
-          }
-        }
-      }
-    }
-    return ports;
-  }
-
-  getStaticPorts(movingElements) {
-    const movingIds = new Set(movingElements.map(el => el.id));
-    const allPorts = this.connectionManager?.getAllPorts() || [];
-    const staticPorts = [];
-    for (const port of allPorts) {
-      if (!movingIds.has(port.elementId)) {
-        const el = this.findElementById(port.elementId);
-        if (el && this.isInteractive(el)) staticPorts.push(port);
-      }
-    }
-    return staticPorts;
-  }
-
-  applyOffsetToElements(elements, offset) {
-    const { ox, oy } = offset;
-    for (const el of elements) {
-      el.x += ox;
-      el.y += oy;
-      if (el.updatePorts) el.updatePorts();
-      if (el.callouts?.length) {
-        for (const c of el.callouts) {
-          c.x += ox;
-          c.y += oy;
-        }
-      }
-      if (el.updateCalloutText) el.updateCalloutText();
-    }
-  }
-
-  highlightSnappedPorts(elements, snapOffset) {
-    if (!snapOffset) return;
-    for (const el of elements) {
-      if (el.ports?.length) {
-        for (const port of el.ports) {
-          const staticPorts = this.getStaticPorts(elements);
-          for (const sp of staticPorts) {
-            const dist = Math.hypot(port.worldX - sp.worldX, port.worldY - sp.worldY);
-            if (dist < (this.options.snapDistance?.value || 10)) {
-              this.renderer?.setHighlightedPort(sp);
-              return;
-            }
-          }
-        }
-      }
-    }
-    this.renderer?.setHighlightedPort(null);
-  }
-
-  clearSnapCache() { this.snapCache.clear(); }
-
-  // ========== ОБРАБОТЧИКИ СОБЫТИЙ ==========
-
-  onMouseMove(e) {
-    const world = this.renderer.screenToWorld(e.clientX, e.clientY);
+  local(e) {
     const rect = this.canvas.getBoundingClientRect();
-    const screen = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-
-    // ========== ТРАНСФОРМАЦИЯ ==========
-    if (this.transformActive && this.transformManager?.isTransforming()) {
-      this.transformManager.updateTransform(
-        world,
-        this.options.gridStepM?.value || 50,
-        this.options.mmPerPx?.value || 2,
-        this.options.snapLengthMm?.value || 50,
-        this.options.snapAngleDeg?.value || 45
-      );
-      this.renderer.setTransformGhostPoints(this.transformManager.getGhostPoints());
-      this.renderer.draw();
-      return;
-    }
-
-    // ========== ПЕРЕМЕЩЕНИЕ ВЫНОСКИ ==========
-    if (this.dragCallout) {
-      const dx = world.x - this.dragStartWorld.x;
-      const dy = world.y - this.dragStartWorld.y;
-      this.dragCallout.callout.x = this.dragStartPositions[0].x + dx;
-      this.dragCallout.callout.y = this.dragStartPositions[0].y + dy;
-      this.dragCallout.element.updateCalloutText?.();
-      this.renderer.draw();
-      return;
-    }
-
-    // ========== ПЕРЕМЕЩЕНИЕ ЭЛЕМЕНТОВ ==========
-    if (this.isDragging && this.dragElements.length) {
-      const dx = world.x - this.dragStartWorld.x;
-      const dy = world.y - this.dragStartWorld.y;
-      if (!this._dragFrameRequest) {
-        this._dragFrameRequest = requestAnimationFrame(() => {
-          this.moveWithSnap(this.dragElements, dx, dy, this.dragStartPositions);
-          this.renderer.draw();
-          this._dragFrameRequest = null;
-        });
-      }
-      return;
-    }
-
-    // ========== ПАН ==========
-    if (this.isPanning) {
-      const deltaX = screen.x - this.dragStartScreen.x;
-      const deltaY = screen.y - this.dragStartScreen.y;
-      this.options.panX.value = this.dragStartPan.x + deltaX;
-      this.options.panY.value = this.dragStartPan.y + deltaY;
-      this.renderer.draw();
-      return;
-    }
-
-    // ========== РЕЖИМ РИСОВАНИЯ ==========
-    if (this.traceActive) {
-      // Обновляем индикатор привязки
-      this.updateSnapIndicator(world);
-      this.updateTracePreview(world);
-      return;
-    }
-
-    if (this.currentTool?.value === 'trace' && !this.traceActive) {
-      this.updateSnapIndicator(world);
-      this.renderer?.setSnapPoint(this.currentSnapPoint, this.currentSnapType);
-      this.renderer?.draw();
-    } else if (this.currentTool?.value !== 'trace') {
-      // Очищаем индикатор если не в режиме рисования
-      if (this.currentSnapPoint !== null) {
-        this.currentSnapPoint = null;
-        this.currentSnapType = null;
-        this.renderer?.setSnapPoint(null, null);
-        this.renderer?.draw();
-      }
-    }
-
-    // ========== ВЫДЕЛЕНИЕ ПРЯМОУГОЛЬНИКОМ ==========
-    if (this.isSelecting && this.selectionStart) {
-      this.selectionManager?.updateSelectionRect(screen.x, screen.y);
-      this.renderer.updateSelectionRect(screen.x, screen.y);
-      this.renderer.draw();
-      return;
-    }
-
-    // ========== ХАЙЛАЙТИНГ ==========
-    const isOverCallout = this.options.showCallouts?.value && this.isPointOverCallout(world.x, world.y);
-    if (!isOverCallout) {
-      const element = this.findElementAt(world.x, world.y);
-      this.renderer.setHighlightedElements(element ? [element] : []);
-
-      if (this.options.showPorts?.value && this.currentTool?.value === 'select') {
-        const port = this.findPortAt(world.x, world.y);
-        this.renderer.setHighlightedPort(port);
-        this.canvas.style.cursor = element ? 'pointer' : 'default';
-      } else if (this.currentTool?.value === 'trace') {
-        this.canvas.style.cursor = 'crosshair';
-      } else if (this.currentTool?.value === 'transform') {
-        // Показываем курсор move если наведены на порт воздуховода И порт не имеет подключений
-        const port = this.findPortAt(world.x, world.y, 15);
-        const el = this.findElementAt(world.x, world.y);
-        if (port && el && el.type === 'duct') {
-          // Проверяем есть ли подключения у порта
-          if (port.isConnected && port.isConnected()) {
-            this.canvas.style.cursor = 'not-allowed'; // Запрещающий курсор
-          } else {
-            this.canvas.style.cursor = 'move';
-          }
-        } else {
-          this.canvas.style.cursor = 'default';
-        }
-      } else {
-        this.canvas.style.cursor = element ? 'pointer' : 'default';
-      }
-    } else {
-      this.renderer.setHighlightedElements([]);
-      this.renderer.setHighlightedPort(null);
-      this.canvas.style.cursor = 'default';
-    }
-    this.renderer.draw();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   }
 
+  snapValue(v, step) {
+    return Math.round(v / step) * step;
+  }
+
+  snap(world, excludeIds = []) {
+    const result = this.deps.snapper.snap(world.x, world.y, excludeIds, this.scale);
+    this.renderer.setSnapPoint(result.snapped ? result : null);
+    this.deps.onSnap?.(result);
+    return { x: result.x, y: result.y, snapped: result.snapped, type: result.type };
+  }
+
+  // Универсальная привязка для waypoints (единая система для всех объектов)
+  snapToWorld(world, excludeIds = []) {
+    const result = this.deps.snapper.snap(world.x, world.y, excludeIds, this.scale);
+    return { x: result.x, y: result.y, snapped: result.snapped, type: result.type };
+  }
+
+  style() {
+    return {
+      stroke: this.options.currentStroke.value,
+      strokeWidth: this.options.currentStrokeWidth.value,
+      fill: this.options.currentFill.value,
+    };
+  }
+
+  setCursor(cursor) {
+    if (this._cursor === cursor) return;
+    this._cursor = cursor;
+    this.canvas.style.cursor = cursor;
+  }
+
+  onChange() {
+    this.deps.onChange?.();
+  }
+
+  setSelection(shapes) {
+    this.renderer.setSelectedElements(shapes);
+    this.deps.onSelectionChange?.(shapes);
+    this.onChange();
+  }
+
+  getSelected() {
+    return this.renderer.selectedElements || [];
+  }
+
+  // -------------------------------------------------------------------------
+  // Поиск объектов
+  // -------------------------------------------------------------------------
+  findShapeAt(world) {
+    const tolerance = 6 / this.scale;
+    const shapes = this.deps.layerManager.getInteractiveShapes();
+    const nonWires = shapes.filter((s) => s.type !== 'wire');
+    for (let i = nonWires.length - 1; i >= 0; i--) {
+      if (nonWires[i].hitTest(world.x, world.y, tolerance)) return nonWires[i];
+    }
+    const wires = shapes.filter((s) => s.type === 'wire');
+    for (let i = wires.length - 1; i >= 0; i--) {
+      if (wires[i].hitTest(world.x, world.y, tolerance)) return wires[i];
+    }
+    return null;
+  }
+
+  findTerminalAt(world) {
+    const tolerance = 12 / this.scale;
+    let best = null;
+    const shapes = this.deps.layerManager.getInteractiveShapes();
+    for (const shape of shapes) {
+      if (shape.type !== 'component' || typeof shape.getTerminals !== 'function') continue;
+      const terminals = shape.getTerminals();
+      terminals.forEach((pos, index) => {
+        if (!pos) return;
+        const d = Math.hypot(pos.x - world.x, pos.y - world.y);
+        if (d <= tolerance && (!best || d < best.dist)) {
+          best = { shape, index, pos: { x: pos.x, y: pos.y }, dist: d };
+        }
+      });
+    }
+    return best;
+  }
+
+  hitHandle(world) {
+    const selected = this.getSelected();
+    if (selected.length !== 1) return null;
+    const shape = selected[0];
+    const tolerance = 7 / this.scale;
+    const handles = getHandlesForShape(shape, this.scale);
+    for (const handle of handles) {
+      if (Math.hypot(handle.x - world.x, handle.y - world.y) <= tolerance) {
+        return { shape, name: handle.name };
+      }
+    }
+    return null;
+  }
+
+  hitPrefix(world) {
+    if (this.deviceLabelsHidden()) return null;
+    const selected = this.getSelected();
+    if (selected.length === 1 && selected[0].type === 'component') {
+      const handle = getPrefixHandle(selected[0], this.scale);
+      if (handle) {
+        for (const box of handle.hitBoxes || []) {
+          if (pointInWorldBox(box, world.x, world.y)) {
+            return { shape: selected[0] };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  hitWaypoint(world) {
+    const tolerance = 10 / this.scale;
+
+    // Сначала проверяем выделенный провод
+    const selected = this.getSelected();
+    if (selected.length === 1 && selected[0].type === 'wire') {
+      const idx = selected[0].hitWaypoint(world.x, world.y, tolerance);
+      if (idx >= 0) return { shape: selected[0], waypointIndex: idx };
+    }
+
+    // Затем — любой провод (сверху вниз), чтобы точку можно было
+    // захватить без предварительного выделения
+    const shapes = this.deps.layerManager.getInteractiveShapes();
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const shape = shapes[i];
+      if (shape.type !== 'wire') continue;
+      const idx = shape.hitWaypoint(world.x, world.y, tolerance);
+      if (idx >= 0) return { shape, waypointIndex: idx };
+    }
+    return null;
+  }
+
+  findComponentByPrefix(world) {
+    if (this.deviceLabelsHidden()) return null;
+    const shapes = this.deps.layerManager.getInteractiveShapes();
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const shape = shapes[i];
+      if (shape.type !== 'component') continue;
+      const handle = getPrefixHandle(shape, this.scale);
+      if (!handle) continue;
+      for (const box of handle.hitBoxes || []) {
+        if (pointInWorldBox(box, world.x, world.y)) {
+          return shape;
+        }
+      }
+    }
+    return null;
+  }
+
+  hitPinLabel(world) {
+    if (this.deviceLabelsHidden()) return null;
+    const selected = this.getSelected();
+    if (selected.length !== 1 || selected[0].type !== 'component') return null;
+    const shape = selected[0];
+    const handles = getPinLabelHandles(shape, this.scale);
+    for (const handle of handles) {
+      if (pointInWorldBox(handle.textHit, world.x, world.y) ||
+        pointInWorldBox(handle.handleHit, world.x, world.y)) {
+        return { shape, pinName: handle.pinName };
+      }
+    }
+    return null;
+  }
+
+  findComponentByPinLabel(world) {
+    if (this.deviceLabelsHidden()) return null;
+    const shapes = this.deps.layerManager.getInteractiveShapes();
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const shape = shapes[i];
+      if (shape.type !== 'component') continue;
+      const handles = getPinLabelHandles(shape, this.scale);
+      for (const handle of handles) {
+        if (pointInWorldBox(handle.textHit, world.x, world.y) ||
+          pointInWorldBox(handle.handleHit, world.x, world.y)) {
+          return { shape, pinName: handle.pinName };
+        }
+      }
+    }
+    return null;
+  }
+
+  // -------------------------------------------------------------------------
+  // Подпись номера провода
+  // -------------------------------------------------------------------------
+  hitWireLabel(world) {
+    if (!this.renderer.hitWireLabel) return null;
+    const label = this.renderer.hitWireLabel(world.x, world.y);
+    if (!label) return null;
+    const shape = this.deps.layerManager.getShapeById(label.wireId);
+    if (!shape || shape.type !== 'wire') return null;
+    return { shape, label };
+  }
+
+  startWireLabelDrag(shape, world) {
+    const offset = shape.labelOffset || { x: 0, y: 0 };
+    this.wireLabelDragging = {
+      shape,
+      startWorld: { x: world.x, y: world.y },
+      startOffset: { x: Number(offset.x) || 0, y: Number(offset.y) || 0 },
+    };
+    this.setCursor('grabbing');
+  }
+
+  updateWireLabelDrag(world) {
+    const state = this.wireLabelDragging;
+    if (!state) return;
+    const dx = world.x - state.startWorld.x;
+    const dy = world.y - state.startWorld.y;
+    state.shape.labelOffset = {
+      x: state.startOffset.x + dx,
+      y: state.startOffset.y + dy,
+    };
+    this.onChange();
+  }
+
+  terminalPosition(ref) {
+    if (!ref || ref.shapeId === undefined || ref.shapeId === null) return null;
+    const shape = this.deps.layerManager.getShapeById(ref.shapeId);
+    if (!shape || typeof shape.getTerminalPosition !== 'function') return null;
+    return shape.getTerminalPosition(ref.terminal);
+  }
+
+  refPoint(ref) {
+    if (!ref) return null;
+    if (ref.shapeId !== undefined && ref.shapeId !== null) return this.terminalPosition(ref);
+    if (Number.isFinite(ref.x) && Number.isFinite(ref.y)) return { x: ref.x, y: ref.y };
+    return null;
+  }
+
+  sameRefPoint(a, b) {
+    if (!a || !b) return false;
+    if (a.shapeId !== undefined && b.shapeId !== undefined) {
+      return a.shapeId === b.shapeId && a.terminal === b.terminal;
+    }
+    if (a.x !== undefined && b.x !== undefined) {
+      return Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5;
+    }
+    return false;
+  }
+
+  // -------------------------------------------------------------------------
+  // Размещение компонентов
+  // -------------------------------------------------------------------------
+  startComponentPlacement(type) {
+    this.cancel();
+    this.pendingComponentType = type;
+    this.setCursor('copy');
+    // Начальная позиция — привязка ближайшего терминала к сетке
+    const def = this.deps.getDefinition?.(type);
+    const terminals = def ? def.terminals : [];
+    const snapped = this.deps.snapper.snapComponentToTerminal(0, 0, terminals, [], this.scale);
+    this.renderer.setGhost({ type, x: snapped.x, y: snapped.y });
+    this.onChange();
+  }
+
+  placePendingComponent(world) {
+    const type = this.pendingComponentType;
+    this.pendingComponentType = null;
+    this.renderer.setGhost(null);
+    this.setCursor('default');
+    // Привязка ближайшего терминала компонента к статическим точкам
+    const def = this.deps.getDefinition?.(type);
+    const terminals = def ? def.terminals : [];
+    const snapped = this.deps.snapper.snapComponentToTerminal(world.x, world.y, terminals, [], this.scale);
+    this.deps.placeComponent?.(type, snapped.x, snapped.y);
+    this.onChange();
+  }
+
+  // -------------------------------------------------------------------------
+  // Мышь
+  // -------------------------------------------------------------------------
   onMouseDown(e) {
-    const world = this.renderer.screenToWorld(e.clientX, e.clientY);
-    const rect = this.canvas.getBoundingClientRect();
-    const screen = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-
-    if (e.button === 2) {
+    if (e.button === 1) {
+      this._middleButtonPressed = true;
       e.preventDefault();
-      if (this.traceActive) {
-        this.cancelTrace();
-        this.renderer.draw();
-      }
+      this.startPan(e);
+      return;
+    }
+    if (e.button !== 0) return;
+
+    const world = this.world(e);
+
+    if (this.pendingComponentType) {
+      this.placePendingComponent(world);
       return;
     }
 
-    if (e.button === 0) {
-      // Если активен режим рисования
-      if (this.currentTool?.value === 'trace') {
-        if (!this.traceActive) {
-          // Увеличиваем радиус поиска порта до 15 пикселей
-          const port = this.findPortAt(world.x, world.y, 15);
-          if (port && this.isInteractive(this.findElementById(port.elementId))) {
-            // ВАЖНО: передаем сам порт, а не координаты мыши
-            this.startTrace(port);
-          } else {
-            // Привязываем начальную точку к сетке перед стартом
-            let startPoint = world;
-            if (this.options.showGrid?.value && this.options.gridStepM?.value) {
-              const gridStepWorld = this.options.gridStepM.value;
-              startPoint = {
-                x: Math.round(world.x / gridStepWorld) * gridStepWorld,
-                y: Math.round(world.y / gridStepWorld) * gridStepWorld
-              };
-            }
-            this.startTraceFromPoint(startPoint);
-          }
-          this.renderer.draw();
-          return;
-        } else {
-          this.handleTraceClick(world);
-          this.renderer.draw();
-          return;
-        }
-      }
-
-      if (this.currentTool?.value === 'transform') {
-        // Сначала ищем порт (с большим радиусом)
-        const port = this.findPortAt(world.x, world.y, 15);
-        const element = this.findElementAt(world.x, world.y);
-
-        if (port && element && this.transformManager?.canTransformPort(port, element)) {
-          // Дополнительная проверка на наличие подключений
-          if (port.isConnected && port.isConnected()) {
-            this.onError?.('Нельзя трансформировать воздуховод с подключениями. Сначала отключите связи.');
-            return;
-          }
-          this.transformManager?.startTransform(port, element);
-          this.transformActive = true;
-          this.renderer.draw();
-          return;
-        }
-      }
-
-      // Режим выделения (select) - существующая логика
-      if (this.traceActive) {
-        this.cancelTrace();
-        this.renderer.draw();
-      }
-
-      const callout = this.findCalloutAt(world.x, world.y);
-      if (callout && this.isInteractive(callout.element)) {
-        this.dragCallout = callout;
-        this.dragStartWorld = world;
-        this.dragStartPositions = [{ el: callout.callout, x: callout.callout.x, y: callout.callout.y }];
-        this.canvas.style.cursor = 'grabbing';
-        this.renderer.draw();
+    const tool = this.options.tool.value;
+    if (tool === 'wire') {
+      this.handleWireClick(world, e);
+      return;
+    }
+    if (tool === 'select') {
+      // Проверяем клик по префиксу выделенного
+      const prefixHit = this.hitPrefix(world);
+      const waypointHit = this.hitWaypoint(world);
+      if (waypointHit) {
+        this.deps.onBeforeChange?.();
+        this.setSelection([waypointHit.shape]);
+        this.startWaypointDrag(waypointHit.shape, waypointHit.waypointIndex, world);
         return;
       }
-
-      const isOverCallout = this.options.showCallouts?.value && this.isPointOverCallout(world.x, world.y);
-      if (isOverCallout) return;
-
-      const element = this.findElementAt(world.x, world.y);
-      if (element) {
-        if (!this.isInteractive(element)) return;
-        if (!e.ctrlKey && !e.metaKey) {
-          if (!this.renderer.selectedElements.includes(element)) {
-            this.renderer.setSelectedElements([element]);
-          }
-        } else {
-          const selected = [...this.renderer.selectedElements];
-          const idx = selected.findIndex(el => el.id === element.id);
-          idx === -1 ? selected.push(element) : selected.splice(idx, 1);
-          this.renderer.setSelectedElements(selected);
-        }
-        this.isDragging = true;
-        this.dragElements = [...this.renderer.selectedElements].filter(el => this.isInteractive(el));
-        this.dragStartWorld = world;
-        this.dragStartPositions = this.dragElements.map(el => ({
-          el,
-          x: el.x,
-          y: el.y,
-          startCalloutPositions: el.callouts?.map(c => ({ x: c.x, y: c.y })) || []
-        }));
-        this.canvas.style.cursor = 'grabbing';
-        this.clearSnapCache();
-      } else {
-        if (!e.ctrlKey && !e.metaKey) {
-          this.renderer.setSelectedElements([]);
-        }
-        this.isSelecting = true;
-        this.selectionStart = { x: screen.x, y: screen.y };
-        this.selectionManager?.startSelectionRect(screen.x, screen.y);
-        this.renderer.startSelectionRect(screen.x, screen.y);
+      // Клик по подписи номера провода — перетаскивание подписи
+      const labelHit = this.hitWireLabel(world);
+      if (labelHit) {
+        this.deps.onBeforeChange?.();
+        this.setSelection([labelHit.shape]);
+        this.startWireLabelDrag(labelHit.shape, world);
+        return;
       }
-    } else if (e.button === 1) {
-      e.preventDefault();
-      this.isPanning = true;
-      this.dragStartPan = { x: this.options.panX.value, y: this.options.panY.value };
-      this.dragStartScreen = { x: screen.x, y: screen.y };
-      this.canvas.style.cursor = 'grabbing';
+      if (prefixHit) {
+        this.deps.onBeforeChange?.();
+        this.startPrefixDrag(prefixHit.shape, world);
+        return;
+      }
+      // Клик по префиксу невыделенного — выделить и начать drag
+      const prefixShape = this.findComponentByPrefix(world);
+      if (prefixShape) {
+        this.deps.onBeforeChange?.();
+        this.setSelection([prefixShape]);
+        this.startPrefixDrag(prefixShape, world);
+        return;
+      }
+      // Клик по подписи вывода выделенного компонента
+      const pinLabelHit = this.hitPinLabel(world);
+      if (pinLabelHit) {
+        this.deps.onBeforeChange?.();
+        this.startPinLabelDrag(pinLabelHit.shape, pinLabelHit.pinName, world);
+        return;
+      }
+      // Клик по подписи вывода невыделенного — выделить и начать drag
+      const pinLabelShape = this.findComponentByPinLabel(world);
+      if (pinLabelShape) {
+        this.deps.onBeforeChange?.();
+        this.setSelection([pinLabelShape.shape]);
+        this.startPinLabelDrag(pinLabelShape.shape, pinLabelShape.pinName, world);
+        return;
+      }
+      this.handleSelectDown(e, world);
+      return;
     }
-    this.renderer.draw();
+    this.handleDrawDown(e, world);
+  }
+
+  onMouseMove(e) {
+    const world = this.world(e);
+    this.deps.onCursorMove?.(world);
+
+    if (this.pendingComponentType) {
+      const def = this.deps.getDefinition?.(this.pendingComponentType);
+      const terminals = def ? def.terminals : [];
+      const snapped = this.deps.snapper.snapComponentToTerminal(world.x, world.y, terminals, [], this.scale);
+      this.renderer.setGhost({
+        type: this.pendingComponentType,
+        x: snapped.x,
+        y: snapped.y,
+      });
+      this.onChange();
+      return;
+    }
+
+    if (this.panning) {
+      this.updatePan(e);
+      return;
+    }
+
+    if (this.wireDraft) {
+      this.updateWirePreview(world, e.shiftKey);
+      this.setCursor('crosshair');
+      this.onChange();
+      return;
+    }
+
+    if (this.resizing) {
+      this.updateResize(world);
+      return;
+    }
+
+    if (this.lineDragging) {
+      this.updateLineDrag(world, e.shiftKey);
+      return;
+    }
+
+    if (this.rotating) {
+      this.updateRotate(world, e.shiftKey);
+      return;
+    }
+
+    if (this.prefixDragging) {
+      this.updatePrefixDrag(world);
+      return;
+    }
+
+    if (this.pinLabelDragging) {
+      this.updatePinLabelDrag(world);
+      return;
+    }
+
+    if (this.waypointDragging) {
+      this.updateWaypointDrag(world);
+      return;
+    }
+
+    if (this.wireLabelDragging) {
+      this.updateWireLabelDrag(world);
+      return;
+    }
+
+    if (this.dragging) {
+      this.updateDrag(world, e.shiftKey);
+      return;
+    }
+
+    if (this.selecting) {
+      const l = this.local(e);
+      this.renderer.updateSelectionRect(l.x, l.y);
+      this.onChange();
+      return;
+    }
+
+    const tool = this.options.tool.value;
+    if (tool !== 'select' && tool !== 'wire') {
+      this.updateDrawingPreview(world, e.shiftKey);
+      this.setCursor('crosshair');
+      return;
+    }
+
+    if (tool === 'wire') {
+      const overTerminal = this.findTerminalAt(world);
+      const overWire = !overTerminal && this.findWireAttachment(world);
+      this.setCursor(overTerminal || overWire ? 'crosshair' : 'default');
+    } else {
+      const terminal = this.findTerminalAt(world);
+      const handle = this.hitHandle(world);
+      const prefixHit = this.hitPrefix(world);
+      const waypointHit = this.hitWaypoint(world);
+      const pinLabelHit = this.hitPinLabel(world);
+      const wireLabelHit = this.hitWireLabel(world);
+      const shape = this.findShapeAt(world);
+      const prefixShape = this.findComponentByPrefix(world);
+      const pinLabelShape = this.findComponentByPinLabel(world);
+      let cursor = 'default';
+      let hovered = null;
+      if (wireLabelHit) { cursor = 'grab'; hovered = wireLabelHit.shape; }
+      else if (terminal) cursor = 'crosshair';
+      else if (handle) { cursor = HANDLE_CURSORS[handle.name] || 'move'; hovered = handle.shape; }
+      else if (prefixHit) { cursor = 'grab'; hovered = prefixHit.shape; }
+      else if (prefixShape) { cursor = 'grab'; hovered = prefixShape; }
+      else if (pinLabelHit) { cursor = 'grab'; hovered = pinLabelHit.shape; }
+      else if (pinLabelShape) { cursor = 'grab'; hovered = pinLabelShape.shape; }
+      else if (waypointHit) { cursor = 'move'; hovered = waypointHit.shape; }
+      else if (shape) { cursor = 'move'; hovered = shape; }
+      this.setCursor(cursor);
+      this.renderer.setHovered(hovered);
+    }
+
+    this.onChange();
   }
 
   onMouseUp(e) {
-    if (this.isSelecting) {
-      const selected = this.selectionManager?.endSelectionRect(
-        this.options.panX.value, this.options.panY.value, this.options.scale?.value || 1, this.layerManager
-      ) || [];
-      if (selected.length) this.renderer.setSelectedElements(selected);
-      this.renderer.endSelectionRect();
-      this.isSelecting = false;
-      this.selectionStart = null;
-      this.renderer.draw();
+    if (e.button === 1) {
+      this._middleButtonPressed = false;
     }
-
-    if (this.transformActive && this.transformManager?.isTransforming()) {
-      this.transformManager.endTransform(() => {
-        if (this.autoUpdateConnections) {
-          this.connectionManager?.updateAllPortsAndConnections(
-            this.options.snapDistance?.value || 10,
-            this.layerManager
-          );
-        }
-      });
-      this.transformActive = false;
-      this.renderer.setTransformGhostPoints([]);
-      this.renderer.draw();
+    if (this.panning) {
+      this.endPan();
       return;
     }
 
-    if (this.isDragging && this.dragElements.length && this.autoUpdateConnections) {
-      setTimeout(() => {
-        this.connectionManager?.updateAllPortsAndConnections(this.options.snapDistance?.value || 10, this.layerManager);
-        this.renderer.draw();
-      }, 50);
+    // Завершение провода протяжкой терминал → терминал
+    if (this.wireDraft) {
+      const world = this.world(e);
+      const terminal = this.findTerminalAt(world);
+      if (terminal) {
+        const ref = { shapeId: terminal.shape.id, terminal: terminal.index };
+        if (!this.sameRefPoint(this.wireDraft.startRef, ref)) {
+          this.finishWireDraft(ref, terminal.pos);
+          return;
+        }
+      }
     }
 
-
-
-    this.isDragging = false;
-    this.isPanning = false;
-    this.dragElements = [];
-    this.dragCallout = null;
-    this.dragStartPositions = [];
-
-    if (this._dragFrameRequest) {
-      cancelAnimationFrame(this._dragFrameRequest);
-      this._dragFrameRequest = null;
+    if (this.resizing) {
+      this.resizing = null;
+      this.onChange();
+      return;
     }
-
-    this.clearSnapCache();
-
-    setTimeout(() => {
-      this.renderer.setHighlightedPort(null);
-      this.renderer.draw();
-    }, 100);
+    if (this.lineDragging) {
+      this.lineDragging = null;
+      this.renderer.setSnapPoint(null);
+      this.setCursor('default');
+      this.onChange();
+      return;
+    }
+    if (this.rotating) {
+      this.rotating = null;
+      this.onChange();
+      return;
+    }
+    if (this.prefixDragging) {
+      this.prefixDragging = null;
+      this.setCursor('default');
+      this.onChange();
+      return;
+    }
+    if (this.pinLabelDragging) {
+      this.pinLabelDragging = null;
+      this.setCursor('default');
+      this.onChange();
+      return;
+    }
+    if (this.wireLabelDragging) {
+      this.wireLabelDragging = null;
+      this.setCursor('default');
+      this.onChange();
+      return;
+    }
+    if (this.waypointDragging) {
+      this.waypointDragging = null;
+      this.renderer.setSnapPoint(null);
+      this.setCursor('default');
+      this.deps.onWaypointDragEnd?.();
+      this.onChange();
+      return;
+    }
+    if (this.dragging) {
+      this.dragging = false;
+      this.dragItems = [];
+      this.dragIds = [];
+      this.dragInSnap = false;
+      this.dragSnapType = null;
+      this.setCursor('default');
+      this.onChange();
+      return;
+    }
+    if (this.selecting) {
+      this.finishSelectionRect(e);
+      return;
+    }
+    if (this.drawing) {
+      this.finishDrawing();
+    }
   }
 
   onMouseLeave() {
-    // Завершаем перетаскивание элементов
-    if (this.isDragging && this.dragElements.length) {
-      this.isDragging = false;
-      this.dragElements = [];
-      this.dragStartPositions = [];
-
-      if (this.autoUpdateConnections) {
-        setTimeout(() => {
-          this.connectionManager?.updateAllPortsAndConnections(
-            this.options.snapDistance?.value || 10,
-            this.layerManager
-          );
-          this.renderer?.draw();
-        }, 50);
-      }
-
-      this.renderer?.setHighlightedPort(null);
-      this.renderer?.draw();
+    this._middleButtonPressed = false;
+    if (this.panning) this.endPan();
+    if (this.dragging) {
+      this.dragging = false;
+      this.dragItems = [];
+      this.dragIds = [];
+      this.dragInSnap = false;
+      this.dragSnapType = null;
     }
-
-    // Завершаем перетаскивание выноски
-    if (this.dragCallout) {
-      this.dragCallout = null;
-      this.dragStartPositions = [];
-      this.renderer?.draw();
+    if (this.resizing) this.resizing = null;
+    if (this.lineDragging) {
+      this.lineDragging = null;
+      this.renderer.setSnapPoint(null);
     }
-
-    // Завершаем рисование
-    if (this.traceActive) {
-      this.cancelTrace();
+    if (this.rotating) this.rotating = null;
+    if (this.prefixDragging) this.prefixDragging = null;
+    if (this.pinLabelDragging) this.pinLabelDragging = null;
+    if (this.wireLabelDragging) this.wireLabelDragging = null;
+    if (this.waypointDragging) {
+      this.waypointDragging = null;
+      this.renderer.setSnapPoint(null);
+      this.deps.onWaypointDragEnd?.();
     }
-
-    // Завершаем трансформацию
-    if (this.transformActive && this.transformManager?.isTransforming()) {
-      this.transformManager.cancelTransform();
-      this.transformActive = false;
-      this.renderer?.setTransformGhostPoints([]);
-      this.renderer?.draw();
+    if (this.selecting) {
+      this.selecting = false;
+      this.renderer.endSelectionRect();
     }
-
-    // Завершаем выделение
-    if (this.isSelecting) {
-      this.isSelecting = false;
-      this.selectionStart = null;
-      this.renderer?.endSelectionRect();
-      this.renderer?.draw();
-    }
-
-    // НОВОЕ: Очищаем индикатор привязки при уходе с канваса
-    if (this.currentSnapPoint !== null || this.currentSnapType !== null) {
-      this.currentSnapPoint = null;
-      this.currentSnapType = null;
-      this.renderer?.setSnapPoint(null, null);
-      this.renderer?.draw();
-    }
-
-    // Сбрасываем курсор
-    this.canvas.style.cursor = 'default';
-
-    // Очищаем кэш
-    this.clearSnapCache();
+    this.renderer.setHovered(null);
+    this.setCursor('default');
+    this.onChange();
   }
 
   onWheel(e) {
-    e.preventDefault();
+    if (this._middleButtonPressed) return;
+    const rect = this.canvas.getBoundingClientRect();
+    const world = this.renderer.screenToWorld(e.clientX, e.clientY);
+    const factor = e.deltaY > 0 ? 0.9 : 1.1;
+    const newScale = Math.min(8, Math.max(0.1, this.scale * factor));
+    this.options.scale.value = newScale;
+    this.options.panX.value = e.clientX - rect.left - world.x * newScale;
+    this.options.panY.value = e.clientY - rect.top - world.y * newScale;
+    this.onChange();
+  }
 
-    if (e.buttons & 4) {
+  onDoubleClick(e) {
+    const world = this.world(e);
+    const tool = this.options.tool.value;
+
+    if (tool === 'polyline') {
+      this.finishPolyline(false);
+      return;
+    }
+    if (tool !== 'select') return;
+
+    // Двойной клик по подписи номера — inline-редактирование
+    const labelHit = this.hitWireLabel(world);
+    if (labelHit) {
+      this.deps.editWireNumber?.(labelHit.shape);
       return;
     }
 
-    const before = this.renderer.screenToWorld(e.clientX, e.clientY);
-    const delta = e.deltaY > 0 ? 0.9 : 1.1;
-    const newScale = Math.min(Math.max(this.options.scale.value * delta, 0.2), 5);
-    if (newScale !== this.options.scale.value) {
-      this.options.scale.value = newScale;
-      const after = this.renderer.screenToWorld(e.clientX, e.clientY);
-      this.options.panX.value += (after.x - before.x) * newScale;
-      this.options.panY.value += (after.y - before.y) * newScale;
-      this.renderer.draw();
+    const shape = this.findShapeAt(world);
+    if (!shape) return;
+    if (shape.type === 'component' && shape.componentType === 'switch') {
+      this.deps.toggleSwitch?.(shape);
+    } else if (shape.type === 'text') {
+      this.deps.editText?.(shape);
+    } else if (shape.type === 'wire') {
+      // Двойной клик по проводу — добавить точку изгиба
+      this.addWaypointOnWire(shape, world);
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Панорамирование
+  // -------------------------------------------------------------------------
+  startPan(e) {
+    this.panning = true;
+    this.panStartClient = { x: e.clientX, y: e.clientY };
+    this.panStartValue = { x: this.options.panX.value, y: this.options.panY.value };
+    this.setCursor('grabbing');
+  }
+
+  updatePan(e) {
+    this.options.panX.value = this.panStartValue.x + (e.clientX - this.panStartClient.x);
+    this.options.panY.value = this.panStartValue.y + (e.clientY - this.panStartClient.y);
+    this.onChange();
+  }
+
+  endPan() {
+    this.panning = false;
+    this.panStartClient = null;
+    this.setCursor('default');
+    this.onChange();
+  }
+
+  // -------------------------------------------------------------------------
+  // Выделение
+  // -------------------------------------------------------------------------
+  handleSelectDown(e, world) {
+    // Активный черновик провода — клики продолжают прокладку
+    if (this.wireDraft) {
+      this.handleWireClick(world, e);
+      return;
+    }
+
+    // Клик по терминалу в режиме выделения — быстрое начало провода
+    const terminal = this.findTerminalAt(world);
+    if (terminal) {
+      this.startWireDraftFromTerminal(terminal);
+      return;
+    }
+
+    const handle = this.hitHandle(world);
+    if (handle) {
+      this.deps.onBeforeChange?.();
+      if (handle.name === 'rot') this.startRotate(handle.shape, world);
+      else if (handle.name === 'p1' || handle.name === 'p2' || handle.name === 'mid')
+        this.startLineDrag(handle.shape, handle.name, world);
+      else this.startResize(handle.shape, handle.name);
+      return;
+    }
+
+    const shape = this.findShapeAt(world);
+    if (shape) {
+      const current = this.getSelected();
+      let next;
+      if (e.ctrlKey || e.metaKey) {
+        if (current.some((s) => s.id === shape.id)) next = current.filter((s) => s.id !== shape.id);
+        else next = [...current, shape];
+      } else if (!current.some((s) => s.id === shape.id)) {
+        next = [shape];
+      } else {
+        next = current;
+      }
+
+      const ids = this.deps.groupManager.expandSelection(next.map((s) => s.id));
+      next = ids.map((id) => this.deps.layerManager.getShapeById(id)).filter(Boolean);
+      this.setSelection(next);
+
+      if (next.length) {
+        this.deps.onBeforeChange?.();
+        if (e.altKey) this.duplicateSelectionForDrag();
+        this.startDrag(world);
+      }
+      return;
+    }
+
+    // Клик по проводу в пустое место — создать узел (junction) на проводе
+    if (!shape && !e.ctrlKey && !e.metaKey) {
+      const wire = this.findWireAt(world);
+      if (wire) {
+        this.deps.addJunctionOnWire?.(wire, world);
+        return;
+      }
+    }
+
+    if (!(e.ctrlKey || e.metaKey)) this.setSelection([]);
+    this.selecting = true;
+    this.selectionAdditive = e.ctrlKey || e.metaKey;
+    this.selectionStartClient = { x: e.clientX, y: e.clientY };
+    const l = this.local(e);
+    this.renderer.startSelectionRect(l.x, l.y);
+  }
+
+  finishSelectionRect(e) {
+    const rect = this.renderer.selectionRect;
+    this.selecting = false;
+    this.renderer.endSelectionRect();
+    if (!rect) return;
+
+    const start = this.renderer.screenToWorld(
+      this.selectionStartClient.x,
+      this.selectionStartClient.y
+    );
+    const end = this.renderer.screenToWorld(e.clientX, e.clientY);
+    const worldRect = {
+      x: Math.min(start.x, end.x),
+      y: Math.min(start.y, end.y),
+      width: Math.abs(end.x - start.x),
+      height: Math.abs(end.y - start.y),
+    };
+
+    if (worldRect.width < 3 && worldRect.height < 3) {
+      this.onChange();
+      return;
+    }
+
+    const found = this.deps.layerManager.getInteractiveShapes().filter((shape) => {
+      const b = shape.getAABB ? shape.getAABB() : shape.getBounds();
+      return !(
+        b.x + b.width < worldRect.x ||
+        b.x > worldRect.x + worldRect.width ||
+        b.y + b.height < worldRect.y ||
+        b.y > worldRect.y + worldRect.height
+      );
+    });
+
+    let next = found;
+    if (this.selectionAdditive) {
+      const map = new Map(this.getSelected().map((s) => [s.id, s]));
+      found.forEach((s) => map.set(s.id, s));
+      next = Array.from(map.values());
+    }
+    const ids = this.deps.groupManager.expandSelection(next.map((s) => s.id));
+    next = ids.map((id) => this.deps.layerManager.getShapeById(id)).filter(Boolean);
+    this.setSelection(next);
+    this.selectionStartClient = null;
+  }
+
+  // -------------------------------------------------------------------------
+  // Перемещение
+  // -------------------------------------------------------------------------
+  startDrag(world) {
+    const selected = this.getSelected().filter((s) => !this.deps.layerManager.isShapeLocked(s));
+    if (!selected.length) return;
+    this.dragging = true;
+    this.dragStartWorld = { x: world.x, y: world.y };
+    this.dragIds = selected.map((s) => s.id);
+    this.dragItems = selected.map((shape) => {
+      const json = shape.toJSON();
+      const bounds = shape.getAABB ? shape.getAABB() : shape.getBounds();
+      let snapPoint;
+      if (shape.type === 'component') {
+        snapPoint = { x: shape.x, y: shape.y };
+      } else {
+        snapPoint = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+      }
+      return { shape, json, center: { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }, snapPoint };
+    });
+    this.setCursor('grabbing');
+  }
+
+  updateDrag(world, shiftKey) {
+    if (!this.dragItems.length) return;
+    let dx = world.x - this.dragStartWorld.x;
+    let dy = world.y - this.dragStartWorld.y;
+
+    if (shiftKey) {
+      if (Math.abs(dx) > Math.abs(dy)) dy = 0;
+      else dx = 0;
+    }
+
+    // Магнитная привязка: ищем ближайшую пару snap-точек
+    // Откатываем фигуры к исходному состоянию, чтобы snap-точки были в одном кадре
+    for (const item of this.dragItems) {
+      item.shape.loadFromJSON(item.json);
+    }
+
+    // Теперь берём snap-точки из фигур (они в исходном положении)
+    const allShapes = this.deps.layerManager.getAllShapes();
+    const staticShapes = allShapes.filter((s) => !this.dragIds.includes(s.id));
+    const dragSnapPoints = this.dragItems.flatMap((item) => {
+      const pts = item.shape.getSnapPoints ? item.shape.getSnapPoints() : [];
+      // Смещаем snap-точки на dx/dy от мыши
+      return pts.map((p) => ({ x: p.x + dx, y: p.y + dy, type: p.type }));
+    });
+
+    const snapResult = this.deps.snapper.snapDrag(
+      dragSnapPoints,
+      staticShapes,
+      this.dragIds,
+      this.scale,
+      world
+    );
+
+    // Привязка: применяем snapResult.dx/dy каждый кадр.
+    // Hysteresis: входим когда snapped=true, выходим когда snapped=false несколько кадров подряд.
+    if (snapResult.snapped) {
+      this.dragInSnap = true;
+      this.dragSnapLastDx = snapResult.dx;
+      this.dragSnapLastDy = snapResult.dy;
+    } else if (this.dragInSnap) {
+      // Snap слетел — выходим с задержкой
+      // Считаем кадры, когда snap был "почти" активен
+      if (this.dragSnapNoFrame === undefined) this.dragSnapNoFrame = 0;
+      this.dragSnapNoFrame++;
+      if (this.dragSnapNoFrame > 3) {
+        this.dragInSnap = false;
+        this.dragSnapNoFrame = 0;
+      }
+    } else {
+      this.dragSnapNoFrame = 0;
+    }
+
+    if (this.dragInSnap) {
+      dx += this.dragSnapLastDx;
+      dy += this.dragSnapLastDy;
+    }
+
+    for (const item of this.dragItems) {
+      item.shape.loadFromJSON(item.json);
+      item.shape.move(dx, dy);
+    }
+    this.onChange();
+  }
+
+  duplicateSelectionForDrag() {
+    const clones = [];
+    for (const shape of this.getSelected()) {
+      const json = shape.toJSON();
+      delete json.id;
+      const clone = createShapeFromJSON(json);
+      if (!clone) continue;
+      const layerId = shape.layerId || this.deps.layerManager.getActiveLayerId();
+      this.deps.layerManager.addShapeToLayer(clone, layerId);
+      clones.push(clone);
+    }
+    if (clones.length) this.setSelection(clones);
+  }
+
+  // -------------------------------------------------------------------------
+  // Изменение размера / поворот
+  // -------------------------------------------------------------------------
+  startResize(shape, handleName) {
+    this.resizing = {
+      shape,
+      handle: handleName,
+      bounds: { ...shape.getBounds() },
+      center: shape.getCenter(),
+      json: shape.toJSON(),
+    };
+    this.setCursor(HANDLE_CURSORS[handleName] || 'nwse-resize');
+  }
+
+  updateResize(world) {
+    const state = this.resizing;
+    if (!state) return;
+    const shape = state.shape;
+    shape.loadFromJSON(state.json);
+
+    const local = shape.toLocal(world.x, world.y, state.center);
+    const b = state.bounds;
+    let left = b.x;
+    let top = b.y;
+    let right = b.x + b.width;
+    let bottom = b.y + b.height;
+
+    if (state.handle.includes('w')) left = Math.min(local.x, right - 1);
+    if (state.handle.includes('e')) right = Math.max(local.x, left + 1);
+    if (state.handle.includes('n')) top = Math.min(local.y, bottom - 1);
+    if (state.handle.includes('s')) bottom = Math.max(local.y, top + 1);
+
+    const sx = b.width > 0.5 ? (right - left) / b.width : 1;
+    const sy = b.height > 0.5 ? (bottom - top) / b.height : 1;
+
+    // Якорь масштабирования — противоположный край/угол рамки,
+    // поэтому неподвижный край остаётся на месте, а край под курсором
+    // следует за мышью точно.
+    const h = state.handle;
+    let anchorX = b.x + b.width / 2;
+    let anchorY = b.y + b.height / 2;
+    if (h.includes('w')) anchorX = right;
+    else if (h.includes('e')) anchorX = left;
+    if (h.includes('n')) anchorY = bottom;
+    else if (h.includes('s')) anchorY = top;
+
+    // Для текста (единый font-size) — основной масштаб по ведущей оси ручки,
+    // чтобы размер шрифта точно следовал за курсором.
+    const sizeScale = (h.includes('e') || h.includes('w')) ? sx : sy;
+    shape.scaleGeometry(sx, sy, anchorX, anchorY, sizeScale);
+    this.onChange();
+  }
+
+  // -------------------------------------------------------------------------
+  // Трансформация линии (КОМПАС-3D): конец — продление, середина — перемещение
+  // -------------------------------------------------------------------------
+  startLineDrag(shape, handleName, world) {
+    this.lineDragging = {
+      shape,
+      handle: handleName,
+      json: shape.toJSON(),
+      center: shape.getCenter(),
+      startWorld: { x: world.x, y: world.y },
+    };
+    this.setCursor(handleName === 'mid' ? 'move' : 'crosshair');
+  }
+
+  updateLineDrag(world, shiftKey) {
+    const state = this.lineDragging;
+    if (!state) return;
+    const shape = state.shape;
+    // Откат к исходному состоянию — все вычисления от исходной геометрии
+    shape.loadFromJSON(state.json);
+
+    if (state.handle === 'mid') {
+      // Середина — перемещение всей линии с магнитными привязками
+      const dx = world.x - state.startWorld.x;
+      const dy = world.y - state.startWorld.y;
+      this.applyLineMove(shape, state, dx, dy);
+      this.onChange();
+      return;
+    }
+
+    // Конец линии — продление/изменение направления.
+    // Неподвижный конец — якорь, перетаскиваемый следует за курсором точно.
+    const anchor = state.handle === 'p1'
+      ? { x: shape.x2, y: shape.y2 }
+      : { x: shape.x1, y: shape.y1 };
+
+    // Привязка перетаскиваемого конца (мировые координаты)
+    const snapped = this.snap({ x: world.x, y: world.y }, [shape.id]);
+    // Перевод в локальные координаты линии (учёт поворота)
+    const local = shape.toLocal(snapped.x, snapped.y, state.center);
+    let px = local.x;
+    let py = local.y;
+
+    // Shift — орт по горизонтали/вертикали относительно неподвижного конца
+    if (shiftKey) {
+      if (Math.abs(px - anchor.x) >= Math.abs(py - anchor.y)) py = anchor.y;
+      else px = anchor.x;
+    }
+
+    shape.setEndpoint(state.handle, px, py);
+    this.onChange();
+  }
+
+  // Перемещение линии с магнитной привязкой snap-точек к статичным объектам
+  applyLineMove(shape, state, dx, dy) {
+    const snapPts = shape.getSnapPoints ? shape.getSnapPoints() : [];
+    const dragSnapPoints = snapPts.map((p) => ({ x: p.x + dx, y: p.y + dy, type: p.type }));
+    const allShapes = this.deps.layerManager.getAllShapes();
+    const staticShapes = allShapes.filter((s) => s.id !== shape.id);
+    const res = this.deps.snapper.snapDrag(
+      dragSnapPoints, staticShapes, [shape.id], this.scale, null
+    );
+    if (res.snapped) {
+      dx += res.dx;
+      dy += res.dy;
+      this.renderer.setSnapPoint({ x: shape.x + dx, y: shape.y + dy, snapped: true, type: res.type });
+    } else {
+      this.renderer.setSnapPoint(null);
+    }
+    shape.move(dx, dy);
+  }
+
+  startRotate(shape, world) {
+    const center = shape.getCenter();
+    this.rotating = {
+      shape,
+      center,
+      startAngle: Math.atan2(world.y - center.y, world.x - center.x),
+      startRotation: shape.rotation,
+    };
+    this.setCursor('grabbing');
+  }
+
+  updateRotate(world, shiftKey) {
+    const state = this.rotating;
+    if (!state) return;
+    const { shape, center, startAngle, startRotation } = state;
+    const angle = Math.atan2(world.y - center.y, world.x - center.x);
+    let deg = startRotation + ((angle - startAngle) * 180) / Math.PI;
+    if (shiftKey) {
+      // Shift — свободный поворот без шага
+      shape.rotation = deg;
+    } else {
+      // По умолчанию шаг 5°
+      deg = Math.round(deg / 5) * 5;
+      shape.rotation = deg;
+    }
+    this.onChange();
+  }
+
+  // -------------------------------------------------------------------------
+  // Перемещение префикса
+  // -------------------------------------------------------------------------
+  startPrefixDrag(shape, world) {
+    const pos = shape.getPrefixPosition();
+    this.prefixDragging = {
+      shape,
+      startWorld: { x: world.x, y: world.y },
+      startPrefixX: pos.x,
+      startPrefixY: pos.y,
+    };
+    this.setCursor('grabbing');
+  }
+
+  updatePrefixDrag(world) {
+    const state = this.prefixDragging;
+    if (!state) return;
+    const { shape, startWorld, startPrefixX, startPrefixY } = state;
+    // Мировая позиция префикса = начальная + дельта мыши (без поворота)
+    const newPx = startPrefixX + (world.x - startWorld.x);
+    const newPy = startPrefixY + (world.y - startWorld.y);
+    const def = shape.getDef();
+    const baseY = def ? def.labelY : 20;
+    // Вычисляем новый оффсет относительно позиции компонента
+    shape.prefixOffsetX = newPx - shape.x;
+    shape.prefixOffsetY = newPy - shape.y - baseY;
+    this.onChange();
+  }
+
+  // -------------------------------------------------------------------------
+  // Перемещение подписи вывода
+  // -------------------------------------------------------------------------
+  startPinLabelDrag(shape, pinName, world) {
+    const offset = shape.getPinLabelOffset(pinName);
+    this.pinLabelDragging = {
+      shape,
+      pinName: String(pinName),
+      startWorld: { x: world.x, y: world.y },
+      startOffset: { x: offset.x, y: offset.y },
+    };
+    this.setCursor('grabbing');
+  }
+
+  updatePinLabelDrag(world) {
+    const state = this.pinLabelDragging;
+    if (!state) return;
+    const { shape, pinName, startWorld, startOffset } = state;
+    // Смещение подписи задаётся в мировых осях, поворот не учитывается
+    const dx = world.x - startWorld.x;
+    const dy = world.y - startWorld.y;
+    if (!shape.pinLabelOffsets) shape.pinLabelOffsets = {};
+    shape.pinLabelOffsets[pinName] = {
+      x: startOffset.x + dx,
+      y: startOffset.y + dy,
+    };
+    this.onChange();
+  }
+
+  // -------------------------------------------------------------------------
+  // Точки изгиба (waypoints)
+  // -------------------------------------------------------------------------
+  startWaypointDrag(shape, waypointIndex, world) {
+    const wp = shape.waypoints[waypointIndex];
+    const anchors = typeof shape.getAnchorPoints === 'function' ? shape.getAnchorPoints() : [];
+    // Соседние опорные точки (до и после перетаскиваемой вершины)
+    const prev = anchors[waypointIndex] || null;
+    const next = anchors[waypointIndex + 2] || null;
+    this.waypointDragging = {
+      shape,
+      waypointIndex,
+      startWorld: { x: world.x, y: world.y },
+      startWpX: wp.x,
+      startWpY: wp.y,
+      prev,
+      next,
+    };
+    // Подсвечиваем перетаскиваемую точку
+    this.deps.onWaypointDrag?.(shape.id, waypointIndex);
+    this.setCursor('grabbing');
+  }
+
+  // Перетаскивание точки изгиба с полноценными привязками:
+  // терминалы → провода → сетка/точки объектов → выравнивание с соседями
+  updateWaypointDrag(world) {
+    const state = this.waypointDragging;
+    if (!state) return;
+    const { shape, waypointIndex, startWorld, startWpX, startWpY, prev, next } = state;
+    const target = {
+      x: startWpX + (world.x - startWorld.x),
+      y: startWpY + (world.y - startWorld.y),
+    };
+
+    let snap = null;
+
+    // 1) Терминал компонента
+    const terminal = this.findTerminalAt(target);
+    if (terminal) {
+      snap = { x: terminal.pos.x, y: terminal.pos.y, type: 'terminal' };
+    }
+
+    // 2) Точка на существующем проводе (кроме собственного)
+    if (!snap) {
+      const wireHit = this.findWireAttachment(target, [shape.id]);
+      if (wireHit) {
+        snap = { x: wireHit.point.x, y: wireHit.point.y, type: 'wire' };
+      }
+    }
+
+    // 3) Характерные точки объектов (концы, середины, центры, пересечения)
+    if (!snap) {
+      const s = this.deps.snapper.snap(target.x, target.y, [shape.id], this.scale);
+      if (s.snapped && s.type !== 'grid') snap = { x: s.x, y: s.y, type: s.type };
+    }
+
+    let x = snap ? snap.x : target.x;
+    let y = snap ? snap.y : target.y;
+
+    // 4) Привязка к сетке — всегда, как при перетаскивании компонента.
+    //    Пока привязка к сетке включена, вершина «магнитится» к её узлам.
+    if (!snap) {
+      const opts = this.deps.snapper.options ? this.deps.snapper.options() : {};
+      if (opts.snapToGrid !== false) {
+        const step = this.deps.getGridStep ? this.deps.getGridStep() : (opts.gridStep || 50);
+        if (step > 0) {
+          x = Math.round(x / step) * step;
+          y = Math.round(y / step) * step;
+        }
+      }
+    }
+
+    // 5) Магнит к линиям соседних опорных точек — сохраняет прямой сегмент
+    if (!snap) {
+      const tol = 8 / this.scale;
+      let bestX = null;
+      let bestY = null;
+      let bestDx = Infinity;
+      let bestDy = Infinity;
+      for (const c of [prev, next]) {
+        if (!c) continue;
+        const dx = Math.abs(x - c.x);
+        if (dx <= tol && dx < bestDx) { bestDx = dx; bestX = c.x; }
+        const dy = Math.abs(y - c.y);
+        if (dy <= tol && dy < bestDy) { bestDy = dy; bestY = c.y; }
+      }
+      if (bestX !== null) x = bestX;
+      if (bestY !== null) y = bestY;
+    }
+
+    shape.waypoints[waypointIndex] = {
+      ...shape.waypoints[waypointIndex],
+      x,
+      y,
+    };
+
+    // Визуализация привязки
+    this.renderer.setSnapPoint(snap ? { x, y, snapped: true, type: snap.type } : null);
+    this.onChange();
+  }
+
+  // Добавление точки изгиба в месте клика (по ближайшему сегменту маршрута)
+  addWaypointOnWire(wire, world) {
+    if (!wire || wire.type !== 'wire') return false;
+    const seg = wire.findSegmentAt(world.x, world.y, 12 / this.scale);
+    if (!seg) return false;
+    this.deps.onBeforeChange?.();
+    const added = wire.insertWaypointOnSegment(seg.index, seg.point);
+    if (added) this.setSelection([wire]);
+    this.onChange();
+    return added;
+  }
+
+  removeWaypointOnWire(wire, waypointIndex) {
+    if (!wire || wire.type !== 'wire') return false;
+    this.deps.onBeforeChange?.();
+    const removed = wire.removeWaypoint(waypointIndex);
+    if (removed) this.onChange();
+    return removed;
+  }
+
+  // Подвыделение точки изгиба
+  setWaypointSubSelected(shapeId, waypointIndex) {
+    if (shapeId == null) {
+      this.waypointSubSelected = null;
+      this.renderer.setWaypointHighlight(null);
+    } else {
+      this.waypointSubSelected = { shapeId, waypointIndex };
+      this.renderer.setWaypointHighlight({ shapeId, waypointIndex });
+    }
+    this.onChange();
+  }
+
+  clearWaypointSubSelection() {
+    this.waypointSubSelected = null;
+    this.renderer.setWaypointHighlight(null);
+    this.onChange();
+  }
+
+  getWaypointSubSelected() {
+    return this.waypointSubSelected;
+  }
+
+  rotateSelection(deltaDeg = 90) {
+    const selected = this.getSelected().filter((s) => !this.deps.layerManager.isShapeLocked(s));
+    if (!selected.length) return;
+    this.deps.onBeforeChange?.();
+    for (const shape of selected) {
+      shape.rotation = ((shape.rotation || 0) + deltaDeg) % 360;
+    }
+    this.onChange();
+  }
+
+  // -------------------------------------------------------------------------
+  // Прокладка проводов — ортогональная трассировка (как в КОМПАС-Электрик)
+  // -------------------------------------------------------------------------
+  // Черновик провода:
+  //   startRef   — начало (терминал или свободная точка)
+  //   startPoint — координаты начала
+  //   points     — зафиксированные кликами вершины
+  //   preferVertical — приоритет направления следующего сегмента
+  //   hover      — текущая привязка курсора (терминал/провод/сетка)
+  // -------------------------------------------------------------------------
+
+  startWireDraftFromTerminal(terminal) {
+    const ref = { shapeId: terminal.shape.id, terminal: terminal.index };
+    const point = terminal.pos || this.terminalPosition(ref);
+    if (!point) return;
+    this.startWireDraft(ref, point, { kind: 'terminal' });
+  }
+
+  startWireDraft(ref, point, extra = {}) {
+    if (!ref || !point) return;
+    this.wireDraft = {
+      startRef: ref,
+      startPoint: { x: point.x, y: point.y },
+      points: [],
+      preferVertical: null,
+      hover: extra,
+    };
+    this.renderer.setWirePreview({
+      points: [{ x: point.x, y: point.y }],
+      committed: 0,
+      cursor: { x: point.x, y: point.y },
+      snapKind: extra.kind || null,
+      commitPoints: [],
+    });
+    this.setCursor('crosshair');
+    this.onChange();
+  }
+
+  lastDraftPoint() {
+    const draft = this.wireDraft;
+    if (!draft) return null;
+    if (draft.points.length) return draft.points[draft.points.length - 1];
+    return draft.startPoint;
+  }
+
+  // Точка привязки под курсором для прокладки провода
+  resolveWireAnchor(world) {
+    const terminal = this.findTerminalAt(world);
+    if (terminal) {
+      return {
+        kind: 'terminal',
+        point: { x: terminal.pos.x, y: terminal.pos.y },
+        ref: { shapeId: terminal.shape.id, terminal: terminal.index },
+        terminal,
+      };
+    }
+    const wireHit = this.findWireAttachment(world);
+    if (wireHit) {
+      return {
+        kind: 'wire',
+        point: { x: wireHit.point.x, y: wireHit.point.y },
+        ref: { x: wireHit.point.x, y: wireHit.point.y },
+        wireHit,
+      };
+    }
+    const snapped = this.snap(world);
+    return {
+      kind: snapped.snapped ? snapped.type || 'grid' : null,
+      point: { x: snapped.x, y: snapped.y },
+      ref: { x: snapped.x, y: snapped.y },
+    };
+  }
+
+  // Ближайшая точка на существующем проводе (для Т-образных соединений)
+  findWireAttachment(world, excludeIds = []) {
+    const tolerance = 8 / this.scale;
+    const excluded = new Set(excludeIds || []);
+    const shapes = this.deps.layerManager.getInteractiveShapes();
+    let best = null;
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const shape = shapes[i];
+      if (shape.type !== 'wire' || excluded.has(shape.id)) continue;
+      if (typeof shape.findSegmentAt !== 'function') continue;
+      const seg = shape.findSegmentAt(world.x, world.y, tolerance);
+      if (seg && (!best || seg.dist < best.dist)) {
+        best = { wire: shape, segIndex: seg.index, point: seg.point, dist: seg.dist };
+      }
+    }
+    return best;
+  }
+
+  // Маршрут черновика: начало → зафиксированные точки → курсор
+  buildDraftRoute(cursorPoint, preferVertical) {
+    const draft = this.wireDraft;
+    if (!draft) return [];
+    const anchors = [{ x: draft.startPoint.x, y: draft.startPoint.y }];
+    for (const p of draft.points) {
+      anchors.push({ x: p.x, y: p.y, preferVertical: p.preferVertical ?? null });
+    }
+    anchors.push({ x: cursorPoint.x, y: cursorPoint.y, preferVertical: preferVertical ?? null });
+    return buildOrthogonalRoute(anchors);
+  }
+
+  updateWirePreview(world, shiftKey) {
+    const draft = this.wireDraft;
+    if (!draft) return;
+    const anchor = this.resolveWireAnchor(world);
+
+    // Приоритет направления: пользовательский toggle, Shift меняет автовыбор
+    let prefer = draft.preferVertical;
+    if (shiftKey) {
+      if (prefer === null) prefer = false;
+      else if (prefer === false) prefer = true;
+    }
+
+    const points = this.buildDraftRoute(anchor.point, prefer);
+    this.renderer.setWirePreview({
+      points,
+      committed: draft.points.length,
+      cursor: anchor.point,
+      snapKind: anchor.kind,
+      commitPoints: draft.points.map((p) => ({ x: p.x, y: p.y })),
+    });
+  }
+
+  // Переключение приоритета направления (пробел / Shift)
+  toggleWireOrientation() {
+    if (!this.wireDraft) return;
+    const current = this.wireDraft.preferVertical;
+    this.wireDraft.preferVertical = current === null ? false : current === false ? true : null;
+    this.onChange();
+  }
+
+  handleWireClick(world, e) {
+    // Начало прокладки
+    if (!this.wireDraft) {
+      const anchor = this.resolveWireAnchor(world);
+      this.startWireDraft(anchor.ref, anchor.point, { kind: anchor.kind });
+      return;
+    }
+
+    const draft = this.wireDraft;
+
+    // Клик по терминалу — завершение провода
+    const terminal = this.findTerminalAt(world);
+    if (terminal) {
+      const ref = { shapeId: terminal.shape.id, terminal: terminal.index };
+      this.finishWireDraft(ref, terminal.pos);
+      return;
+    }
+
+    // Клик по существующему проводу — завершение с созданием узла
+    const wireHit = this.findWireAttachment(world);
+    if (wireHit) {
+      this.finishWireDraft(
+        { x: wireHit.point.x, y: wireHit.point.y },
+        wireHit.point,
+        wireHit
+      );
+      return;
+    }
+
+    // Иначе — фиксация точки изгиба
+    const snapped = this.snap(world);
+    const point = { x: snapped.x, y: snapped.y };
+    const last = this.lastDraftPoint();
+    if (last && Math.hypot(last.x - point.x, last.y - point.y) < 1 / this.scale) return;
+
+    let prefer = draft.preferVertical;
+    if (e && e.shiftKey && prefer === null) prefer = false;
+
+    draft.points.push({ x: point.x, y: point.y, preferVertical: prefer });
+    draft.preferVertical = null;
+    this.onChange();
+  }
+
+  finishWireDraft(refB, pointB, wireHit = null) {
+    const draft = this.wireDraft;
+    if (!draft || !refB) return;
+    this.wireDraft = null;
+    this.renderer.setWirePreview(null);
+    this.setCursor('default');
+
+    const startPoint = draft.startPoint;
+    const endPoint = pointB || this.refPoint(refB);
+    if (startPoint && endPoint) {
+      const dist = Math.hypot(startPoint.x - endPoint.x, startPoint.y - endPoint.y);
+      // Клик по той же точке без промежуточных вершин — отмена
+      if (dist < 1 / this.scale && draft.points.length === 0) {
+        this.onChange();
+        return;
+      }
+    }
+
+    const waypoints = draft.points.map((p) => ({
+      x: p.x,
+      y: p.y,
+      preferVertical: p.preferVertical ?? null,
+    }));
+
+    this.deps.createWire?.(draft.startRef, refB, waypoints, wireHit);
+    this.onChange();
+  }
+
+  cancelWire() {
+    if (!this.wireDraft) return;
+    this.wireDraft = null;
+    this.renderer.setWirePreview(null);
+    this.setCursor('default');
+    this.onChange();
+  }
+
+  // Завершение прокладки по Enter — в последней зафиксированной точке
+  finishWireDraftFree() {
+    const draft = this.wireDraft;
+    if (!draft) return;
+    if (draft.points.length === 0) {
+      this.cancelWire();
+      return;
+    }
+    const last = this.lastDraftPoint();
+    if (!last) {
+      this.cancelWire();
+      return;
+    }
+    this.finishWireDraft({ x: last.x, y: last.y }, { x: last.x, y: last.y });
+  }
+
+  // Совместимость со старым API
+  startWire(ref) {
+    const point = this.refPoint(ref);
+    if (point) this.startWireDraft(ref, point);
+  }
+
+  finishWireWith(ref) {
+    this.finishWireDraft(ref, this.refPoint(ref));
+  }
+
+  handleWireTerminal(terminal) {
+    if (this.wireDraft) {
+      this.finishWireDraft(
+        { shapeId: terminal.shape.id, terminal: terminal.index },
+        terminal.pos
+      );
+    } else {
+      this.startWireDraftFromTerminal(terminal);
+    }
+  }
+
+  makeWireRef(world) {
+    return this.resolveWireAnchor(world).ref;
+  }
+
+  findWireAt(world) {
+    const tolerance = 6 / this.scale;
+    const shapes = this.deps.layerManager.getInteractiveShapes();
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const shape = shapes[i];
+      if (shape.type === 'wire' && shape.hitTest(world.x, world.y, tolerance)) {
+        return shape;
+      }
+    }
+    return null;
+  }
+
+  // -------------------------------------------------------------------------
+  // Рисование
+  // -------------------------------------------------------------------------
+  handleDrawDown(e, world) {
+    const tool = this.options.tool.value;
+
+    if (tool === 'text') {
+      const snapped = this.snap(world);
+      this.deps.requestText?.(snapped, (text) => {
+        if (!text) return;
+        const shape = new TextShape({
+          x: snapped.x,
+          y: snapped.y,
+          text,
+          fontSize: this.options.fontSize.value,
+          stroke: this.options.currentStroke.value,
+        });
+        this.commitShape(shape);
+      });
+      return;
+    }
+
+    if (tool === 'line') {
+      const point = this.snap(world);
+      if (!this.pendingLineStart) {
+        this.pendingLineStart = point;
+        this.onChange();
+        return;
+      }
+      let end = point;
+      if (e.shiftKey) end = this.constrainLine(this.pendingLineStart, point);
+      const start = this.pendingLineStart;
+      this.pendingLineStart = null;
+      this.renderer.setPreviewShape(null);
+      if (Math.hypot(end.x - start.x, end.y - start.y) < 2 / this.scale) {
+        this.onChange();
+        return;
+      }
+      this.commitShape(new LineShape({ x1: start.x, y1: start.y, x2: end.x, y2: end.y, ...this.style() }));
+      return;
+    }
+
+    if (tool === 'polyline') {
+      const point = this.snap(world);
+      if (!this.polylinePoints) {
+        this.polylinePoints = [point];
+        this.onChange();
+        return;
+      }
+      const first = this.polylinePoints[0];
+      if (this.polylinePoints.length >= 3 &&
+        Math.hypot(first.x - point.x, first.y - point.y) < 8 / this.scale) {
+        this.finishPolyline(true);
+        return;
+      }
+      this.polylinePoints.push(point);
+      this.onChange();
+      return;
+    }
+
+    const point = this.snap(world);
+    this.drawing = {
+      tool,
+      start: point,
+      current: point,
+      points: tool === 'freehand' ? [{ x: world.x, y: world.y }] : [],
+    };
+    this.updateDrawingPreview(world, e.shiftKey);
+  }
+
+  updateDrawingPreview(world, shiftKey) {
+    const tool = this.options.tool.value;
+    let preview = null;
+
+    if (tool === 'line' && this.pendingLineStart) {
+      let end = this.snap(world);
+      if (shiftKey) end = this.constrainLine(this.pendingLineStart, end);
+      preview = new LineShape({
+        id: -1,
+        x1: this.pendingLineStart.x,
+        y1: this.pendingLineStart.y,
+        x2: end.x,
+        y2: end.y,
+        ...this.style(),
+      });
+    } else if (tool === 'polyline' && this.polylinePoints) {
+      const end = this.snap(world);
+      const points = [...this.polylinePoints, end];
+      preview = new PolylineShape({ id: -1, points, ...this.style() });
+    } else if (this.drawing) {
+      const d = this.drawing;
+      let current = this.snap(world);
+
+      if (tool === 'rect') {
+        if (shiftKey) current = this.constrainSquare(d.start, current);
+        d.current = current;
+        preview = this.makeRect(d.start, current, -1);
+      } else if (tool === 'circle') {
+        d.current = current;
+        preview = this.makeCircle(d.start, current, -1);
+      } else if (tool === 'ellipse') {
+        if (shiftKey) current = this.constrainSquare(d.start, current);
+        d.current = current;
+        preview = this.makeEllipse(d.start, current, -1);
+      } else if (tool === 'freehand') {
+        const last = d.points[d.points.length - 1];
+        if (Math.hypot(world.x - last.x, world.y - last.y) > 2 / this.scale) {
+          d.points.push({ x: world.x, y: world.y });
+        }
+        d.current = { x: world.x, y: world.y };
+        preview = new FreehandShape({ id: -1, points: d.points, ...this.style() });
+      }
+    }
+
+    this.renderer.setPreviewShape(preview);
+    this.onChange();
+  }
+
+  finishDrawing() {
+    const d = this.drawing;
+    this.drawing = null;
+    this.renderer.setPreviewShape(null);
+    if (!d) return;
+
+    const tool = d.tool;
+    if (tool === 'freehand') {
+      if (d.points.length >= 2) {
+        this.commitShape(new FreehandShape({ points: d.points, ...this.style() }));
+      }
+      return;
+    }
+
+    const dist = Math.hypot(d.current.x - d.start.x, d.current.y - d.start.y);
+    if (dist < 3 / this.scale) {
+      this.onChange();
+      return;
+    }
+
+    if (tool === 'rect') {
+      this.commitShape(this.makeRect(d.start, d.current));
+    } else if (tool === 'circle') {
+      this.commitShape(this.makeCircle(d.start, d.current));
+    } else if (tool === 'ellipse') {
+      this.commitShape(this.makeEllipse(d.start, d.current));
+    }
+  }
+
+  finishPolyline(close = false) {
+    if (!this.polylinePoints || this.polylinePoints.length < 2) {
+      this.polylinePoints = null;
+      this.renderer.setPreviewShape(null);
+      this.onChange();
+      return;
+    }
+    const points = [...this.polylinePoints];
+    this.polylinePoints = null;
+    this.renderer.setPreviewShape(null);
+    this.commitShape(new PolylineShape({ points, closed: close, ...this.style() }));
+  }
+
+  // -------------------------------------------------------------------------
+  // Создание фигур
+  // -------------------------------------------------------------------------
+  makeRect(a, b, id = undefined) {
+    const x = Math.min(a.x, b.x);
+    const y = Math.min(a.y, b.y);
+    return new RectangleShape({
+      ...(id !== undefined ? { id } : {}),
+      x,
+      y,
+      width: Math.abs(b.x - a.x),
+      height: Math.abs(b.y - a.y),
+      ...this.style(),
+    });
+  }
+
+  makeCircle(center, edge, id = undefined) {
+    return new CircleShape({
+      ...(id !== undefined ? { id } : {}),
+      x: center.x,
+      y: center.y,
+      radius: Math.hypot(edge.x - center.x, edge.y - center.y),
+      ...this.style(),
+    });
+  }
+
+  makeEllipse(center, edge, id = undefined) {
+    return new EllipseShape({
+      ...(id !== undefined ? { id } : {}),
+      x: center.x,
+      y: center.y,
+      rx: Math.abs(edge.x - center.x),
+      ry: Math.abs(edge.y - center.y),
+      ...this.style(),
+    });
+  }
+
+  commitShape(shape) {
+    this.deps.onBeforeChange?.();
+    const added = this.deps.layerManager.addShape(shape);
+    if (!added) {
+      this.deps.notify?.('Слой заблокирован', 'warning');
+      this.onChange();
+      return;
+    }
+    this.onChange();
+    this.setSelection([shape]);
+  }
+
+  // -------------------------------------------------------------------------
+  // Ограничения Shift
+  // -------------------------------------------------------------------------
+  constrainLine(start, end) {
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const angle = Math.atan2(dy, dx);
+    const step = Math.PI / 4;
+    const snapped = Math.round(angle / step) * step;
+    const len = Math.hypot(dx, dy);
+    return {
+      x: start.x + Math.cos(snapped) * len,
+      y: start.y + Math.sin(snapped) * len,
+    };
+  }
+
+  constrainSquare(start, end) {
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const size = Math.max(Math.abs(dx), Math.abs(dy));
+    return {
+      x: start.x + Math.sign(dx || 1) * size,
+      y: start.y + Math.sign(dy || 1) * size,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Отмена текущего действия
+  // -------------------------------------------------------------------------
+  cancel() {
+    this.drawing = null;
+    this.pendingLineStart = null;
+    this.polylinePoints = null;
+    this.wireDraft = null;
+    this.pendingComponentType = null;
+    this.resizing = null;
+    this.lineDragging = null;
+    this.rotating = null;
+    this.prefixDragging = null;
+    this.pinLabelDragging = null;
+    this.wireLabelDragging = null;
+    this.waypointDragging = null;
+    this.dragSnapOffset = null;
+    this.dragSnapType = null;
+    this.dragging = false;
+    this.dragItems = [];
+    this.dragIds = [];
+    this.selecting = false;
+    this.selectionStartClient = null;
+    this.renderer.setPreviewShape(null);
+    this.renderer.setWirePreview(null);
+    this.renderer.setGhost(null);
+    this.renderer.setSnapPoint(null);
+    this.renderer.endSelectionRect();
+    this.setCursor('default');
+    this.onChange();
+  }
+
+  // Утилита для внешнего кода (дублирование через Ctrl+D и т.п.)
+  static nextId() {
+    return getNextShapeId();
   }
 }
