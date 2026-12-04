@@ -1,5 +1,5 @@
 // ============================================================================
-// SymbolEditorCanvas.js — холст редактора УГО (Canvas 2D)
+// UgoEditorCanvas.js — холст редактора УГО (Canvas 2D)
 //  • бесконечный холст, масштаб/панорамирование, Retina
 //  • адаптивная сетка, привязки к сетке и объектам
 //  • рисование примитивов и выводов
@@ -9,17 +9,17 @@
 
 import { drawComponentElements } from './ComponentLibrary.js';
 import {
-  SymbolDocument,
+  UgoDocument,
   getElementBounds,
   getElementCenter,
   getElementAABB,
   rotatePoint,
   translateElement,
   setElementCenter,
-  makeSymbolId,
+  makeUgoId,
   clampNumber,
   toFiniteNumber,
-} from './SymbolDocument.js';
+} from './UgoDocument.js';
 
 const MIN_SCALE = 0.05;
 const MAX_SCALE = 20;
@@ -66,11 +66,11 @@ function cloneJSON(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-export class SymbolEditorCanvas {
+export class UgoEditorCanvas {
   constructor(host, options = {}) {
     this.host = host;
     this.options = options;
-    this.doc = options.document || new SymbolDocument();
+    this.doc = options.document || new UgoDocument();
     this.dark = !!options.dark;
 
     this.canvas = document.createElement('canvas');
@@ -169,7 +169,7 @@ export class SymbolEditorCanvas {
   }
 
   setDocument(doc) {
-    this.doc = doc || new SymbolDocument();
+    this.doc = doc || new UgoDocument();
     this.selection = { elements: new Set(), pins: new Set() };
     this.pending = null;
     this.temp = null;
@@ -1070,7 +1070,7 @@ export class SymbolEditorCanvas {
     const valid = this.isTempValid(el);
     if (valid) {
       this.beginEdit();
-      const created = { ...el, _id: makeSymbolId('el') };
+      const created = { ...el, _id: makeUgoId('el') };
       delete created._temp;
       this.doc.elements.push(created);
       this.selection.elements = new Set([created._id]);
@@ -1189,7 +1189,7 @@ export class SymbolEditorCanvas {
           rotation: 0,
           strokeWidth: 2,
           lineType: 'solid',
-          _id: makeSymbolId('el'),
+          _id: makeUgoId('el'),
         };
         this.doc.elements.push(el);
         this.selection.elements = new Set([el._id]);
@@ -1229,7 +1229,7 @@ export class SymbolEditorCanvas {
         rotation: 0,
         strokeWidth: 2,
         lineType: 'solid',
-        _id: makeSymbolId('el'),
+        _id: makeUgoId('el'),
       };
       this.doc.elements.push(el);
       this.selection.elements = new Set([el._id]);
@@ -1849,7 +1849,7 @@ export class SymbolEditorCanvas {
     const created = [];
     for (const raw of this.clipboard) {
       const el = cloneJSON(raw);
-      el._id = makeSymbolId('el');
+      el._id = makeUgoId('el');
       translateElement(el, offset, offset);
       this.doc.elements.push(el);
       created.push(el._id);

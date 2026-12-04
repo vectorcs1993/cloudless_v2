@@ -68,25 +68,25 @@
 
           <!-- Метаданные -->
           <div class="prop-section">
-            <div class="prop-title">Символ</div>
-            <PanelInput dense outlined :dark="dark" label="Название" :model-value="metaView.name"
+            <div class="prop-title">УГО</div>
+            <PanelInput dense outlined :dark="dark" label="Название" :model-value="ugoMeta.name"
               @focus="beginFieldEdit" @blur="endFieldEdit"
               @update:model-value="(v) => setMeta('name', v)" />
-            <PanelSelect dense outlined :dark="dark" label="Категория" :model-value="metaView.cat"
+            <PanelSelect dense outlined :dark="dark" label="Категория" :model-value="ugoMeta.cat"
               :options="catOptions" emit-value map-options
               @update:model-value="(v) => setMetaDiscrete('cat', v)" />
             <div class="prop-row">
-              <PanelInput dense outlined :dark="dark" type="number" label="labelX" :model-value="metaView.labelX"
+              <PanelInput dense outlined :dark="dark" type="number" label="labelX" :model-value="ugoMeta.labelX"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setMetaNumber('labelX', v)" />
-              <PanelInput dense outlined :dark="dark" type="number" label="labelY" :model-value="metaView.labelY"
+              <PanelInput dense outlined :dark="dark" type="number" label="labelY" :model-value="ugoMeta.labelY"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setMetaNumber('labelY', v)" />
               <q-btn flat dense round size="sm" icon="visibility" :color="showBcoLabel ? 'primary' : undefined"
                 @click="showBcoLabel = !showBcoLabel; controllerRef?.setShowBcoLabel(showBcoLabel)">
                 <q-tooltip>Показать БЦО на холсте</q-tooltip>
               </q-btn>
-              <div class="prop-mono prop-mono--inline">sym: {{ metaView.symbolId || '—' }}</div>
+              <div class="prop-mono prop-mono--inline">код: {{ ugoMeta.ugoCode || '—' }}</div>
             </div>
           </div>
 
@@ -94,18 +94,18 @@
           <div class="prop-section">
             <div class="prop-title">Границы символа (vb)</div>
             <div class="prop-row">
-              <PanelSelect dense outlined :dark="dark" label="Режим" :model-value="vbView.mode"
+              <PanelSelect dense outlined :dark="dark" label="Режим" :model-value="viewBoxView.mode"
                 :options="vbModeOptions" emit-value map-options
                 @update:model-value="setVbMode" />
               <PanelButton label="Авто" @click="autoVb" />
             </div>
-            <div v-if="vbView.mode === 'manual'" class="prop-grid prop-grid--2">
+            <div v-if="viewBoxView.mode === 'manual'" class="prop-grid prop-grid--2">
               <PanelInput v-for="f in ['x', 'y', 'w', 'h']" :key="f" dense outlined :dark="dark" type="number" :label="f.toUpperCase()"
-                :model-value="vbView.vb[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
+                :model-value="viewBoxView.vb[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setVbNumber(f, v)" />
             </div>
             <div v-else class="prop-mono">
-              x {{ vbView.vb.x }} · y {{ vbView.vb.y }} · w {{ vbView.vb.w }} · h {{ vbView.vb.h }}
+              x {{ viewBoxView.vb.x }} · y {{ viewBoxView.vb.y }} · w {{ viewBoxView.vb.w }} · h {{ viewBoxView.vb.h }}
             </div>
           </div>
 
@@ -168,105 +168,105 @@
           </div>
 
           <!-- Свойства примитива -->
-          <div v-if="selectedElement" class="prop-section">
-            <div class="prop-title">Примитив: {{ typeLabel(selectedElement.type) }}</div>
+          <div v-if="selectedPrimitive" class="prop-section">
+            <div class="prop-title">Примитив: {{ primitiveTypeLabel(selectedPrimitive.type) }}</div>
             <div class="prop-row">
-              <PanelInput dense outlined :dark="dark" type="number" label="Поворот°" :model-value="selectedElement.rotation || 0"
+              <PanelInput dense outlined :dark="dark" type="number" label="Поворот°" :model-value="selectedPrimitive.rotation || 0"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setElNumber('rotation', v)" />
-              <PanelInput dense outlined :dark="dark" type="number" label="Толщина" :model-value="selectedElement.strokeWidth ?? 2"
+                @update:model-value="(v) => setPrimitiveNumber('rotation', v)" />
+              <PanelInput dense outlined :dark="dark" type="number" label="Толщина" :model-value="selectedPrimitive.strokeWidth ?? 2"
                 min="0.5" step="0.5" @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setElNumber('strokeWidth', v)" />
-              <PanelSelect dense outlined :dark="dark" label="Тип линии" :model-value="selectedElement.lineType || 'solid'"
+                @update:model-value="(v) => setPrimitiveNumber('strokeWidth', v)" />
+              <PanelSelect dense outlined :dark="dark" label="Тип линии" :model-value="selectedPrimitive.lineType || 'solid'"
                 :options="LINE_TYPE_OPTIONS" emit-value map-options
-                @update:model-value="(v) => setElFlag('lineType', v)" />
+                @update:model-value="(v) => setPrimitiveFlag('lineType', v)" />
               <PanelButton icon="flip_to_front" label="Вперёд" @click="controller?.bringSelectionToFront()" />
               <PanelButton icon="flip_to_back" label="Назад" @click="controller?.sendSelectionToBack()" />
             </div>
 
-            <div v-if="selectedElement.type === 'line'" class="prop-grid prop-grid--4">
+            <div v-if="selectedPrimitive.type === 'line'" class="prop-grid prop-grid--4">
               <PanelInput v-for="f in ['x1', 'y1', 'x2', 'y2']" :key="f" dense outlined :dark="dark" type="number" :label="f.toUpperCase()"
-                :model-value="selectedElement[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setElNumber(f, v)" />
+                :model-value="selectedPrimitive[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
+                @update:model-value="(v) => setPrimitiveNumber(f, v)" />
             </div>
 
-            <div v-else-if="selectedElement.type === 'rect'" class="prop-grid prop-grid--4">
+            <div v-else-if="selectedPrimitive.type === 'rect'" class="prop-grid prop-grid--4">
               <PanelInput v-for="f in ['x', 'y', 'w', 'h']" :key="f" dense outlined :dark="dark" type="number" :label="f.toUpperCase()"
-                :model-value="selectedElement[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setElNumber(f, v)" />
-              <PanelInput dense outlined :dark="dark" type="number" label="RX" :model-value="selectedElement.rx"
+                :model-value="selectedPrimitive[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
+                @update:model-value="(v) => setPrimitiveNumber(f, v)" />
+              <PanelInput dense outlined :dark="dark" type="number" label="RX" :model-value="selectedPrimitive.rx"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setElNumber('rx', v)" />
-              <q-toggle dense :dark="dark" label="Заливка" :model-value="!!selectedElement.filled"
-                @update:model-value="(v) => setElFlag('filled', v)" />
+                @update:model-value="(v) => setPrimitiveNumber('rx', v)" />
+              <q-toggle dense :dark="dark" label="Заливка" :model-value="!!selectedPrimitive.filled"
+                @update:model-value="(v) => setPrimitiveFlag('filled', v)" />
             </div>
 
-            <div v-else-if="selectedElement.type === 'circle'" class="prop-grid prop-grid--4">
+            <div v-else-if="selectedPrimitive.type === 'circle'" class="prop-grid prop-grid--4">
               <PanelInput v-for="f in ['cx', 'cy', 'r']" :key="f" dense outlined :dark="dark" type="number" :label="f.toUpperCase()"
-                :model-value="selectedElement[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setElNumber(f, v)" />
-              <q-toggle dense :dark="dark" label="Заливка" :model-value="!!selectedElement.filled"
-                @update:model-value="(v) => setElFlag('filled', v)" />
+                :model-value="selectedPrimitive[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
+                @update:model-value="(v) => setPrimitiveNumber(f, v)" />
+              <q-toggle dense :dark="dark" label="Заливка" :model-value="!!selectedPrimitive.filled"
+                @update:model-value="(v) => setPrimitiveFlag('filled', v)" />
             </div>
 
-            <div v-else-if="selectedElement.type === 'ellipse'" class="prop-grid prop-grid--4">
+            <div v-else-if="selectedPrimitive.type === 'ellipse'" class="prop-grid prop-grid--4">
               <PanelInput v-for="f in ['cx', 'cy', 'rx', 'ry']" :key="f" dense outlined :dark="dark" type="number" :label="f.toUpperCase()"
-                :model-value="selectedElement[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setElNumber(f, v)" />
-              <q-toggle dense :dark="dark" label="Заливка" :model-value="!!selectedElement.filled"
-                @update:model-value="(v) => setElFlag('filled', v)" />
+                :model-value="selectedPrimitive[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
+                @update:model-value="(v) => setPrimitiveNumber(f, v)" />
+              <q-toggle dense :dark="dark" label="Заливка" :model-value="!!selectedPrimitive.filled"
+                @update:model-value="(v) => setPrimitiveFlag('filled', v)" />
             </div>
 
-            <div v-else-if="selectedElement.type === 'arc'" class="prop-grid prop-grid--4">
+            <div v-else-if="selectedPrimitive.type === 'arc'" class="prop-grid prop-grid--4">
               <PanelInput v-for="f in ['cx', 'cy']" :key="f" dense outlined :dark="dark" type="number" :label="f.toUpperCase()"
-                :model-value="selectedElement[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setElNumber(f, v)" />
-              <PanelInput dense outlined :dark="dark" type="number" label="R" :model-value="selectedElement.r"
+                :model-value="selectedPrimitive[f]" @focus="beginFieldEdit" @blur="endFieldEdit"
+                @update:model-value="(v) => setPrimitiveNumber(f, v)" />
+              <PanelInput dense outlined :dark="dark" type="number" label="R" :model-value="selectedPrimitive.r"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setElNumber('r', v)" />
-              <PanelInput dense outlined :dark="dark" type="number" label="Нач. угол°" :model-value="selectedElement.startAngle ?? 0"
+                @update:model-value="(v) => setPrimitiveNumber('r', v)" />
+              <PanelInput dense outlined :dark="dark" type="number" label="Нач. угол°" :model-value="selectedPrimitive.startAngle ?? 0"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setElNumber('startAngle', v)" />
-              <PanelInput dense outlined :dark="dark" type="number" label="Кон. угол°" :model-value="selectedElement.endAngle ?? 90"
+                @update:model-value="(v) => setPrimitiveNumber('startAngle', v)" />
+              <PanelInput dense outlined :dark="dark" type="number" label="Кон. угол°" :model-value="selectedPrimitive.endAngle ?? 90"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setElNumber('endAngle', v)" />
-              <q-toggle dense :dark="dark" label="Заливка" :model-value="!!selectedElement.filled"
-                @update:model-value="(v) => setElFlag('filled', v)" />
+                @update:model-value="(v) => setPrimitiveNumber('endAngle', v)" />
+              <q-toggle dense :dark="dark" label="Заливка" :model-value="!!selectedPrimitive.filled"
+                @update:model-value="(v) => setPrimitiveFlag('filled', v)" />
             </div>
 
-            <div v-else-if="selectedElement.type === 'polyline'" class="prop-grid prop-grid--2">
-              <q-toggle dense :dark="dark" label="Замкнутая" :model-value="!!selectedElement.closed"
-                @update:model-value="(v) => setElFlag('closed', v)" />
-              <q-toggle dense :dark="dark" label="Заливка" :model-value="!!selectedElement.filled"
-                @update:model-value="(v) => setElFlag('filled', v)" />
-              <div class="prop-mono">Точек: {{ (selectedElement.points || []).length }}</div>
+            <div v-else-if="selectedPrimitive.type === 'polyline'" class="prop-grid prop-grid--2">
+              <q-toggle dense :dark="dark" label="Замкнутая" :model-value="!!selectedPrimitive.closed"
+                @update:model-value="(v) => setPrimitiveFlag('closed', v)" />
+              <q-toggle dense :dark="dark" label="Заливка" :model-value="!!selectedPrimitive.filled"
+                @update:model-value="(v) => setPrimitiveFlag('filled', v)" />
+              <div class="prop-mono">Точек: {{ (selectedPrimitive.points || []).length }}</div>
             </div>
 
-            <div v-else-if="selectedElement.type === 'text'" class="prop-grid prop-grid--2">
-              <PanelInput dense outlined :dark="dark" type="number" label="X" :model-value="selectedElement.x"
+            <div v-else-if="selectedPrimitive.type === 'text'" class="prop-grid prop-grid--2">
+              <PanelInput dense outlined :dark="dark" type="number" label="X" :model-value="selectedPrimitive.x"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setElNumber('x', v)" />
-              <PanelInput dense outlined :dark="dark" type="number" label="Y" :model-value="selectedElement.y"
+                @update:model-value="(v) => setPrimitiveNumber('x', v)" />
+              <PanelInput dense outlined :dark="dark" type="number" label="Y" :model-value="selectedPrimitive.y"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setElNumber('y', v)" />
-              <PanelInput dense outlined :dark="dark" type="number" label="Размер" :model-value="selectedElement.size"
+                @update:model-value="(v) => setPrimitiveNumber('y', v)" />
+              <PanelInput dense outlined :dark="dark" type="number" label="Размер" :model-value="selectedPrimitive.size"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setElNumber('size', v)" />
-              <PanelSelect dense outlined :dark="dark" label="Выравнивание" :model-value="selectedElement.anchor"
+                @update:model-value="(v) => setPrimitiveNumber('size', v)" />
+              <PanelSelect dense outlined :dark="dark" label="Выравнивание" :model-value="selectedPrimitive.anchor"
                 :options="anchorOptions" emit-value map-options
-                @update:model-value="(v) => setElFlag('anchor', v)" />
-              <PanelInput dense outlined :dark="dark" label="Текст" :model-value="selectedElement.text" class="prop-span-2"
+                @update:model-value="(v) => setPrimitiveFlag('anchor', v)" />
+              <PanelInput dense outlined :dark="dark" label="Текст" :model-value="selectedPrimitive.text" class="prop-span-2"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setElFlag('text', v)" />
+                @update:model-value="(v) => setPrimitiveFlag('text', v)" />
             </div>
 
-            <div v-else-if="selectedElement.type === 'path'" class="prop-grid">
+            <div v-else-if="selectedPrimitive.type === 'path'" class="prop-grid">
               <PanelInput dense outlined :dark="dark" type="textarea" autogrow label="SVG path d"
-                :model-value="selectedElement.d"
+                :model-value="selectedPrimitive.d"
                 @focus="beginFieldEdit" @blur="endFieldEdit"
-                @update:model-value="(v) => setElFlag('d', v)" />
-              <q-toggle dense :dark="dark" label="Заливка" :model-value="!!selectedElement.filled"
-                @update:model-value="(v) => setElFlag('filled', v)" />
+                @update:model-value="(v) => setPrimitiveFlag('d', v)" />
+              <q-toggle dense :dark="dark" label="Заливка" :model-value="!!selectedPrimitive.filled"
+                @update:model-value="(v) => setPrimitiveFlag('filled', v)" />
             </div>
 
             <div v-if="selection.elements.length > 0" class="prop-actions">
@@ -301,8 +301,8 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue';
 import { CATEGORIES } from '../pages/ComponentLibrary.js';
-import { SymbolDocument, makeSymbolId } from '../pages/SymbolDocument.js';
-import { SymbolEditorCanvas } from '../pages/SymbolEditorCanvas.js';
+import { UgoDocument, makeUgoId } from '../pages/UgoDocument.js';
+import { UgoEditorCanvas } from '../pages/UgoEditorCanvas.js';
 import { HistoryManager } from '../pages/HistoryManager.js';
 import PanelButton from './PanelButton.vue';
 import PanelInput from './PanelInput.vue';
@@ -322,7 +322,7 @@ const emit = defineEmits(['update:modelValue', 'save', 'reset']);
 const canvasHost = ref(null);
 const controllerRef = shallowRef(null);
 const controller = computed(() => controllerRef.value);
-const docRef = shallowRef(new SymbolDocument());
+const ugoDoc = shallowRef(new UgoDocument());
 const revision = ref(0);
 const dirty = ref(false);
 const tool = ref('select');
@@ -413,9 +413,9 @@ const TYPE_LABELS = {
 // Вычисляемые представления (реагируют на revision)
 // ---------------------------------------------------------------------------
 
-const metaView = computed(() => {
+const ugoMeta = computed(() => {
   revision.value;
-  const d = docRef.value;
+  const d = ugoDoc.value;
   return {
     name: d.name,
     prefix: d.prefix,
@@ -423,27 +423,27 @@ const metaView = computed(() => {
     cat: d.cat,
     labelX: d.labelX,
     labelY: d.labelY,
-    symbolId: d.symbolId,
+    ugoCode: d.ugoCode,
   };
 });
 
-const vbView = computed(() => {
+const viewBoxView = computed(() => {
   revision.value;
-  const d = docRef.value;
+  const d = ugoDoc.value;
   return { mode: d.vbMode, vb: d.getEffectiveViewBox() };
 });
 
 const pinsList = computed(() => {
   revision.value;
-  return docRef.value.pins;
+  return ugoDoc.value.pins;
 });
 
 const counts = computed(() => {
   revision.value;
-  return { elements: docRef.value.elements.length, pins: docRef.value.pins.length };
+  return { elements: ugoDoc.value.elements.length, pins: ugoDoc.value.pins.length };
 });
 
-const selectedElement = computed(() => {
+const selectedPrimitive = computed(() => {
   revision.value;
   return selection.value.elements[0] || null;
 });
@@ -454,10 +454,10 @@ const textInputStyle = computed(() => ({
 }));
 
 const title = computed(() => {
-  const name = metaView.value.name || 'без названия';
-  if (props.mode === 'edit-custom') return `Редактирование символа: ${name}`;
-  if (props.mode === 'edit-builtin') return `Встроенный символ: ${name}`;
-  return 'Создание символа (УГО)';
+  const name = ugoMeta.value.name || 'без названия';
+  if (props.mode === 'edit-custom') return `Редактирование УГО: ${name}`;
+  if (props.mode === 'edit-builtin') return `Встроенное УГО: ${name}`;
+  return 'Создание УГО';
 });
 
 // ---------------------------------------------------------------------------
@@ -467,8 +467,8 @@ const title = computed(() => {
 function ensureCanvas() {
   if (!canvasHost.value) return;
   if (controllerRef.value) return;
-  controllerRef.value = new SymbolEditorCanvas(canvasHost.value, {
-    document: docRef.value,
+  controllerRef.value = new UgoEditorCanvas(canvasHost.value, {
+    document: ugoDoc.value,
     dark: props.dark,
     onBeforeChange: pushHistory,
     onChange: () => {
@@ -492,12 +492,12 @@ function ensureCanvas() {
   });
 }
 
-function buildDocument() {
+function buildUgoDoc() {
   const data = props.componentData;
   if (!data) {
-    return new SymbolDocument({
+    return new UgoDocument({
       type: props.builtinType || null,
-      symbolId: props.builtinType || null,
+      ugoCode: props.builtinType || null,
       name: '',
       prefix: 'X',
       defaultBcoPrefix: '',
@@ -508,17 +508,17 @@ function buildDocument() {
       pins: [],
     });
   }
-  return new SymbolDocument({
+  return new UgoDocument({
     ...data,
     type: data.type || props.builtinType || null,
-    symbolId: data.symbolId || props.builtinType || null,
+    ugoCode: data.ugoCode || props.builtinType || null,
     vbMode: data.vbMode || 'auto',
   });
 }
 
-function loadDocument() {
-  const nextDoc = buildDocument();
-  docRef.value = nextDoc;
+function loadUgoDoc() {
+  const nextDoc = buildUgoDoc();
+  ugoDoc.value = nextDoc;
   if (controllerRef.value) controllerRef.value.setDocument(nextDoc);
   selection.value = { elements: [], pins: [], elementIds: [], pinNames: [] };
   errors.value = [];
@@ -566,7 +566,7 @@ function stopZoomSync() {
 async function onShow() {
   await nextTick();
   ensureCanvas();
-  loadDocument();
+  loadUgoDoc();
   startZoomSync();
 }
 
@@ -603,7 +603,7 @@ function bump() {
 
 function snapshot() {
   return JSON.stringify({
-    doc: docRef.value.toSnapshot(),
+    doc: ugoDoc.value.toSnapshot(),
     selection: {
       elements: Array.from(selection.value.elementIds || []),
       pins: Array.from(selection.value.pinNames || []),
@@ -629,8 +629,8 @@ function restoreSnapshot(serialized) {
   } catch (e) {
     return;
   }
-  const nextDoc = new SymbolDocument(parsed.doc || {});
-  docRef.value = nextDoc;
+  const nextDoc = new UgoDocument(parsed.doc || {});
+  ugoDoc.value = nextDoc;
   if (controllerRef.value) {
     controllerRef.value.setDocument(nextDoc);
     const sel = parsed.selection || {};
@@ -673,14 +673,14 @@ function ensureFieldHistory() {
 
 function setMeta(field, value) {
   ensureFieldHistory();
-  docRef.value[field] = value;
+  ugoDoc.value[field] = value;
   dirty.value = true;
   bump();
 }
 
 function setMetaNumber(field, value) {
   ensureFieldHistory();
-  docRef.value[field] = Number(value) || 0;
+  ugoDoc.value[field] = Number(value) || 0;
   dirty.value = true;
   bump();
 }
@@ -688,36 +688,36 @@ function setMetaNumber(field, value) {
 function setMetaDiscrete(field, value) {
   pushHistory();
   fieldEditPushed = true;
-  docRef.value[field] = value;
+  ugoDoc.value[field] = value;
   dirty.value = true;
   bump();
 }
 
 function setVbMode(mode) {
   pushHistory();
-  docRef.value.vbMode = mode;
-  if (mode === 'manual') docRef.value.vb = { ...docRef.value.computeViewBox() };
+  ugoDoc.value.vbMode = mode;
+  if (mode === 'manual') ugoDoc.value.vb = { ...ugoDoc.value.computeViewBox() };
   dirty.value = true;
   bump();
 }
 
 function autoVb() {
   pushHistory();
-  docRef.value.vbMode = 'auto';
-  docRef.value.vb = docRef.value.computeViewBox();
+  ugoDoc.value.vbMode = 'auto';
+  ugoDoc.value.vb = ugoDoc.value.computeViewBox();
   dirty.value = true;
   bump();
 }
 
 function setVbNumber(field, value) {
   ensureFieldHistory();
-  docRef.value.vb[field] = Number(value) || 0;
+  ugoDoc.value.vb[field] = Number(value) || 0;
   dirty.value = true;
   bump();
 }
 
-function setElNumber(field, value) {
-  const el = selectedElement.value;
+function setPrimitiveNumber(field, value) {
+  const el = selectedPrimitive.value;
   if (!el) return;
   ensureFieldHistory();
   el[field] = Number(value) || 0;
@@ -726,8 +726,8 @@ function setElNumber(field, value) {
   controllerRef.value?.scheduleRender();
 }
 
-function setElFlag(field, value) {
-  const el = selectedElement.value;
+function setPrimitiveFlag(field, value) {
+  const el = selectedPrimitive.value;
   if (!el) return;
   ensureFieldHistory();
   el[field] = value;
@@ -752,7 +752,7 @@ function onPinNameInput(pin, value) {
     bump();
     return;
   }
-  const conflict = docRef.value.pins.some((p) => p !== pin && String(p.name) === next);
+  const conflict = ugoDoc.value.pins.some((p) => p !== pin && String(p.name) === next);
   if (conflict) {
     pinError.value = `Вывод «${next}» уже существует`;
     bump();
@@ -785,7 +785,7 @@ function onPinCoord(pin, field, value) {
 
 function addPin() {
   pushHistory();
-  const pin = docRef.value.addPin(0, 0);
+  const pin = ugoDoc.value.addPin(0, 0);
   controllerRef.value?.selectPin(pin.name);
   dirty.value = true;
   bump();
@@ -794,7 +794,7 @@ function addPin() {
 
 function removePin(pin) {
   pushHistory();
-  docRef.value.removePin(pin.name);
+  ugoDoc.value.removePin(pin.name);
   pinError.value = '';
   dirty.value = true;
   bump();
@@ -867,9 +867,9 @@ function commitText() {
     size: 10,
     anchor: 'middle',
     rotation: 0,
-    _id: makeSymbolId('el'),
+    _id: makeUgoId('el'),
   };
-  docRef.value.elements.push(el);
+  ugoDoc.value.elements.push(el);
   controllerRef.value?.selectElement(el, false);
   dirty.value = true;
   bump();
@@ -887,16 +887,16 @@ function cancelText() {
 function onSave() {
   errors.value = [];
   warnings.value = [];
-  const validation = docRef.value.validate();
+  const validation = ugoDoc.value.validate();
   if (!validation.ok) {
     errors.value = validation.errors;
     return;
   }
   warnings.value = validation.warnings;
-  const data = docRef.value.toLibraryData();
+  const data = ugoDoc.value.toLibraryData();
   emit('save', {
     mode: props.mode,
-    builtinType: props.builtinType || docRef.value.type || '',
+    builtinType: props.builtinType || ugoDoc.value.type || '',
     data,
   });
 }
@@ -1029,7 +1029,7 @@ function formatNumber(value) {
   return String(Math.round(n * 100) / 100);
 }
 
-function typeLabel(type) {
+function primitiveTypeLabel(type) {
   return TYPE_LABELS[type] || type || '';
 }
 
@@ -1293,3 +1293,5 @@ function snapLabel(type) {
   }
 }
 </style>
+>
+>

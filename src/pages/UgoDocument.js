@@ -1,5 +1,5 @@
 // ============================================================================
-// SymbolDocument.js — модель документа УГО (условного графического обозначения)
+// UgoDocument.js — модель документа УГО (условного графического обозначения)
 //  • нормализация старых символов (terminals → pins с именами 1, 2, 3, ...)
 //  • сериализация в формат ComponentLibrary.js
 //  • геометрия примитивов, границы, поворот
@@ -8,7 +8,7 @@
 
 let _uidSeq = 1;
 
-export function makeSymbolId(prefix = 'e') {
+export function makeUgoId(prefix = 'e') {
   return `${prefix}_${Date.now().toString(36)}_${(_uidSeq++).toString(36)}`;
 }
 
@@ -303,7 +303,7 @@ export function normalizeElement(raw) {
   if (type === 'freehand') type = 'polyline';
   const base = { ...raw, type };
   base.rotation = toFiniteNumber(base.rotation, 0);
-  base._id = base._id || makeSymbolId('el');
+  base._id = base._id || makeUgoId('el');
   // Тип линии (применимо к линиям и контурам)
   if (!base.lineType) {
     base.lineType = raw.strokeDasharray ? 'dashed' : 'solid';
@@ -401,9 +401,9 @@ export function normalizePin(raw, index = 0) {
 // Документ
 // ---------------------------------------------------------------------------
 
-export class SymbolDocument {
+export class UgoDocument {
   constructor(data = {}) {
-    this.symbolId = data.symbolId || data.type || null;
+    this.ugoCode = data.ugoCode || data.type || null;
     this.type = data.type || null;
     this.name = data.name || '';
     this.prefix = data.prefix || '';
@@ -429,17 +429,17 @@ export class SymbolDocument {
   }
 
   clone() {
-    return new SymbolDocument(this.toSnapshot());
+    return new UgoDocument(this.toSnapshot());
   }
 
   static fromJSON(data) {
-    return new SymbolDocument(data || {});
+    return new UgoDocument(data || {});
   }
 
   // Снимок со всеми внутренними идентификаторами (для undo/redo)
   toSnapshot() {
     return {
-      symbolId: this.symbolId,
+      ugoCode: this.ugoCode,
       type: this.type,
       name: this.name,
       prefix: this.prefix,
@@ -474,7 +474,7 @@ export class SymbolDocument {
       labelDy: p.labelDy,
     }));
     return {
-      symbolId: this.symbolId,
+      ugoCode: this.ugoCode,
       name: String(this.name || '').trim(),
       prefix: String(this.prefix || '').trim(),
       cat: this.cat,

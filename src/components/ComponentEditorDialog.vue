@@ -1,5 +1,5 @@
 <template>
-  <SymbolEditor
+  <UgoEditor
     :model-value="modelValue"
     :mode="mode"
     :component-data="componentData"
@@ -13,7 +13,7 @@
 </template>
 
 <script setup>
-import SymbolEditor from './SymbolEditor.vue';
+import UgoEditor from './UgoEditor.vue';
 
 defineProps({
   modelValue: { type: Boolean, default: false },

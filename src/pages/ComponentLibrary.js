@@ -1,4 +1,4 @@
-import { getElementBounds, toFiniteNumber } from './SymbolDocument.js';
+import { getElementBounds, toFiniteNumber } from './UgoDocument.js';
 
 // ============================================================================
 // ComponentLibrary.js — библиотека электрических компонентов
