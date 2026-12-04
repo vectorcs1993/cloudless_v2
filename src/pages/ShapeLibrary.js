@@ -40,6 +40,13 @@ export const SHAPE_TYPES = {
   wire: 'Провод',
 };
 
+// Типы линий для Canvas2D setLineDash
+const LINE_TYPE_DASH = {
+  solid: [],
+  dashed: [10, 6],
+  dotted: [3, 4],
+};
+
 // ---------------------------------------------------------------------------
 // Геометрия
 // ---------------------------------------------------------------------------
@@ -199,6 +206,7 @@ export class Shape {
     this.stroke = data.stroke || '#000000';
     this.strokeWidth = data.strokeWidth !== undefined ? Number(data.strokeWidth) : DEFAULT_STROKE_WIDTH;
     this.fill = data.fill || 'none';
+    this.lineType = data.lineType || 'solid';
     this.x = Number(data.x) || 0;
     this.y = Number(data.y) || 0;
   }
@@ -268,8 +276,11 @@ export class Shape {
     ctx.lineWidth = this.strokeWidth;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    const dash = LINE_TYPE_DASH[this.lineType] || [];
+    ctx.setLineDash(dash);
     ctx.strokeStyle = isSelected ? SELECT_COLOR : isHovered ? HOVER_COLOR : (strokeOverride || this.stroke);
     this.render(ctx, scale, isSelected, isHovered, strokeOverride);
+    ctx.setLineDash([]);
     ctx.restore();
   }
 
@@ -294,6 +305,7 @@ export class Shape {
       stroke: this.stroke,
       strokeWidth: this.strokeWidth,
       fill: this.fill,
+      lineType: this.lineType,
     };
   }
 

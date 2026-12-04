@@ -604,6 +604,18 @@ export function elementsToSVG(elements, options = {}) {
 // Canvas2D-рендер компонента
 // ---------------------------------------------------------------------------
 
+const LINE_TYPE_DASH = {
+  solid: [],
+  dashed: [8, 5],
+  dotted: [3, 3],
+};
+
+function applyLineType(ctx, el) {
+  const lt = el.lineType || 'solid';
+  const dash = LINE_TYPE_DASH[lt] || LINE_TYPE_DASH.solid;
+  ctx.setLineDash(dash);
+}
+
 export function drawComponentElements(ctx, elements, options = {}) {
   const stroke = options.stroke || '#0f172a';
   ctx.save();
@@ -623,6 +635,7 @@ export function drawComponentElements(ctx, elements, options = {}) {
     ctx.strokeStyle = stroke;
     ctx.fillStyle = stroke;
     ctx.lineWidth = Number(el.strokeWidth) || 2;
+    applyLineType(ctx, el);
     switch (el.type) {
       case 'line':
         ctx.beginPath();
@@ -699,6 +712,7 @@ export function drawComponentElements(ctx, elements, options = {}) {
       default:
         break;
     }
+    ctx.setLineDash([]);
     ctx.restore();
   }
   ctx.restore();

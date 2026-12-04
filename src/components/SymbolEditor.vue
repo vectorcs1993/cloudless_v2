@@ -177,6 +177,9 @@
               <PanelInput dense outlined :dark="dark" type="number" label="Толщина" :model-value="selectedElement.strokeWidth ?? 2"
                 min="0.5" step="0.5" @focus="beginFieldEdit" @blur="endFieldEdit"
                 @update:model-value="(v) => setElNumber('strokeWidth', v)" />
+              <PanelSelect dense outlined :dark="dark" label="Тип линии" :model-value="selectedElement.lineType || 'solid'"
+                :options="LINE_TYPE_OPTIONS" emit-value map-options
+                @update:model-value="(v) => setElFlag('lineType', v)" />
               <PanelButton icon="flip_to_front" label="Вперёд" @click="controller?.bringSelectionToFront()" />
               <PanelButton icon="flip_to_back" label="Назад" @click="controller?.sendSelectionToBack()" />
             </div>
@@ -360,6 +363,24 @@ const anchorOptions = [
   { label: 'Слева', value: 'start' },
   { label: 'Справа', value: 'end' },
 ];
+
+const LINE_TYPE_OPTIONS = [
+  { label: 'Сплошная', value: 'solid' },
+  { label: 'Пунктирная', value: 'dashed' },
+  { label: 'Точечная', value: 'dotted' },
+];
+
+const LINE_TYPE_ICONS = {
+  solid: '—',
+  dashed: '⸺',
+  dotted: '···',
+};
+
+const LINE_TYPE_LABELS = {
+  solid: 'Сплошная',
+  dashed: 'Пунктир',
+  dotted: 'Точечная',
+};
 
 const tools = [
   { value: 'select', icon: 'near_me', label: 'Выделение' },

@@ -253,10 +253,17 @@
           </div>
         </div>
 
-        <div class="grid2">
+        <div v-if="shape.type !== 'text'" class="grid2">
           <PanelInput :dark="dark" type="color" label="Обводка" :model-value="shape.stroke" @update:model-value="(v) => upd('stroke', v)" />
           <PanelInput :dark="dark" type="number" label="Толщина" step="0.5" min="0.5" :model-value="round(shape.strokeWidth)"
             @update:model-value="(v) => upd('strokeWidth', Math.max(0.5, Number(v)))" />
+        </div>
+
+        <div v-if="shape.type !== 'text'" class="grid2">
+          <PanelSelect :dark="dark" label="Тип линии" :model-value="shape.lineType || 'solid'"
+            :options="LINE_TYPE_OPTIONS" emit-value map-options
+            @update:model-value="(v) => upd('lineType', v)" />
+          <div />
         </div>
 
         <div v-if="supportsFill" class="row-block">
@@ -286,6 +293,7 @@ import { getDefinition } from '../pages/ComponentLibrary.js';
 import { getPropsTooltip } from './Tooltips';
 import PanelButton from './PanelButton.vue';
 import PanelInput from './PanelInput.vue';
+import PanelSelect from './PanelSelect.vue';
 
 const props = defineProps({
   shape: { type: Object, default: null },
@@ -304,6 +312,12 @@ const emit = defineEmits(['update', 'delete', 'duplicate', 'bring-front', 'send-
   'create-junction', 'add-waypoint', 'update-device', 'delete-device', 'add-part', 'select-device-parts',
   'assign-number', 'clear-number', 'toggle-number-lock', 'open-wire-table',
   'wp-add', 'wp-remove', 'wp-highlight']);
+
+const LINE_TYPE_OPTIONS = [
+  { label: 'Сплошная', value: 'solid' },
+  { label: 'Пунктирная', value: 'dashed' },
+  { label: 'Точечная', value: 'dotted' },
+];
 
 const def = computed(() => (props.shape?.type === 'component' ? getDefinition(props.shape.componentType) : null));
 

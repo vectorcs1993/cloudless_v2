@@ -304,6 +304,10 @@ export function normalizeElement(raw) {
   const base = { ...raw, type };
   base.rotation = toFiniteNumber(base.rotation, 0);
   base._id = base._id || makeSymbolId('el');
+  // Тип линии (применимо к линиям и контурам)
+  if (!base.lineType) {
+    base.lineType = raw.strokeDasharray ? 'dashed' : 'solid';
+  }
 
   switch (type) {
     case 'line':

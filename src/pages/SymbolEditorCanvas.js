@@ -949,19 +949,19 @@ export class SymbolEditorCanvas {
 
   makeTempElement(tool, start) {
     if (tool === 'line') {
-      return { type: 'line', x1: start.x, y1: start.y, x2: start.x, y2: start.y, rotation: 0, strokeWidth: 2, _temp: true };
+      return { type: 'line', x1: start.x, y1: start.y, x2: start.x, y2: start.y, rotation: 0, strokeWidth: 2, lineType: 'solid', _temp: true };
     }
     if (tool === 'rect') {
-      return { type: 'rect', x: start.x, y: start.y, w: 0, h: 0, rx: 0, filled: false, rotation: 0, strokeWidth: 2, _temp: true };
+      return { type: 'rect', x: start.x, y: start.y, w: 0, h: 0, rx: 0, filled: false, rotation: 0, strokeWidth: 2, lineType: 'solid', _temp: true };
     }
     if (tool === 'circle') {
-      return { type: 'circle', cx: start.x, cy: start.y, r: 0, filled: false, rotation: 0, strokeWidth: 2, _temp: true };
+      return { type: 'circle', cx: start.x, cy: start.y, r: 0, filled: false, rotation: 0, strokeWidth: 2, lineType: 'solid', _temp: true };
     }
     if (tool === 'ellipse') {
-      return { type: 'ellipse', cx: start.x, cy: start.y, rx: 0, ry: 0, filled: false, rotation: 0, strokeWidth: 2, _temp: true };
+      return { type: 'ellipse', cx: start.x, cy: start.y, rx: 0, ry: 0, filled: false, rotation: 0, strokeWidth: 2, lineType: 'solid', _temp: true };
     }
     if (tool === 'arc') {
-      return { type: 'arc', cx: start.x, cy: start.y, r: 0, startAngle: 0, endAngle: 90, filled: false, rotation: 0, strokeWidth: 2, _temp: true };
+      return { type: 'arc', cx: start.x, cy: start.y, r: 0, startAngle: 0, endAngle: 90, filled: false, rotation: 0, strokeWidth: 2, lineType: 'solid', _temp: true };
     }
     return null;
   }
@@ -1033,6 +1033,7 @@ export class SymbolEditorCanvas {
       filled: false,
       rotation: 0,
       strokeWidth: 2,
+      lineType: 'solid',
       _temp: true,
     };
   }
@@ -1053,6 +1054,7 @@ export class SymbolEditorCanvas {
           filled: false,
           rotation: 0,
           strokeWidth: 2,
+          lineType: 'solid',
           _id: makeSymbolId('el'),
         };
         this.doc.elements.push(el);
@@ -1075,6 +1077,7 @@ export class SymbolEditorCanvas {
       filled: false,
       rotation: 0,
       strokeWidth: 2,
+      lineType: 'solid',
       _temp: true,
     };
     this.interaction = { mode: 'freehand' };
@@ -1091,6 +1094,7 @@ export class SymbolEditorCanvas {
         filled: false,
         rotation: 0,
         strokeWidth: 2,
+        lineType: 'solid',
         _id: makeSymbolId('el'),
       };
       this.doc.elements.push(el);
