@@ -9,7 +9,8 @@
 import { getHandlesForShape, getPrefixHandle, getPinLabelHandles, routeWirePoints, MARKING_HANDLE_SIZE, MARKING_HANDLE_GAP, pointInWorldBox, SELECT_COLOR, HOVER_COLOR } from './ShapeLibrary.js';
 import { getDefinition, drawComponentElements, getElements } from './ComponentLibrary.js';
 import { computeLabelLayout, hitTestLabels } from './WireLabelLayout.js';
-import { getWireFullNumber, computeJunctionDots } from './WireGraph.js';
+import { getWireFullNumber } from './WireGraph.js';
+import { computeAllNodes, NODE_KIND } from './NodeManager.js';
 
 function isDarkColor(color) {
   if (!color || color === 'none') return false;
@@ -221,11 +222,14 @@ export class CanvasRenderer {
     // Ручки вершин на выделенных проводах
     this.drawWaypoints(ctx);
 
+    // Ручки свободных концов проводов
+    this.drawEndpointHandles(ctx);
+
     // Подсветка сегмента под курсором
     this.drawHoveredSegment(ctx);
 
     // Автоматические узлы (branch points)
-    this.drawJunctionDots(ctx);
+    this.drawNodes(ctx);
 
     // Привязка
     if (this.snapPoint) this.drawSnapPoint(ctx);
@@ -554,6 +558,39 @@ export class CanvasRenderer {
     }
   }
 
+  // Ручки свободных концов проводов — кружок с крестиком
+  drawEndpointHandles(ctx) {
+    for (const shape of this.selectedElements) {
+      if (!shape || shape.type !== 'wire') continue;
+      if (typeof shape.getFreeEndPositions !== 'function') continue;
+      const freeEnds = shape.getFreeEndPositions();
+      if (!freeEnds.length) continue;
+      const r = 6 / this.scale;
+      ctx.save();
+      for (const end of freeEnds) {
+        // Белый кружок с синей обводкой
+        ctx.beginPath();
+        ctx.arc(end.x, end.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#2196f3';
+        ctx.lineWidth = 1.5 / this.scale;
+        ctx.fill();
+        ctx.stroke();
+        // Крестик внутри
+        const cross = r * 0.55;
+        ctx.strokeStyle = '#2196f3';
+        ctx.lineWidth = 1.2 / this.scale;
+        ctx.beginPath();
+        ctx.moveTo(end.x - cross, end.y);
+        ctx.lineTo(end.x + cross, end.y);
+        ctx.moveTo(end.x, end.y - cross);
+        ctx.lineTo(end.x, end.y + cross);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
   // Подсветка сегмента провода под курсором
   drawHoveredSegment(ctx) {
     const hs = this.hoveredSegment;
@@ -578,23 +615,68 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  // Автоматические узлы (branch points) — залитые точки в Т-стыках
-  drawJunctionDots(ctx) {
-    let dots = [];
+  // Автоматические узлы (branch points) — круги разных стилей
+  drawNodes(ctx) {
+    let nodes = [];
     try {
-      dots = computeJunctionDots(this.getVisibleShapes());
+      const visible = this.getVisibleShapes();
+      const wires = visible.filter((s) => s && s.type === 'wire');
+      const shapes = visible.filter((s) => s && s.type !== 'wire');
+      const result = computeAllNodes(wires, shapes);
+      nodes = result.nodes || [];
     } catch (e) {
-      dots = [];
+      console.warn('Ошибка вычисления узлов:', e);
+      nodes = [];
     }
-    if (!dots.length) return;
-    const r = 3.5 / this.scale;
-    const fill = this.isDark() ? '#e5e7eb' : '#0f172a';
+    if (!nodes.length) return;
+
+    const baseR = 4.5 / this.scale;
+    const dark = this.isDark();
+
     ctx.save();
-    for (const d of dots) {
+    for (const node of nodes) {
+      if (!node.drawDot) continue;
+
+      const r = baseR;
+      let fillColor, strokeColor, lineWidth;
+
+      switch (node.kind) {
+        case NODE_KIND.JUNCTION:
+          // Junction-компонент — оранжевый
+          fillColor = dark ? 'rgba(245,158,11,0.3)' : 'rgba(245,158,11,0.2)';
+          strokeColor = '#f59e0b';
+          lineWidth = 2 / this.scale;
+          break;
+
+        case NODE_KIND.T_BRANCH:
+          // Т-стык — голубой
+          fillColor = dark ? 'rgba(59,130,246,0.25)' : 'rgba(59,130,246,0.15)';
+          strokeColor = '#3b82f6';
+          lineWidth = 1.8 / this.scale;
+          break;
+
+        case NODE_KIND.MULTI_END:
+          // ≥3 концов — зелёный
+          fillColor = dark ? 'rgba(34,197,94,0.25)' : 'rgba(34,197,94,0.15)';
+          strokeColor = '#22c55e';
+          lineWidth = 1.8 / this.scale;
+          break;
+
+        default:
+          // Обычный узел — нейтральный
+          fillColor = dark ? 'rgba(229,231,235,0.2)' : 'rgba(15,23,42,0.1)';
+          strokeColor = dark ? '#94a3b8' : '#475569';
+          lineWidth = 1.5 / this.scale;
+          break;
+      }
+
       ctx.beginPath();
-      ctx.arc(d.x, d.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = fill;
+      ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = fillColor;
       ctx.fill();
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
     }
     ctx.restore();
   }

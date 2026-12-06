@@ -61,7 +61,7 @@
                 <div class="hint-text">
                   Выберите компонент в палитре (двойной клик) и кликните на холсте.<br>
                   Провод: инструмент «Провод» — клик по терминалу/точке, затем клик по цели.<br>
-                  Маршрут строится ортогонально и автоматически обходит компоненты.<br>
+                  Маршрут строится ортогонально и автоматически обходит компоненты и другие провода.<br>
                   Тяните сегмент провода мышью — соседние сегменты подстраиваются.<br>
                   Тяните за угол — двигаются два примыкающих сегмента.<br>
                   Т-стыки образуют автоматические узлы (точки).
@@ -1324,6 +1324,8 @@ function sameRef(a, b) {
   return false;
 }
 
+
+
 function refPoint(ref) {
   if (!ref) return null;
   if (ref.shapeId !== undefined && ref.shapeId !== null) {
@@ -1366,6 +1368,7 @@ function midpointOnWire(wire) {
 }
 
 // Препятствия для роутера — bounding box компонентов (кроме указанных)
+// и занятые терминалы (к которым уже подключены другие провода).
 function collectObstacles(excludeIds = []) {
   const exclude = new Set(excludeIds);
   const rects = [];
@@ -1375,6 +1378,31 @@ function collectObstacles(excludeIds = []) {
     if (s.componentType === 'junction') continue;
     const b = s.getAABB ? s.getAABB() : s.getBounds();
     if (b && b.width > 0 && b.height > 0) rects.push(b);
+  }
+  // Занятые терминалы
+  const allShapes = layerManager.getAllShapes();
+  const allWires = allShapes.filter((s) => s.type === 'wire');
+  const occupied = new Set();
+  for (const w of allWires) {
+    for (const endKey of ['a', 'b']) {
+      const ref = w[endKey];
+      if (ref && ref.shapeId != null && ref.terminal != null) {
+        if (!exclude.has(ref.shapeId)) {
+          occupied.add(`${ref.shapeId}:${ref.terminal}`);
+        }
+      }
+    }
+  }
+  const TM = 6;
+  for (const key of occupied) {
+    const [shapeId, termIdx] = key.split(':');
+    const comp = allShapes.find((s) => s.id === shapeId);
+    if (comp && typeof comp.getTerminalPosition === 'function') {
+      const pos = comp.getTerminalPosition(Number(termIdx));
+      if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+        rects.push({ x: pos.x - TM, y: pos.y - TM, width: TM * 2, height: TM * 2 });
+      }
+    }
   }
   return rects;
 }
@@ -1392,7 +1420,7 @@ function collectWireSegments(excludeIds = []) {
 }
 
 // Создание провода: refA → refB.
-// Маршрут строится ортогонально с обходом компонентов (A*).
+// Маршрут строится ортогонально с обходом компонентов и других проводов (A*).
 // Свободные концы, лежащие на других проводах, образуют автоматический
 // узел (branch point) — отдельный компонент не создаётся.
 function createWire(refA, refB, waypoints = [], wireHit = null) {
@@ -1433,17 +1461,23 @@ function createWire(refA, refB, waypoints = [], wireHit = null) {
     const pa = refPoint(a);
     const pb = refPoint(b);
     if (pa && pb) {
+      
       const exclude = [];
-      if (a.shapeId !== undefined && a.shapeId !== null) exclude.push(a.shapeId);
-      if (b.shapeId !== undefined && b.shapeId !== null) exclude.push(b.shapeId);
-      const obstacles = collectObstacles(exclude);
-      const avoidSegments = collectWireSegments();
-      const route = routeOrthogonal(pa, pb, obstacles, { avoidSegments });
-      wps = route.slice(1, -1).map((p) => ({ x: p.x, y: p.y }));
+        if (a.shapeId !== undefined && a.shapeId !== null) exclude.push(a.shapeId);
+        if (b.shapeId !== undefined && b.shapeId !== null) exclude.push(b.shapeId);
+        const obstacles = collectObstacles(exclude);
+        const avoidSegments = collectWireSegments();
+        const route = routeOrthogonal(pa, pb, obstacles, { avoidSegments });
+
+      if (route.length >= 2) {
+        wps = route.slice(1, -1).map((p) => ({ x: p.x, y: p.y }));
+      }
     }
   }
 
   const wire = new WireShape({ a, b, waypoints: wps, stroke: currentStroke.value });
+  // Проверка наложения на компоненты
+  wire.clearWaypointsIfOverlapping(layerManager);
   if (!layerManager.addShape(wire)) {
     notify('Слой заблокирован', 'warning');
     return;

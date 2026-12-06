@@ -193,7 +193,7 @@ export function routeWirePointsWithWaypoints(a, b, waypoints) {
 // ---------------------------------------------------------------------------
 // Редактирование ортогонального маршрута (модель «спины» как у Simulink)
 // ---------------------------------------------------------------------------
-const ROUTE_EPS = 0.5;
+export const ROUTE_EPS = 0.5;
 
 // Удаляет дубликаты подряд идущих точек
 function routeDedupe(points) {
@@ -1270,6 +1270,8 @@ export class WireShape extends Shape {
     this.waypoints = Array.isArray(data.waypoints)
       ? data.waypoints.map(normalizeWaypoint)
       : [];
+    // Автоматическое удаление точек при наложении сегментов
+    this.clearWaypointsIfOverlapping();
     // --- Аддитивные поля нумерации и подписи (миграция старых проектов) ---
     this.number = data.number !== undefined && data.number !== null ? String(data.number) : '';
     // Пользовательский префикс номера (например, L1, L2, L3)
@@ -1486,7 +1488,7 @@ export class WireShape extends Shape {
   }
 
   // Записать полный маршрут: внутренние вершины становятся спиной (waypoints)
-  setRoutePoints(points) {
+  setRoutePoints(points, layerManager) {
     const norm = normalizeOrthogonalPoints(points);
     if (norm.length < 2) return false;
     this.waypoints = norm.slice(1, -1).map((p) => ({ x: p.x, y: p.y }));
@@ -1567,6 +1569,75 @@ export class WireShape extends Shape {
     return this.setRoutePoints(pts);
   }
 
+  /**
+   * После перепрокладки — найти узлы (пересечения с другими проводами)
+   * и добавить waypoints в эти точки, чтобы провод "прилип" к узлам.
+   * @param {Array} allNodes — массив узлов из computeAllNodes
+   * @param {number} tolerance — допуск совпадения
+   */
+  ensureWaypointsForNodes(allNodes, tolerance = 3) {
+    const pts = this.getPoints();
+    if (pts.length < 2 || !allNodes || !allNodes.length) return false;
+
+    let changed = false;
+    const existingWps = this.waypoints || [];
+
+    for (const node of allNodes) {
+      // Пропускаем узлы, к которым этот провод не подключён
+      if (!node.wireIds || !node.wireIds.includes(this.id)) continue;
+
+      // Проверяем, есть ли уже waypoint рядом с узлом
+      let nearWp = false;
+      for (const wp of existingWps) {
+        if (Math.hypot(wp.x - node.x, wp.y - node.y) <= tolerance) {
+          nearWp = true;
+          break;
+        }
+      }
+      if (nearWp) continue;
+
+      // Проверяем, проходит ли провод через узел (сегмент пересекает точку)
+      let passesThrough = false;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const d = distToSegment(node.x, node.y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y);
+        if (d <= tolerance) {
+          passesThrough = true;
+          break;
+        }
+      }
+      if (passesThrough) continue;
+
+      // Узел найден, провод проходит рядом но не через — добавляем waypoint
+      // Находим ближайший сегмент и вставляем точку
+      let bestSeg = -1;
+      let bestDist = Infinity;
+      let bestInsertPt = null;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const d = distToSegment(node.x, node.y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestSeg = i;
+          // Проекция точки на сегмент
+          const ax = pts[i].x, ay = pts[i].y;
+          const bx = pts[i + 1].x, by = pts[i + 1].y;
+          const dx = bx - ax, dy = by - ay;
+          const len2 = dx * dx + dy * dy;
+          let t = len2 > 0 ? ((node.x - ax) * dx + (node.y - ay) * dy) / len2 : 0;
+          t = Math.max(0, Math.min(1, t));
+          bestInsertPt = { x: ax + t * dx, y: ay + t * dy };
+        }
+      }
+
+      if (bestSeg >= 0 && bestInsertPt) {
+        const newWps = [...existingWps];
+        newWps.splice(bestSeg, 0, { x: bestInsertPt.x, y: bestInsertPt.y });
+        this.waypoints = newWps;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   // Разбиение маршрута узлом (junction) на сегменте segIndex в точке point.
   // Возвращает наборы waypoints для двух новых проводов с сохранением геометрии.
   splitRouteAtSegment(segIndex, point) {
@@ -1581,6 +1652,254 @@ export class WireShape extends Shape {
       leftWaypoints: leftRoute.slice(1, -1).map((p) => ({ x: p.x, y: p.y })),
       rightWaypoints: rightRoute.slice(1, -1).map((p) => ({ x: p.x, y: p.y })),
     };
+  }
+
+  // Проверка на наличие коллинеарных (избыточных) точек сгиба
+  // Т.е. когда waypoint лежит на прямой между соседними сегментами — провод идёт прямо,
+  // а не поворачивает, и точка сгиба не нужна.
+  hasRedundantWaypoints() {
+    const segs = this.getSegments();
+    if (segs.length < 2) return false;
+    for (let i = 0; i < segs.length - 1; i++) {
+      const si = segs[i];
+      const sj = segs[i + 1];
+      // Оба сегмента одной ориентации — коллинеарны (прямая линия)
+      if (si.orientation === sj.orientation) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Проверка наложения сегментов друг на друга (overlap)
+  hasSelfOverlap() {
+    const segs = this.getSegments();
+    if (segs.length < 4) return false;
+    for (let i = 0; i < segs.length; i++) {
+      for (let j = i + 2; j < segs.length; j++) {
+        if (j === i + 1) continue;
+        const si = segs[i];
+        const sj = segs[j];
+        if (si.orientation === 'h' && sj.orientation === 'h' &&
+            Math.abs(si.fixedCoord - sj.fixedCoord) < ROUTE_EPS) {
+          const loI = Math.min(si.a.x, si.b.x);
+          const hiI = Math.max(si.a.x, si.b.x);
+          const loJ = Math.min(sj.a.x, sj.b.x);
+          const hiJ = Math.max(sj.a.x, sj.b.x);
+          if (loI <= hiJ && loJ <= hiI) return true;
+        }
+        if (si.orientation === 'v' && sj.orientation === 'v' &&
+            Math.abs(si.fixedCoord - sj.fixedCoord) < ROUTE_EPS) {
+          const loI = Math.min(si.a.y, si.b.y);
+          const hiI = Math.max(si.a.y, si.b.y);
+          const loJ = Math.min(sj.a.y, sj.b.y);
+          const hiJ = Math.max(sj.a.y, sj.b.y);
+          if (loI <= hiJ && loJ <= hiI) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // Проверка самопересечения: не смежные ортогональные сегменты пересекаются
+  // (H×V пересечение в строго внутренней точке обоих сегментов)
+  hasSelfIntersection() {
+    const segs = this.getSegments();
+    if (segs.length < 4) return false;
+    for (let i = 0; i < segs.length; i++) {
+      for (let j = i + 2; j < segs.length; j++) {
+        // Соседние сегменты пересекаются только в общей вершине — это нормально
+        if (j === i + 1) continue;
+        if (this._segmentsCross(segs[i], segs[j])) return true;
+      }
+    }
+    return false;
+  }
+
+  // Два ортогональных сегмента пересекаются в строго внутренней точке
+  _segmentsCross(si, sj) {
+    if (si.orientation === sj.orientation) return false;
+    const hSeg = si.orientation === 'h' ? si : sj;
+    const vSeg = si.orientation === 'v' ? si : sj;
+    if (hSeg.orientation !== 'h' || vSeg.orientation !== 'v') return false;
+
+    const hx0 = Math.min(hSeg.a.x, hSeg.b.x);
+    const hx1 = Math.max(hSeg.a.x, hSeg.b.x);
+    const hy = hSeg.fixedCoord;
+    const vy0 = Math.min(vSeg.a.y, vSeg.b.y);
+    const vy1 = Math.max(vSeg.a.y, vSeg.b.y);
+    const vx = vSeg.fixedCoord;
+
+    // Строго внутреннее пересечение (не на концах)
+    const eps = 0.1;
+    return vx > hx0 + eps && vx < hx1 - eps && hy > vy0 + eps && hy < vy1 - eps;
+  }
+
+  // Попадание точки на отрезок
+  _pointOnSegment(px, py, ax, ay, bx, by, tolerance = 3) {
+    const d = distToSegment(px, py, ax, ay, bx, by);
+    if (d > tolerance) return false;
+    const minX = Math.min(ax, bx) - tolerance;
+    const maxX = Math.max(ax, bx) + tolerance;
+    const minY = Math.min(ay, by) - tolerance;
+    const maxY = Math.max(ay, by) + tolerance;
+    return px >= minX && px <= maxX && py >= minY && py <= maxY;
+  }
+
+  // Проверка: лежит ли какая-либо точка сгиба на сегменте своего же провода
+  hasWaypointOnOwnSegments(tolerance = 3) {
+    if (!this.waypoints || !this.waypoints.length) return false;
+    const segs = this.getSegments();
+    if (segs.length === 0) return false;
+    for (const wp of this.waypoints) {
+      for (const seg of segs) {
+        // Пропускаем сегменты, у которых waypoint — одна из конечных точек
+        if ((Math.abs(wp.x - seg.a.x) < ROUTE_EPS && Math.abs(wp.y - seg.a.y) < ROUTE_EPS) ||
+            (Math.abs(wp.x - seg.b.x) < ROUTE_EPS && Math.abs(wp.y - seg.b.y) < ROUTE_EPS)) {
+          continue;
+        }
+        if (this._pointOnSegment(wp.x, wp.y, seg.a.x, seg.a.y, seg.b.x, seg.b.y, tolerance)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // Проверка: лежит ли какая-либо точка сгиба на сегменте другого провода
+  hasWaypointOnOtherWires(layerManager, tolerance = 3) {
+    if (!this.waypoints || !this.waypoints.length || !layerManager) return false;
+    const shapes = layerManager.getInteractiveShapes();
+    for (const s of shapes) {
+      if (!s || s.type !== 'wire' || s.id === this.id) continue;
+      const pts = typeof s.getPoints === 'function' ? s.getPoints() : [];
+      for (const wp of this.waypoints) {
+        for (let i = 0; i < pts.length - 1; i++) {
+          if (this._pointOnSegment(wp.x, wp.y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, tolerance)) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  // Проверка коллинеарного наложения сегментов на сегменты чужих проводов.
+  // (Горизонталь на горизонталь на одной Y-координате, вертикаль на вертикаль
+  // на одном X — диапазоны перекрываются.)
+  hasSegmentOverlapWithOtherWires(layerManager) {
+    if (!layerManager) return false;
+    const mySegs = this.getSegments();
+    if (!mySegs.length) return false;
+    const shapes = layerManager.getInteractiveShapes();
+    for (const s of shapes) {
+      if (!s || s.type !== 'wire' || s.id === this.id) continue;
+      const otherPts = typeof s.getPoints === 'function' ? s.getPoints() : [];
+      for (let i = 0; i < otherPts.length - 1; i++) {
+        const oa = otherPts[i];
+        const ob = otherPts[i + 1];
+        const oHoriz = Math.abs(oa.y - ob.y) < ROUTE_EPS;
+        for (const ms of mySegs) {
+          if (oHoriz && ms.orientation === 'h' &&
+              Math.abs(ms.fixedCoord - oa.y) < ROUTE_EPS) {
+            const oLo = Math.min(oa.x, ob.x);
+            const oHi = Math.max(oa.x, ob.x);
+            const mLo = Math.min(ms.a.x, ms.b.x);
+            const mHi = Math.max(ms.a.x, ms.b.x);
+            if (mLo <= oHi && oLo <= mHi) return true;
+          }
+          if (!oHoriz && ms.orientation === 'v' &&
+              Math.abs(ms.fixedCoord - oa.x) < ROUTE_EPS) {
+            const oLo = Math.min(oa.y, ob.y);
+            const oHi = Math.max(oa.y, ob.y);
+            const mLo = Math.min(ms.a.y, ms.b.y);
+            const mHi = Math.max(ms.a.y, ms.b.y);
+            if (mLo <= oHi && oLo <= mHi) return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  // Проверка пересечения сегмента провода с bounding box компонентов
+  segmentIntersectsComponents(segA, segB, layerManager, excludeIds = new Set()) {
+    if (!layerManager) return false;
+    const shapes = layerManager.getInteractiveShapes();
+    for (const comp of shapes) {
+      if (!comp || comp.type !== 'component' || excludeIds.has(comp.id)) continue;
+      if (comp.componentType === 'junction') continue;
+      const bbox = comp.getAABB ? comp.getAABB() : comp.getBounds();
+      if (!bbox || bbox.width <= 0 || bbox.height <= 0) continue;
+      const rect = { x0: bbox.x, y0: bbox.y, x1: bbox.x + bbox.width, y1: bbox.y + bbox.height };
+      if (this._segmentIntersectsRect(segA, segB, rect)) return true;
+    }
+    return false;
+  }
+
+  // Пересечение отрезка (a->b) с прямоугольником (x0,y0,x1,y1)
+  _segmentIntersectsRect(a, b, rect) {
+    const segX0 = Math.min(a.x, b.x);
+    const segX1 = Math.max(a.x, b.x);
+    const segY0 = Math.min(a.y, b.y);
+    const segY1 = Math.max(a.y, b.y);
+    if (segX1 < rect.x0 || segX0 > rect.x1 || segY1 < rect.y0 || segY0 > rect.y1) return false;
+    if (Math.abs(a.y - b.y) < ROUTE_EPS) {
+      if (a.y > rect.y0 && a.y < rect.y1) {
+        if (!((segX0 <= rect.x0 && segX1 >= rect.x0) || (segX0 <= rect.x1 && segX1 >= rect.x1) || (rect.x0 <= segX0 && rect.x1 >= segX1))) {
+          return false;
+        }
+        return true;
+      }
+    }
+    if (Math.abs(a.x - b.x) < ROUTE_EPS) {
+      if (a.x > rect.x0 && a.x < rect.x1) {
+        if (!((segY0 <= rect.y0 && segY1 >= rect.y0) || (segY0 <= rect.y1 && segY1 >= rect.y1) || (rect.y0 <= segY0 && rect.y1 >= segY1))) {
+          return false;
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Удаление всех точек сгиба при обнаружении реальных пересечений:
+  // самопересечение (H×V), waypoint на своём/чужом проводе,
+  // наложение сегментов на чужой провод, сегмент пересекает компонент.
+  // Коллинеарные и накладывающиеся сегменты своего провода НЕ триггерят очистку —
+  // пользователь может править геометрию вручную.
+  clearWaypointsIfOverlapping(layerManager) {
+    if (this.waypoints && this.waypoints.length > 0) {
+      if (this.hasSelfIntersection() ||
+          this.hasWaypointOnOwnSegments()) {
+        this.waypoints = [];
+        return true;
+      }
+      if (layerManager) {
+        // Точки сгиба не должны лежать на чужих проводах
+        if (this.hasWaypointOnOtherWires(layerManager)) {
+          this.waypoints = [];
+          return true;
+        }
+        // Сегменты не должны накладываться на чужие провода
+        if (this.hasSegmentOverlapWithOtherWires(layerManager)) {
+          this.waypoints = [];
+          return true;
+        }
+      }
+      // Пересечение сегментов с компонентами
+      if (layerManager) {
+        const segs = this.getSegments();
+        const excludeIds = new Set([this.id]);
+        for (const seg of segs) {
+          if (this.segmentIntersectsComponents(seg.a, seg.b, layerManager, excludeIds)) {
+            this.waypoints = [];
+            return true;
+          }
+        }
+      }
+    }
+    return false;
   }
 
   // Проверка попадания в точку изгиба
@@ -1622,6 +1941,8 @@ export class WireShape extends Shape {
       this.waypoints = Array.isArray(data.waypoints)
         ? data.waypoints.map(normalizeWaypoint)
         : [];
+      // Автоматическое удаление точек при наложении сегментов
+      this.clearWaypointsIfOverlapping();
     }
     this.number = data.number !== undefined && data.number !== null ? String(data.number) : '';
     this.numberPrefix = data.numberPrefix !== undefined && data.numberPrefix !== null
@@ -1645,6 +1966,26 @@ export class WireShape extends Shape {
       ? { ...data.customTags }
       : {};
     if (data.labelRotation !== undefined) this.labelRotation = normalizeDeg(data.labelRotation);
+  }
+
+  // Проверка: свободен ли конец (не подключён к терминалу)
+  isFreeEnd(ref) {
+    if (!ref) return true;
+    return !(ref.shapeId !== undefined && ref.shapeId !== null);
+  }
+
+  // Мировые позиции свободных концов: [{ label: 'a'|'b', x, y, ref }]
+  getFreeEndPositions() {
+    const result = [];
+    for (const label of ['a', 'b']) {
+      const ref = this[label];
+      if (!ref || !this.isFreeEnd(ref)) continue;
+      const pos = this.getEndpoint(ref);
+      if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+        result.push({ label, x: pos.x, y: pos.y, ref });
+      }
+    }
+    return result;
   }
 
   toJSON() {

@@ -133,6 +133,12 @@
           Провода строятся ортогонально. Тяните сегмент или угол мышью для изменения маршрута.<br>
           Двойной клик по подписи — редактирование номера. Двойной клик по проводу — перепрокладка.
         </div>
+
+        <!-- Координаты точек сгиба -->
+        <div v-if="waypoints.length" class="wp-card">
+          <div class="label">Точки сгиба ({{ waypoints.length }})</div>
+          <pre class="wp-coords">{{ waypointsText }}</pre>
+        </div>
       </template>
 
       <!-- Примитивы -->
@@ -301,6 +307,12 @@ const waypoints = computed(() => {
   const wire = props.shape;
   if (!wire || wire.type !== 'wire') return [];
   return wire.waypoints || [];
+});
+
+const waypointsText = computed(() => {
+  const pts = waypoints.value;
+  if (!pts.length) return '';
+  return pts.map((p, i) => `#${i + 1}: (${p.x}, ${p.y})`).join('\n');
 });
 
 function round(value) {
@@ -476,5 +488,22 @@ function upd(key, value) {
 
 .properties-panel.theme-dark .wp-item--selected {
   background: rgba(96, 165, 250, 0.15);
+}
+
+.wp-coords {
+  margin: 4px 0 0;
+  padding: 8px;
+  font-size: 11px;
+  font-family: 'Courier New', Courier, monospace;
+  line-height: 1.5;
+  background: rgba(148, 163, 184, 0.08);
+  border-radius: 6px;
+  color: inherit;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.theme-dark .wp-coords {
+  background: rgba(148, 163, 184, 0.12);
 }
 </style>

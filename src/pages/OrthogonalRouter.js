@@ -3,23 +3,31 @@
 //  • сетка Ханана: линии по X/Y стартовой, конечной точек и границ препятствий
 //  • A* по 4 соседям со штрафом за поворот (меньше зигзагов)
 //  • блокировка рёбер и узлов, лежащих внутри прямоугольников-препятствий
+//  • блокировка рёбер, коллинеарно накладывающихся на существующие провода
+//  • блокировка узлов, лежащих на существующих проводах
 //  • упрощение коллинеарных сегментов
 //  • fallback на простой L-маршрут, если путь не найден
 //
 // Использование:
-//   import { routeOrthogonal, simplifyOrthogonal } from './OrthogonalRouter.js';
+//   import { routeOrthogonal, simplifyOrthogonal,
+//            projectTerminalOutward, getTerminalEdge,
+//            computeStaggeredClearance } from './OrthogonalRouter.js';
 //   const points = routeOrthogonal({x,y}, {x,y}, obstacles, options);
+//   const projected = projectTerminalOutward(terminalPos, compBox, clearance);
+//   const edge = getTerminalEdge(terminalPos, compBox);
+//   const clr = computeStaggeredClearance(6, 5, existingCount);
 //
 // obstacles — массив { x, y, width, height } в мировых координатах.
 // ============================================================================
 
 export const DEFAULT_ROUTER_OPTIONS = {
-  margin: 6,          // зазор от препятствий (мировые единицы)
+  margin: 0,          // зазор от препятствий (мировые единицы)
   turnPenalty: 12,    // штраф за поворот, чтобы избегать зигзагов
   searchMargin: 320,  // насколько расширять область поиска вокруг старт/финиша
   maxGridNodes: 20000, // защитный предел на размер сетки
   wireClearance: 3,   // допуск «точки сгиба на проводе»
-  avoidSegments: [],  // сегменты существующих проводов: на них нельзя ставить угол
+  avoidSegments: [],  // сегменты существующих проводов: на них нельзя ставить узлы,
+  // и рёбра нового провода не должны коллинеарно накладываться на них
 };
 
 // ---------------------------------------------------------------------------
@@ -125,6 +133,50 @@ function pointNearSegments(x, y, index, tol) {
   return false;
 }
 
+// Проверка: будет ли ребро (x1,y1)→(x2,y2) коллинеарно накладываться на какой-либо
+// сегмент из пространственного индекса. Сравниваются только сегменты одной ориентации:
+// горизонталь с горизонталью на одном Y, вертикаль с вертикалью на одном X.
+function edgeCollinearOverlapsAvoid(x1, y1, x2, y2, avoidIndex, tolerance) {
+  if (!avoidIndex) return false;
+  const { cells, cellSize } = avoidIndex;
+  const horiz = Math.abs(y1 - y2) < 0.001;
+  const minX = Math.min(x1, x2);
+  const maxX = Math.max(x1, x2);
+  const minY = Math.min(y1, y2);
+  const maxY = Math.max(y1, y2);
+
+  const cx0 = Math.floor(minX / cellSize);
+  const cx1 = Math.floor(maxX / cellSize);
+  const cy0 = Math.floor(minY / cellSize);
+  const cy1 = Math.floor(maxY / cellSize);
+
+  for (let cx = cx0; cx <= cx1; cx++) {
+    for (let cy = cy0; cy <= cy1; cy++) {
+      const bucket = cells.get(`${cx}:${cy}`);
+      if (!bucket) continue;
+      for (const s of bucket) {
+        const sHoriz = Math.abs(s.a.y - s.b.y) < 0.001;
+        if (horiz && sHoriz) {
+          // Оба горизонтальны — проверяем одну Y-координату и перекрытие X-диапазонов
+          if (Math.abs(y1 - s.a.y) < tolerance) {
+            const sMinX = Math.min(s.a.x, s.b.x);
+            const sMaxX = Math.max(s.a.x, s.b.x);
+            if (maxX > sMinX + tolerance && minX < sMaxX - tolerance) return true;
+          }
+        } else if (!horiz && !sHoriz) {
+          // Оба вертикальны — проверяем одну X-координату и перекрытие Y-диапазонов
+          if (Math.abs(x1 - s.a.x) < tolerance) {
+            const sMinY = Math.min(s.a.y, s.b.y);
+            const sMaxY = Math.max(s.a.y, s.b.y);
+            if (maxY > sMinY + tolerance && minY < sMaxY - tolerance) return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
 // Индекс запретных сегментов, ограниченный областью поиска
 function buildAvoidIndex(opts, start, end) {
   const segments = Array.isArray(opts.avoidSegments) ? opts.avoidSegments : [];
@@ -181,7 +233,7 @@ class MinHeap {
       items[0] = last;
       let i = 0;
       const n = items.length;
-      for (;;) {
+      for (; ;) {
         const l = i * 2 + 1;
         const r = i * 2 + 2;
         let smallest = i;
@@ -234,11 +286,15 @@ export function routeOrthogonal(start, end, obstacles = [], options = {}) {
   if (Math.abs(start.x - end.x) < 0.001 && Math.abs(start.y - end.y) < 0.001) {
     return [{ x: start.x, y: start.y }];
   }
-  // Уже выровнены по оси — прямая, если не мешают препятствия
+  // Уже выровнены по оси — прямая, если не мешают препятствия и провода
   if (Math.abs(start.x - end.x) < 0.001 || Math.abs(start.y - end.y) < 0.001) {
     const direct = [{ x: start.x, y: start.y }, { x: end.x, y: end.y }];
     const rects = prepareRects(obstacles, opts);
-    if (!segmentBlocked(start, end, rects)) return direct;
+    const avoidIndex = buildAvoidIndex(opts, start, end);
+    if (!segmentBlocked(start, end, rects) &&
+      !edgeCollinearOverlapsAvoid(start.x, start.y, end.x, end.y, avoidIndex, opts.wireClearance)) {
+      return direct;
+    }
   }
 
   const rects = prepareRects(obstacles, opts);
@@ -250,6 +306,14 @@ export function routeOrthogonal(start, end, obstacles = [], options = {}) {
   for (const r of rects) {
     xsRaw.push(r.x0, r.x1);
     ysRaw.push(r.y0, r.y1);
+  }
+  // Добавляем координаты концов существующих проводов, чтобы сетка имела
+  // достаточное разрешение для обхода проводов сбоку
+  const avoidSegmentsRaw = Array.isArray(opts.avoidSegments) ? opts.avoidSegments : [];
+  for (const s of avoidSegmentsRaw) {
+    if (!s || !s.a || !s.b) continue;
+    xsRaw.push(s.a.x, s.b.x);
+    ysRaw.push(s.a.y, s.b.y);
   }
   const xs = uniqueSorted(xsRaw);
   const ys = uniqueSorted(ysRaw);
@@ -304,20 +368,32 @@ export function routeOrthogonal(start, end, obstacles = [], options = {}) {
 
       const isEnd = nix === ixEnd && niy === iyEnd;
       const isStart = nix === ixStart && niy === iyStart;
+      const curIsStart = cur.ix === ixStart && cur.iy === iyStart;
+      const curIsEnd = cur.ix === ixEnd && cur.iy === iyEnd;
+      // Ребро, исходящее из старта или приходящее в финиш, может проходить
+      // сквозь границу компонента — терминал находится точно на границе.
+      const edgeExempt = curIsStart || curIsEnd || isStart || isEnd;
 
-      // Проверка ребра и узла
-      if (dix !== 0) {
-        if (hEdgeBlocked(cx, nxp, cy, rects)) continue;
-      } else {
-        if (vEdgeBlocked(cy, nyp, cx, rects)) continue;
+      // Проверка ребра и узла на пересечение с препятствиями (компонентами)
+      if (!edgeExempt) {
+        if (dix !== 0) {
+          if (hEdgeBlocked(cx, nxp, cy, rects)) continue;
+        } else {
+          if (vEdgeBlocked(cy, nyp, cx, rects)) continue;
+        }
       }
       if (!isEnd && !isStart && nodeBlocked(nxp, nyp, rects)) continue;
 
+      // Проверка ребра на коллинеарное наложение на существующие провода.
+      // Горизонтальное ребро не должно накладываться на горизонтальный сегмент провода,
+      // вертикальное — на вертикальный.
+      if (avoidIndex && edgeCollinearOverlapsAvoid(cx, cy, nxp, nyp, avoidIndex, opts.wireClearance)) continue;
+
+      // Узел не должен лежать на существующем проводе (кроме старта/финиша)
+      if (!isEnd && !isStart && avoidIndex &&
+        pointNearSegments(nxp, nyp, avoidIndex, opts.wireClearance)) continue;
+
       const ndir = dix !== 0 ? DIR_H : DIR_V;
-      // Запрет точки сгиба (поворота) на уже проложенном проводе.
-      // Угол образуется в ТЕКУЩЕМ узле при смене направления.
-      if (cur.dir !== DIR_NONE && cur.dir !== ndir && avoidIndex &&
-          pointNearSegments(cx, cy, avoidIndex, opts.wireClearance)) continue;
       const stepCost = Math.abs(nxp - cx) + Math.abs(nyp - cy);
       const turnCost = cur.dir !== DIR_NONE && cur.dir !== ndir ? opts.turnPenalty : 0;
       const ng = cur.g + stepCost + turnCost;
@@ -338,7 +414,7 @@ export function routeOrthogonal(start, end, obstacles = [], options = {}) {
   // Восстановление пути
   const raw = [];
   let key = foundKey;
-  for (;;) {
+  for (; ;) {
     const parts = key.split(',');
     raw.push({ x: xs[Number(parts[0])], y: ys[Number(parts[1])] });
     const p = parent.get(key);
@@ -364,6 +440,72 @@ function prepareRects(obstacles, opts) {
     rects.push(expandRect(o, margin));
   }
   return rects;
+}
+
+// ---------------------------------------------------------------------------
+// Проекция терминала наружу от компонента на величину clearance
+// (чтобы точки сгиба не создавались внутри области компонента)
+// ---------------------------------------------------------------------------
+export function projectTerminalOutward(terminalPos, compBox, clearance = 0) {
+  if (!terminalPos || !compBox) return { x: terminalPos?.x ?? 0, y: terminalPos?.y ?? 0 };
+
+  const { x: tx, y: ty } = terminalPos;
+  const right = compBox.x + compBox.width;
+  const bottom = compBox.y + compBox.height;
+  const tol = 0.5;
+
+  // Терминал ровно на одной из граней компонента
+  if (Math.abs(tx - compBox.x) <= tol) return { x: compBox.x - clearance, y: ty };
+  if (Math.abs(tx - right) <= tol) return { x: right + clearance, y: ty };
+  if (Math.abs(ty - compBox.y) <= tol) return { x: tx, y: compBox.y - clearance };
+  if (Math.abs(ty - bottom) <= tol) return { x: tx, y: bottom + clearance };
+
+  // Fallback: эвристика по центру компонента
+  const cx = compBox.x + compBox.width / 2;
+  const cy = compBox.y + compBox.height / 2;
+  const dx = tx - cx;
+  const dy = ty - cy;
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return { x: dx > 0 ? right + clearance : compBox.x - clearance, y: ty };
+  } else {
+    return { x: tx, y: dy > 0 ? bottom + clearance : compBox.y - clearance };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Определение грани компонента, на которой находится терминал
+// ---------------------------------------------------------------------------
+export function getTerminalEdge(terminalPos, compBox) {
+  if (!terminalPos || !compBox) return null;
+  const { x: tx, y: ty } = terminalPos;
+  const right = compBox.x + compBox.width;
+  const bottom = compBox.y + compBox.height;
+  const tol = 0.5;
+
+  if (Math.abs(tx - compBox.x) <= tol) return 'left';
+  if (Math.abs(tx - right) <= tol) return 'right';
+  if (Math.abs(ty - compBox.y) <= tol) return 'top';
+  if (Math.abs(ty - bottom) <= tol) return 'bottom';
+
+  // Fallback: эвристика по центру компонента
+  const cx = compBox.x + compBox.width / 2;
+  const cy = compBox.y + compBox.height / 2;
+  const dx = tx - cx;
+  const dy = ty - cy;
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return dx > 0 ? 'right' : 'left';
+  }
+  return dy > 0 ? 'bottom' : 'top';
+}
+
+// ---------------------------------------------------------------------------
+// Вычисление ступенчатого отступа для неперекрытия линий проводов,
+// исходящих из одной грани компонента.
+// existingEdgeCount — сколько проводов УЖЕ подключено к терминалам
+// той же грани этого компонента.
+// ---------------------------------------------------------------------------
+export function computeStaggeredClearance(baseClearance = 0, staggerStep = 5, existingEdgeCount = 0) {
+  return baseClearance + existingEdgeCount * staggerStep;
 }
 
 // Простой L-маршрут (как в routeOrthogonalPath), используется как fallback

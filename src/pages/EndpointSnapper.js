@@ -131,6 +131,28 @@ export class EndpointSnapper {
     return { x, y, snapped: false, type: null, target: null };
   }
 
+  /**
+   * Принудительная привязка ТОЛЬКО к сетке (игнорирует snap-точки фигур).
+   * Используется при перетаскивании сегментов и вершин проводов.
+   * @param {number} value - координата для привязки
+   * @param {number} scale - масштаб
+   * @returns {{x:number, y:number, snapped:boolean, type:string}}
+   */
+  snapToGrid(value, scale = 1) {
+    const opt = this.options();
+    if (!opt.snapToGrid) return { x: value, y: value, snapped: false, type: null };
+    const step = opt.gridStep || 50;
+    const snapped = Math.round(value / step) * step;
+    const tolerance = opt.snapDistance / (scale || 1);
+    const d = Math.abs(snapped - value);
+    return {
+      x: snapped,
+      y: snapped,
+      snapped: d <= tolerance,
+      type: 'grid',
+    };
+  }
+
   // -------------------------------------------------------------------------
   // Привязка при перетаскивании — "магнит" между snap-точками
   // dragSnapPoints — snap-точки перетаскиваемых фигур (с учётом текущего dx/dy мыши)
