@@ -80,7 +80,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'saved']);
 
 const name = ref('');
-const prefix = ref('KM');
+const prefix = ref('КМ');
 const category = ref('power');
 const parts = ref([]);
 const error = ref('');
@@ -113,7 +113,7 @@ function load() {
   name.value = template
     ? (template.isBuiltin ? `${template.name} (копия)` : template.name)
     : 'Новый аппарат';
-  prefix.value = template?.defaultBcoPrefix || 'KM';
+  prefix.value = template?.defaultBcoPrefix || 'КМ';
   category.value = template?.category || 'power';
   parts.value = template?.parts?.length
     ? JSON.parse(JSON.stringify(template.parts))
@@ -159,7 +159,7 @@ function save() {
   }
   const data = {
     name: safeName,
-    defaultBcoPrefix: String(prefix.value || 'KM').trim() || 'KM',
+    defaultBcoPrefix: String(prefix.value || 'КМ').trim() || 'КМ',
     category: category.value,
     parts: validParts,
   };

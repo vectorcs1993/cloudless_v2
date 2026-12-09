@@ -188,7 +188,7 @@
       <q-list dense class="menu-list">
         <q-item clickable v-close-popup @click="$emit('wire-numbering')">
           <q-item-section avatar><q-icon name="pin" /></q-item-section>
-          <q-item-section>Нумерация проводов…</q-item-section>
+          <q-item-section>Нумерация</q-item-section>
         </q-item>
         <q-item clickable v-close-popup @click="$emit('wire-table')">
           <q-item-section avatar><q-icon name="table_chart" /></q-item-section>
@@ -228,7 +228,7 @@
         </q-item>
         <q-item clickable v-close-popup @click="$emit('device-numbering')">
           <q-item-section avatar><q-icon name="format_list_numbered" /></q-item-section>
-          <q-item-section>Маркировка аппаратов…</q-item-section>
+          <q-item-section>Маркировка</q-item-section>
         </q-item>
         <q-separator />
         <q-item clickable v-close-popup @click="$emit('device-create')">

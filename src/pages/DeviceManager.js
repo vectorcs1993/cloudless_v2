@@ -47,7 +47,7 @@ export class DeviceManager {
     return generateNextBco(prefix, this.getAll().map((d) => d.bco));
   }
 
-  create({ templateId, bco, name, defaultPrefix = 'KM' }) {
+  create({ templateId, bco, name, defaultPrefix = 'КМ' }) {
     const safeBco = String(bco || '').trim() || this.nextBco(defaultPrefix);
     if (!this.isBcoUnique(safeBco)) {
       return { ok: false, error: `БЦО «${safeBco}» уже используется` };

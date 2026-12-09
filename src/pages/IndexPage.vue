@@ -8,11 +8,11 @@
       @zoom-out="zoomBy(1 / 1.2)" @zoom-fit="zoomFit" @show-components="showComponents" @show-layers="showLayers" @tool="setTool"
       @rotate="rotateSelected" @group="groupSelected" @ungroup="ungroupSelected" @align="alignSelected" @distribute="distributeSelected"
       @settings="settingsOpen = true" @create-component="openCreateComponent" @help="helpOpen = true" @about="aboutOpen = true"
-      @wire-numbering="numberingDialogOpen = true" @wire-table="wireTableDialogOpen = true" @renumber-selected="renumberSelected"
+      @wire-numbering="applyQuickWireNumbering" @wire-table="wireTableDialogOpen = true" @renumber-selected="renumberSelected"
       @clear-wire-numbers="clearNumbersSelected" @toggle-wire-labels="toggleWireLabels" @merge-common-node="mergeSelectedIntoCommonNode"
       @split-common-node="splitSelectedCommonNode" @device-table="deviceTableDialogOpen = true" @device-create="openCreateDeviceFromMenu"
       @device-create-template="onCreateDeviceTemplate" @device-rename-selected="onRenameSelectedDevices" @device-select-all-parts="onSelectAllParts"
-      @device-numbering="deviceNumberingDialogOpen = true" />
+      @device-numbering="applyQuickDeviceNumbering" />
 
     <ToolbarPanel class="area-toolbar" :tool="currentTool" :dark="isDarkTheme" :stroke="currentStroke" :stroke-width="currentStrokeWidth"
       :fill="currentFill" :can-undo="canUndo" :can-redo="canRedo" :selection-count="selectedShapes.length" :zoom="Math.round(scale * 100)"
@@ -21,9 +21,9 @@
       @update:strokeWidth="currentStrokeWidth = $event" @update:fill="currentFill = $event" @undo="undo" @redo="redo" @rotate="rotateSelected"
       @duplicate="duplicateSelected" @delete="deleteSelected" @zoom-in="zoomBy(1.2)" @zoom-out="zoomBy(1 / 1.2)" @zoom-fit="zoomFit"
       @toggle-grid="toggleGrid" @toggle-snap="toggleSnap" @toggle-dark="toggleDark" @align="alignSelected" @distribute="distributeSelected"
-      @group="groupSelected" @ungroup="ungroupSelected" @settings="settingsOpen = true" @wire-numbering="numberingDialogOpen = true"
+      @group="groupSelected" @ungroup="ungroupSelected" @settings="settingsOpen = true" @wire-numbering="applyQuickWireNumbering"
       @wire-table="wireTableDialogOpen = true" @toggle-wire-labels="toggleWireLabels" @device-table="deviceTableDialogOpen = true"
-      @device-numbering="deviceNumberingDialogOpen = true" @toggle-device-labels="toggleDeviceLabels" />
+      @device-numbering="applyQuickDeviceNumbering" @toggle-device-labels="toggleDeviceLabels" />
 
     <div class="workspace">
       <!-- Левая панель: overlay поверх канваса (не двигает канвас) -->
@@ -101,11 +101,9 @@
     <AddPartDialog v-model="addPartDialogOpen" :device="addPartDevice" :template="addPartTemplate" :instances="addPartInstances" :dark="isDarkTheme"
       @add="onAddPartChosen" />
 
-    <WireNumberingDialog v-model="numberingDialogOpen" :dark="isDarkTheme" :state="wireNumbering"
-      :selection-count="selectedShapes.filter((s) => s.type === 'wire').length" :active-layer-name="activeLayerName" @apply="applyWireNumbering" />
 
-    <DeviceNumberingDialog v-model="deviceNumberingDialogOpen" :dark="isDarkTheme" :state="deviceNumbering" :selection-count="devices.length"
-      :active-layer-name="activeLayerName" @apply="applyDeviceNumbering" />
+
+
 
     <DeviceTableDialog v-model="deviceTableDialogOpen" :dark="isDarkTheme" :devices="devices" :device-instances="getDeviceInstances" @create-device="onDeviceTableCreate"
       @delete-selected="onDeleteSelectedDevices" @delete-single="onDeleteDeviceById" @rename="onDeviceRename" @select-parts="onSelectDevicePartsById"
@@ -347,8 +345,8 @@ import {
 } from './DeviceNumbering.js';
 import { buildWireTable, filterRows, sortRows, groupRows, collectNetPrefixes } from './WireTable.js';
 import { computeWorldLabelAnchors } from './WireLabelLayout.js';
-import WireNumberingDialog from 'components/WireNumberingDialog.vue';
-import DeviceNumberingDialog from 'components/DeviceNumberingDialog.vue';
+
+
 import WireTableDialog from 'components/WireTableDialog.vue';
 import DeviceTableDialog from 'components/DeviceTableDialog.vue';
 import {
@@ -435,10 +433,10 @@ let leftResizeStartWidth = 0;
 
 // Подсистема нумерации проводов
 const wireNumbering = ref(createWireNumberingState());
-const numberingDialogOpen = ref(false);
+
 // Подсистема маркировки аппаратов
 const deviceNumbering = ref(createDeviceNumberingState());
-const deviceNumberingDialogOpen = ref(false);
+
 const wireTableDialogOpen = ref(false);
 const deviceTableDialogOpen = ref(false);
 const tableSelectedIds = ref([]);
@@ -1031,17 +1029,10 @@ function onDeviceUpdate(patch = {}) {
     notify(`БЦО «${patch.bco}» уже используется`, 'negative');
     return;
   }
-  pushHistory();
-  const result = deviceManager.rename(
-    device.deviceId,
-    patch.bco !== undefined ? patch.bco : device.bco,
-    patch.name !== undefined ? patch.name : device.name
-  );
-  if (!result.ok) {
-    notify(result.error, 'negative');
-    return;
-  }
-  syncDeviceToInstances(result.device);
+  // Обновляем без истории для промежуточных символов
+  if (patch.bco !== undefined) device.bco = patch.bco;
+  if (patch.name !== undefined) device.name = patch.name;
+  syncDeviceToInstances(device);
   scheduleRender();
 }
 
@@ -2042,6 +2033,58 @@ function applyNumberingResult(result) {
   scheduleRender();
 }
 
+/**
+ * Быстрая нумерация: ОДНА ЦЕПЬ — ОДИН НОМЕР, слева направо, поиск следующего свободного при конфликте.
+ */
+function applyQuickWireNumbering() {
+  const allShapes = layerManager.getAllShapes();
+  const wires = allShapes.filter((s) => s.type === 'wire');
+  if (!wires.length) {
+    notify('В проекте нет проводов', 'warning');
+    return;
+  }
+  pushHistory();
+  // Жёстко задаём параметры: perNet, порядок слева направо, политика nextFree
+  const settings = {
+    mode: 'perNet',
+    order: 'leftRight',
+    conflictPolicy: 'nextFree',
+    reset: 'none',
+    scope: 'all',
+    start: 1,
+    step: 1,
+    padding: 0,
+    prefix: '',
+    suffix: '',
+    separator: '',
+    template: '{number}',
+    preserveExisting: false,
+    fillGaps: false,
+    showLabels: true,
+    fontSize: 9,
+    labelColor: '#1d4ed8',
+  };
+  wireNumbering.value.settings = settings;
+  // Пересчитываем граф соединений перед нумерацией
+  recomputeWireNets();
+  const result = numberWires({
+    wires,
+    nets: wireNumbering.value.nets,
+    settings,
+    scope: 'all',
+    selectedIds: selectedShapes.value.filter((s) => s.type === 'wire').map((s) => s.id),
+    activeLayerId: activeLayerId.value,
+    layerNames: Object.fromEntries(layers.value.map((l) => [l.id, l.name])),
+    netPrefixes: collectNetPrefixes(wires, allShapes),
+  });
+  applyNumberingResult(result);
+  if (result.conflicts.length) {
+    notify(`Нумерация выполнена, конфликтов: ${result.conflicts.length}`, 'warning');
+  } else {
+    notify(`Пронумеровано цепей: ${result.processed}`, 'positive');
+  }
+}
+
 function applyWireNumbering(payload = {}) {
   const settings = normalizeSettings(payload.settings || wireNumbering.value.settings);
   const scope = payload.scope || settings.scope || 'all';
@@ -2066,7 +2109,6 @@ function applyWireNumbering(payload = {}) {
     netPrefixes: collectNetPrefixes(wires, allShapes),
   });
   applyNumberingResult(result);
-  numberingDialogOpen.value = false;
   if (result.conflicts.length) {
     notify(`Нумерация выполнена, конфликтов: ${result.conflicts.length}`, 'warning');
   } else {
@@ -2142,10 +2184,105 @@ function clearNumbersSelected() {
 // ===========================================================================
 // Маркировка аппаратов (БЦО)
 // ===========================================================================
+
+/**
+ * Быстрая маркировка аппаратов: слева направо, поиск следующего свободного при конфликте.
+ */
+function applyQuickDeviceNumbering() {
+  const activeLayer = layers.value.find((l) => l.id === activeLayerId.value);
+
+  // Очищаем все номера аппаратов перед маркировкой
+  pushHistory();
+  for (const d of devices.value) {
+    d.bco = '';
+  }
+
+  const devicesWithMeta = devices.value.map((d) => {
+    const instances = getDeviceInstances(d.deviceId);
+    const template = getDeviceTemplate(d.templateId);
+    let cx = 0, cy = 0;
+    if (instances.length) {
+      for (const inst of instances) {
+        cx += inst.x || 0;
+        cy += inst.y || 0;
+      }
+      cx /= instances.length;
+      cy /= instances.length;
+    }
+    return {
+      ...d,
+      _x: cx,
+      _y: cy,
+      _layerId: activeLayer?.id || '',
+      _layerName: activeLayer?.name || '',
+      _template: template,
+      _templateName: template?.name || '',
+    };
+  });
+
+  if (!devicesWithMeta.length) {
+    notify('В проекте нет аппаратов', 'warning');
+    return;
+  }
+
+  // Жёстко задаём параметры: порядок слева направо, политика nextFree
+  const settings = {
+    mode: 'sequential',
+    order: 'leftRight',
+    conflictPolicy: 'nextFree',
+    reset: 'none',
+    scope: 'all',
+    start: 1,
+    step: 1,
+    padding: 0,
+    prefix: '',
+    suffix: '',
+    separator: '',
+    template: '{prefix}{number}',
+    preserveExisting: false,
+    showLabels: true,
+  };
+  deviceNumbering.value.settings = settings;
+
+  const result = markDevices({
+    devices: devicesWithMeta,
+    settings,
+    scope: 'all',
+    selectedIds: selectedShapes.value
+      .filter((s) => s.deviceId)
+      .map((s) => s.deviceId)
+      .filter(Boolean),
+    activeLayerId: activeLayerId.value,
+  });
+
+  // Применяем назначения
+  const deviceById = new Map(devices.value.map((d) => [d.deviceId, d]));
+  for (const assignment of result.assignments) {
+    const device = deviceById.get(assignment.deviceId);
+    if (!device) continue;
+    device.bco = assignment.bco;
+    syncDeviceToInstances(device);
+  }
+
+  scheduleRender();
+
+  if (result.conflicts.length) {
+    notify(`Маркировка выполнена, конфликтов: ${result.conflicts.length}`, 'warning');
+  } else {
+    notify(`Промаркировано аппаратов: ${result.processed}`, 'positive');
+  }
+}
+
 function applyDeviceNumbering(payload = {}) {
   const settings = normalizeDeviceSettings(payload.settings || deviceNumbering.value.settings);
   const scope = payload.scope || settings.scope || 'all';
   const activeLayer = layers.value.find((l) => l.id === activeLayerId.value);
+
+  // Очищаем все номера аппаратов перед маркировкой
+  pushHistory();
+  for (const d of devices.value) {
+    d.bco = '';
+  }
 
   // Подготавливаем устройства с дополнительными полями для маркировки
   const devicesWithMeta = devices.value.map((d) => {
@@ -2180,6 +2317,12 @@ function applyDeviceNumbering(payload = {}) {
   pushHistory();
   deviceNumbering.value.settings = settings;
 
+  // Очищаем все номера аппаратов перед маркировкой
+  for (const d of devices.value) {
+    d.bco = '';
+    syncDeviceToInstances(d);
+  }
+
   const result = markDevices({
     devices: devicesWithMeta,
     settings,
@@ -2200,7 +2343,6 @@ function applyDeviceNumbering(payload = {}) {
     syncDeviceToInstances(device);
   }
 
-  deviceNumberingDialogOpen.value = false;
   scheduleRender();
 
   if (result.conflicts.length) {
@@ -3268,10 +3410,10 @@ function onKeyDown(e) {
     return;
   }
 
-  // Провода: диалоги нумерации и таблицы (не конфликтуют с существующими)
+  // Провода: быстрая нумерация и таблица (не конфликтуют с существующими)
   if (ctrl && e.altKey && e.code === 'KeyN') {
     e.preventDefault();
-    numberingDialogOpen.value = true;
+    applyQuickWireNumbering();
     return;
   }
   if (ctrl && e.altKey && e.code === 'KeyT') {

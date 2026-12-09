@@ -147,7 +147,7 @@ export const BUILTIN_DEFS = {
   },
   // --- Составные аппараты: части (катушки и контакты) ----------------------
   coil_km: {
-    name: 'Катушка', prefix: 'KM', defaultBcoPrefix: 'KM', cat: 'power', labelY: 34, vb: '-36 -26 72 52',
+    name: 'Катушка', prefix: 'KM', defaultBcoPrefix: 'КМ', cat: 'power', labelY: 34, vb: '-36 -26 72 52',
     pins: [{ name: 'A1', x: -30, y: 0 }, { name: 'A2', x: 30, y: 0 }],
     draw: () => `<line class="sym" x1="-30" y1="0" x2="-18" y2="0"/>
       <rect class="sym" x="-18" y="-12" width="36" height="24" rx="2"/>
@@ -161,7 +161,7 @@ export const BUILTIN_DEFS = {
       <line class="sym" x1="18" y1="0" x2="30" y2="0"/>`,
   },
   contact_no: {
-    name: 'Контакт NO', prefix: 'KM', defaultBcoPrefix: 'KM', cat: 'power', labelY: 34, vb: '-36 -26 72 52',
+    name: 'Контакт NO', prefix: 'KM', defaultBcoPrefix: 'КМ', cat: 'power', labelY: 34, vb: '-36 -26 72 52',
     pins: [{ name: '1', x: -30, y: 0 }, { name: '2', x: 30, y: 0 }],
     draw: () => `<line class="sym" x1="-30" y1="0" x2="-16" y2="0"/>
       <circle class="sym-fill" cx="-16" cy="0" r="2.6"/>
@@ -170,7 +170,7 @@ export const BUILTIN_DEFS = {
       <line class="sym" x1="16" y1="0" x2="30" y2="0"/>`,
   },
   contact_nc: {
-    name: 'Контакт NC', prefix: 'KM', defaultBcoPrefix: 'KM', cat: 'power', labelY: 34, vb: '-36 -26 72 52',
+    name: 'Контакт NC', prefix: 'KM', defaultBcoPrefix: 'КМ', cat: 'power', labelY: 34, vb: '-36 -26 72 52',
     pins: [{ name: '1', x: -30, y: 0 }, { name: '2', x: 30, y: 0 }],
     draw: () => `<line class="sym" x1="-30" y1="0" x2="30" y2="0"/>
       <circle class="sym-fill" cx="-16" cy="0" r="2.6"/>
@@ -178,7 +178,7 @@ export const BUILTIN_DEFS = {
       <line class="sym" x1="0" y1="-16" x2="0" y2="-6"/>`,
   },
   contact_aux_no: {
-    name: 'Вспом. контакт NO', prefix: 'KM', defaultBcoPrefix: 'KM', cat: 'control', labelY: 34, vb: '-36 -26 72 52',
+    name: 'Вспом. контакт NO', prefix: 'KM', defaultBcoPrefix: 'КМ', cat: 'control', labelY: 34, vb: '-36 -26 72 52',
     pins: [{ name: '13', x: -30, y: 0 }, { name: '14', x: 30, y: 0 }],
     draw: () => `<line class="sym" x1="-30" y1="0" x2="-16" y2="0"/>
       <circle class="sym-fill" cx="-16" cy="0" r="2.6"/>
@@ -187,7 +187,7 @@ export const BUILTIN_DEFS = {
       <line class="sym" x1="16" y1="0" x2="30" y2="0"/>`,
   },
   contact_aux_nc: {
-    name: 'Вспом. контакт NC', prefix: 'KM', defaultBcoPrefix: 'KM', cat: 'control', labelY: 34, vb: '-36 -26 72 52',
+    name: 'Вспом. контакт NC', prefix: 'KM', defaultBcoPrefix: 'КМ', cat: 'control', labelY: 34, vb: '-36 -26 72 52',
     pins: [{ name: '13', x: -30, y: 0 }, { name: '14', x: 30, y: 0 }],
     draw: () => `<line class="sym" x1="-30" y1="0" x2="30" y2="0"/>
       <circle class="sym-fill" cx="-16" cy="0" r="2.6"/>

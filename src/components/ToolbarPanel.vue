@@ -38,12 +38,12 @@
 
 
 
-      <q-btn dense flat icon="pin" title="Нумерация проводов…" @click="$emit('wire-numbering')" />
+      <q-btn dense flat icon="pin" title="Нумерация" @click="$emit('wire-numbering')" />
       <q-btn dense flat icon="table_chart" title="Таблица проводов…" @click="$emit('wire-table')" />
       <q-btn dense flat :icon="showWireLabels ? 'label' : 'label_off'" title="Показать/скрыть номера проводов"
         :color="showWireLabels ? 'primary' : undefined" @click="$emit('toggle-wire-labels')" />
       <q-btn dense flat icon="devices" title="Таблица аппаратов…" @click="$emit('device-table')" />
-      <q-btn dense flat icon="format_list_numbered" title="Маркировка аппаратов…" @click="$emit('device-numbering')" />
+      <q-btn dense flat icon="format_list_numbered" title="Маркировка" @click="$emit('device-numbering')" />
       <q-btn dense flat :icon="showDeviceLabels ? 'label' : 'label_off'" title="Показать/скрыть маркировку аппаратов"
         :color="showDeviceLabels ? 'primary' : undefined" @click="$emit('toggle-device-labels')" />
 

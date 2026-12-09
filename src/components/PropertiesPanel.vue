@@ -28,8 +28,8 @@
             {{ device.bco }}
             <span class="device-name">{{ device.name || deviceTemplate?.name }}</span>
           </div>
-          <PanelInput :dark="dark" label="БЦО аппарата" :model-value="device.bco" @change="(v) => $emit('update-device', { bco: v })" />
-          <PanelInput :dark="dark" label="Наименование аппарата" :model-value="device.name" @change="(v) => $emit('update-device', { name: v })" />
+          <PanelInput :dark="dark" label="БЦО аппарата" :model-value="device.bco" @update:model-value="(v) => $emit('update-device', { bco: v })" />
+          <PanelInput :dark="dark" label="Наименование аппарата" :model-value="device.name" @update:model-value="(v) => $emit('update-device', { name: v })" />
           <div class="muted">
             Часть: <b>{{ partName }}</b><br>
             Выводы: {{ activePins.join(', ') || 'все' }}<br>

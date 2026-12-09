@@ -1019,13 +1019,17 @@ export class ComponentShape extends Shape {
     return getDefinition(this.componentType);
   }
 
-  // БЦО берётся из родительского аппарата, кэш — резервный вариант
+  // БЦО: приоритет — собственный shape.bco (синхронизированный с устройством),
+  // затем device.bco через резолвер, затем label как fallback
   getBco() {
+    // Собственный БЦО фигуры (синхронизирован syncDeviceToInstances)
+    if (this.bco) return this.bco;
+    // БЦО из родительского аппарата
     if (this.deviceId && _deviceResolver) {
       const device = _deviceResolver(this.deviceId);
       if (device && device.bco) return device.bco;
     }
-    return this.bco || this.label || '';
+    return this.label || '';
   }
 
   // Все выводы, объявленные в УГО

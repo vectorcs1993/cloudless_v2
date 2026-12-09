@@ -89,7 +89,7 @@ const scopeOptions = computed(() => [
 
 const preview = computed(() => previewDeviceNumber(settings.value, settings.value.start, {
   layer: props.activeLayerName,
-  templatePrefix: 'KM',
+  templatePrefix: 'КМ',
 }));
 
 const templateValid = computed(() => validateTemplate(settings.value.template).ok);

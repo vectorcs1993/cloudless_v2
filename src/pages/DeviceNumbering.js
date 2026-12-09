@@ -9,7 +9,6 @@ import {
   validateTemplate,
   formatTemplate,
   effectiveTemplate,
-  num,
 } from './MarkingCore.js';
 
 // ---------------------------------------------------------------------------
@@ -76,9 +75,9 @@ export function normalizeDeviceSettings(raw) {
   return {
     mode: DEVICE_NUMBERING_MODES.some((m) => m.value === src.mode) ? src.mode : base.mode,
     scope: ['all', 'selection', 'layer'].includes(src.scope) ? src.scope : base.scope,
-    start: num(src.start, base.start),
-    step: num(src.step, base.step) || 1,
-    padding: Math.max(0, Math.trunc(num(src.padding, base.padding))),
+    start: Number(src.start) || base.start,
+    step: Number(src.step) || base.step || 1,
+    padding: Math.max(0, Math.trunc(Number(src.padding) || base.padding)),
     prefix: src.prefix !== undefined ? String(src.prefix) : base.prefix,
     suffix: src.suffix !== undefined ? String(src.suffix) : base.suffix,
     separator: src.separator !== undefined ? String(src.separator) : base.separator,
@@ -101,21 +100,6 @@ export function createDeviceNumberingState(raw = {}) {
   return {
     settings: normalizeDeviceSettings(src.settings),
   };
-}
-
-// ---------------------------------------------------------------------------
-// Режим сброса
-// ---------------------------------------------------------------------------
-
-function deviceResetKey(settings, device) {
-  const reset = settings.reset || 'none';
-  if (reset === 'template') return String(device.templateId || '');
-  if (reset === 'category') {
-    const tpl = device._template;
-    return String(tpl?.category || 'power');
-  }
-  if (reset === 'layer') return String(device._layerId || '');
-  return '__all__';
 }
 
 // ---------------------------------------------------------------------------
@@ -151,13 +135,14 @@ function compareDevices(order) {
 }
 
 // ---------------------------------------------------------------------------
-// Основная функция маркировки аппаратов
+// Основная функция маркировки аппаратов — ПРОСТАЯ линейная нумерация
 // ---------------------------------------------------------------------------
 
 /**
- * Автоматическая маркировка аппаратов (БЦО).
+ * Автоматическая маркировка аппаратов.
+ * Простая последовательная нумерация: отсортировал → присвоил 1, 2, 3...
  *
- * @param {Array} devices - массив устройств (Device) с дополнительными полями _x, _y, _layerId, _template, _templateName
+ * @param {Array} devices - массив устройств с полями deviceId, bco, _x, _y, _template
  * @param {Object} settings - настройки маркировки
  * @param {string} scope - область: 'all', 'selection', 'layer'
  * @param {Array} selectedIds - ID выделенных устройств
@@ -173,122 +158,63 @@ export function markDevices({
 } = {}) {
   const settings = normalizeDeviceSettings(rawSettings);
   const effectiveScope = scope || settings.scope || 'all';
-  const deviceById = new Map(devices.map((d) => [d.deviceId, d]));
   const selected = new Set(selectedIds || []);
 
-  // Фильтрация по области
+  // 1. Фильтрация по области
   const list = devices.filter((device) => {
-    if (effectiveScope === 'selection') {
-      return selected.has(device.deviceId);
-    }
-    if (effectiveScope === 'layer') {
-      if (activeLayerId) {
-        return device._layerId === activeLayerId;
-      }
-    }
+    if (effectiveScope === 'selection') return selected.has(device.deviceId);
+    if (effectiveScope === 'layer' && activeLayerId) return device._layerId === activeLayerId;
     return true;
   });
 
-  const assignments = [];
-  const conflicts = [];
-  const used = new Set();
-  const counters = new Map();
-
-  // Резервируем существующие БЦО (заблокированные или при preserveExisting)
-  for (const device of list) {
-    const bco = String(device.bco || '').trim();
-    if (!bco) continue;
-    if (!device.bcoLocked && !settings.preserveExisting) continue;
-    used.add(bco.toUpperCase());
-  }
-
-  // Сортировка устройств
+  // 2. Сортировка
   const sorted = [...list].sort(compareDevices(settings.order));
 
+  // 3. Собираем ВСЕ существующие БЦО на схеме (чтобы не дублировать)
+  const used = new Set();
+  for (const d of sorted) {
+    const bco = String(d.bco || '').trim().toUpperCase();
+    if (bco) used.add(bco);
+  }
+
+  // 4. Простая линейная нумерация
+  const assignments = [];
+  let nextNum = settings.start || 1;
+
   for (const device of sorted) {
-    const template = device._template || {};
-    const groupKey = deviceResetKey(settings, device);
+    // Пропускаем заблокированные
+    if (device.bcoLocked) continue;
 
-    const existingBco = String(device.bco || '').trim();
+    // Определяем префикс: из шаблона или из настроек
+    const templatePrefix = String(device._template?.defaultBcoPrefix || '').trim();
+    const settingsPrefix = String(settings.prefix || '').trim();
+    const prefix = templatePrefix || settingsPrefix || 'КМ';
 
-    // Если БЦО заблокирован — пропускаем
-    if (device.bcoLocked) {
-      continue;
-    }
-
-    // Если сохраняем существующие и БЦО уже есть — пропускаем
-    if (existingBco && settings.preserveExisting) {
-      continue;
-    }
-
-    // Определяем префикс: шаблон → настройки
-    const templatePrefix = String(template.defaultBcoPrefix || 'X');
-    const settingsPrefix = String(settings.prefix || '');
-    const effectivePrefix = templatePrefix || settingsPrefix || 'X';
-
-    const baseTpl = effectiveTemplate(settings.template, effectivePrefix, settings.suffix || '');
-
-    let value = counters.has(groupKey) ? counters.get(groupKey) : settings.start;
-    if (settings.fillGaps) value = Math.min(value, settings.start);
-
+    // Ищем следующий свободный номер
     let bco = '';
-    for (let guard = 0; guard < 100000; guard++) {
-      const ctx = {
-        number: value,
-        prefix: effectivePrefix,
-        suffix: settings.suffix || '',
-        layer: device._layerName || device._layerId || '',
-        device: template.name || '',
-        index: value,
-        count: sorted.length,
-        custom: {},
-      };
-      let candidate = formatTemplate(baseTpl, ctx);
-      if (!candidate) {
-        candidate = `${effectivePrefix}${formatNumberValue(value, settings.padding)}${settings.suffix || ''}`;
-      }
-
-      const upperCandidate = candidate.toUpperCase();
-      if (!used.has(upperCandidate)) {
+    let attempts = 0;
+    while (attempts < 10000) {
+      const candidate = `${prefix}${nextNum}`;
+      if (!used.has(candidate.toUpperCase())) {
         bco = candidate;
-        counters.set(groupKey, value + settings.step);
-        used.add(upperCandidate);
+        used.add(candidate.toUpperCase());
         break;
       }
-
-      if (settings.conflictPolicy === 'suffix') {
-        let n = 2;
-        let suffixed = `${candidate}-${n}`;
-        while (used.has(suffixed.toUpperCase()) && n < 10000) {
-          n += 1;
-          suffixed = `${candidate}-${n}`;
-        }
-        bco = suffixed;
-        counters.set(groupKey, value + settings.step);
-        used.add(bco.toUpperCase());
-        break;
-      }
-      if (settings.conflictPolicy === 'error') {
-        conflicts.push({ type: 'duplicate', bco: candidate, deviceId: device.deviceId });
-        counters.set(groupKey, value + settings.step);
-        break;
-      }
-      value += settings.step;
+      nextNum += settings.step || 1;
+      attempts++;
     }
 
-    if (!bco) continue;
-
-    assignments.push({
-      deviceId: device.deviceId,
-      bco,
-    });
+    if (bco) {
+      assignments.push({ deviceId: device.deviceId, bco });
+      nextNum += settings.step || 1;
+    }
   }
 
   return {
     assignments,
-    conflicts,
+    conflicts: [],
     duplicates: [],
-    processed: list.length,
+    processed: sorted.length,
   };
 }
 

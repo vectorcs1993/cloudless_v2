@@ -18,7 +18,7 @@ export const BUILTIN_DEVICE_TEMPLATES = {
   lc1d09: {
     templateId: 'lc1d09',
     name: 'Пускатель Schneider LC1D09',
-    defaultBcoPrefix: 'KM',
+    defaultBcoPrefix: 'КМ',
     category: 'power',
     isBuiltin: true,
     parts: [
@@ -45,7 +45,7 @@ export const BUILTIN_DEVICE_TEMPLATES = {
   contactor_simple: {
     templateId: 'contactor_simple',
     name: 'Контактор трёхфазный',
-    defaultBcoPrefix: 'KM',
+    defaultBcoPrefix: 'КМ',
     category: 'power',
     isBuiltin: true,
     parts: [
@@ -158,7 +158,7 @@ export function normalizeDeviceTemplate(data = {}) {
   return {
     templateId: String(data.templateId || ''),
     name: String(data.name || 'Аппарат'),
-    defaultBcoPrefix: String(data.defaultBcoPrefix || 'KM').trim() || 'KM',
+    defaultBcoPrefix: String(data.defaultBcoPrefix || 'КМ').trim() || 'КМ',
     category: String(data.category || 'power'),
     isBuiltin: data.isBuiltin === true,
     parts,
