@@ -130,6 +130,12 @@ export class InteractionManager {
     return Math.round(v / step) * step;
   }
 
+  // Привязка координаты к сетке
+  snapCoord(v) {
+    const step = this.deps.getGridStep ? this.deps.getGridStep() : (this.options.gridStep?.value || 50);
+    return Math.round(v / step) * step;
+  }
+
   snap(world, excludeIds = []) {
     const result = this.deps.snapper.snap(world.x, world.y, excludeIds, this.scale);
     this.renderer.setSnapPoint(result.snapped ? result : null);
@@ -1424,10 +1430,12 @@ export class InteractionManager {
     let target;
     if (st.orientation === 'h') {
       const snapped = this.snapToWorld({ x: a.x, y: world.y }, [st.wire.id]);
-      target = snapped.y;
+      // Примагничивание координаты Y к сетке
+      target = this.snapCoord(snapped.y);
     } else {
       const snapped = this.snapToWorld({ x: world.x, y: a.y }, [st.wire.id]);
-      target = snapped.x;
+      // Примагничивание координаты X к сетке
+      target = this.snapCoord(snapped.x);
     }
     const next = shiftRouteSegment(pts, st.segIndex, target);
     if (st.wire.setRoutePoints(next)) this.onChange();
@@ -1450,7 +1458,10 @@ export class InteractionManager {
     // Возвращаем исходный маршрут, чтобы индекс вершины не «плыл»
     if (Array.isArray(st.startPoints)) st.wire.setRoutePoints(st.startPoints);
     const snapped = this.snapToWorld(world, [st.wire.id]);
-    if (st.wire.moveVertex(st.vertexIndex, { x: snapped.x, y: snapped.y })) this.onChange();
+    // Примагничивание к сетке: ортогональное примагничивание вершины к узлам
+    const x = this.snapCoord(snapped.x);
+    const y = this.snapCoord(snapped.y);
+    if (st.wire.moveVertex(st.vertexIndex, { x, y })) this.onChange();
   }
 
   // Перепрокладка провода с обходом препятствий
