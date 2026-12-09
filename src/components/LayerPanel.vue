@@ -13,14 +13,16 @@
       </PanelInput>
     </div>
 
-    <div class="tree-wrap">
+    <div class="tree-wrap" ref="treeWrapRef" @mousedown="onTreeMouseDown" @mouseup="onTreeMouseUp">
       <q-tree :dark="dark" :nodes="treeNodes" node-key="id" label-key="label" children-key="children" v-model:expanded="expanded"
-        :selected="treeSelected" @update:selected="onSelected" no-connectors>
+        :selected="treeSelected" @update:selected="onTreeSelectionChange" no-connectors>
         <template #default-header="prop">
           <div class="tree-row" :class="{
             'is-layer': prop.node.isLayer,
             'is-group': prop.node.isGroup,
-            active: prop.node.isLayer && prop.node.layerId === activeLayerId
+            active: prop.node.isLayer && prop.node.layerId === activeLayerId,
+            'is-component': prop.node.isElement && !prop.node.isLayer && !prop.node.isGroup,
+            'selected': prop.node.shapeId && (props.selectedComponentIds || []).includes(prop.node.shapeId),
           }">
             <q-icon :name="prop.node.icon" size="15px" :color="prop.node.iconColor || undefined" />
             <span class="node-label">{{ prop.node.label }}</span>
@@ -76,16 +78,30 @@ const props = defineProps({
   groups: { type: Array, default: () => [] },
   activeLayerId: { type: String, default: '' },
   selectedIds: { type: Array, default: () => [] },
+  selectedComponentIds: { type: Array, default: () => [] },
   dark: { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
   'select-layer', 'toggle-visible', 'toggle-lock', 'add', 'remove', 'rename',
   'select-element', 'select-group', 'delete-element', 'toggle-element-visible', 'toggle-element-lock',
+  'update:selected-component-ids', 'select-components',
 ]);
 
 const search = ref('');
 const expanded = ref([]);
+const treeWrapRef = ref(null);
+let lastModifierState = { ctrl: false, shift: false };
+
+function onTreeMouseDown(e) {
+  lastModifierState.ctrl = e.ctrlKey || e.metaKey;
+  lastModifierState.shift = e.shiftKey;
+}
+
+function onTreeMouseUp() {
+  lastModifierState.ctrl = false;
+  lastModifierState.shift = false;
+}
 
 const ICONS = {
   line: 'show_chart',
@@ -186,10 +202,102 @@ const hasAnyElements = computed(() => props.layers.some((l) => l.elements.length
 
 const activeLayer = computed(() => props.layers.find((l) => l.id === props.activeLayerId) || null);
 
-const treeSelected = computed(() => {
-  if (props.selectedIds.length !== 1) return null;
-  return `shape:${props.selectedIds[0]}`;
+// Flat list всех component shape IDs (для range selection)
+const flatComponentIds = computed(() => {
+  const ids = [];
+  for (const layer of props.layers) {
+    for (const shape of layer.elements) {
+      if (shape.type === 'component') ids.push(shape.id);
+    }
+  }
+  return ids;
 });
+
+const lastSelectedCompIndex = ref(-1);
+
+const treeSelected = computed({
+  get: () => {
+    // Для multi-select: возвращаем все выбранные component nodes
+    const selected = [];
+    for (const id of (props.selectedComponentIds || [])) {
+      selected.push(`shape:${id}`);
+    }
+    // Также добавляем из selectedIds (если selectedComponentIds пуст)
+    if (!selected.length) {
+      for (const id of (props.selectedIds || [])) {
+        selected.push(`shape:${id}`);
+      }
+    }
+    return selected.length ? selected : null;
+  },
+  set: (value) => {
+    // При установке из q-tree (клик) — обрабатываем multi-select
+    const ids = Array.isArray(value) ? value : (value ? [value] : []);
+    handleTreeSelection(ids);
+  },
+});
+
+function handleTreeSelection(selectedKeys) {
+  // selectedKeys — массив ключей выбранных узлов
+  const shapeKeys = selectedKeys.filter((k) => k && k.startsWith('shape:'));
+  const shapeIds = shapeKeys.map((k) => Number(k.slice(6)));
+
+  // Обновляем selectedComponentIds
+  emit('update:selected-component-ids', shapeIds);
+
+  // Emit select-components для каждого выбранного компонента
+  for (const id of shapeIds) {
+    emit('select-components', [id]);
+  }
+}
+
+function onTreeSelectionChange(selectedKeys) {
+  // Quasar emit-ит @update:selected при изменении выделения
+  // Используем lastModifierState для определения режима multi-select
+  if (!selectedKeys) {
+    emit('update:selected-component-ids', []);
+    return;
+  }
+
+  const keys = Array.isArray(selectedKeys) ? selectedKeys : [selectedKeys];
+  const shapeKeys = keys.filter((k) => k && k.startsWith('shape:'));
+  const shapeIds = shapeKeys.map((k) => Number(k.slice(6)));
+
+  // Определяем, какие компоненты были кликнуты (новые в selection)
+  const prevIds = new Set(props.selectedComponentIds || []);
+  const clickedIds = shapeIds.filter((id) => !prevIds.has(id));
+
+  if (!clickedIds.length) return;
+
+  const ctrl = lastModifierState.ctrl;
+  const shift = lastModifierState.shift;
+  const clickedId = clickedIds[0];
+  const clickedIndex = flatComponentIds.value.indexOf(clickedId);
+
+  let newSelection;
+
+  if (shift && lastSelectedCompIndex.value >= 0) {
+    // Range selection (Shift+click)
+    const start = Math.min(lastSelectedCompIndex.value, clickedIndex);
+    const end = Math.max(lastSelectedCompIndex.value, clickedIndex);
+    newSelection = flatComponentIds.value.slice(start, end + 1);
+  } else if (ctrl) {
+    // Toggle selection (Ctrl+click)
+    newSelection = new Set(props.selectedComponentIds || []);
+    if (newSelection.has(clickedId)) {
+      newSelection.delete(clickedId);
+    } else {
+      newSelection.add(clickedId);
+    }
+    newSelection = Array.from(newSelection);
+  } else {
+    // Single select (click)
+    newSelection = [clickedId];
+  }
+
+  lastSelectedCompIndex.value = clickedIndex >= 0 ? clickedIndex : -1;
+  emit('update:selected-component-ids', newSelection);
+}
 
 watch(
   () => props.layers.map((l) => l.id).join('|'),
@@ -322,6 +430,11 @@ function collapseAll() {
 
 .tree-row.active {
   background: rgba(37, 99, 235, 0.15);
+}
+
+.tree-row.is-component.selected {
+  background: rgba(37, 99, 235, 0.2);
+  outline: 1px solid rgba(37, 99, 235, 0.4);
 }
 
 .node-label {

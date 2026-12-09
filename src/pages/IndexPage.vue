@@ -31,16 +31,21 @@
             <q-tab name="library" label="Библиотека" />
             <q-tab name="layers" label="Слои" />
           </q-tabs>
-          <div class="left-content">
-            <ComponentPalette v-show="leftTab === 'library'" :dark="isDarkTheme" :version="libraryVersion" @place="startPlaceComponent"
-              @edit="openEditComponent" @delete="onDeleteComponent" @create="openCreateComponent" @create-device-template="onCreateDeviceTemplate"
-              @edit-device-template="onEditDeviceTemplate" @delete-device-template="onDeleteDeviceTemplate" />
-            <LayerPanel v-show="leftTab === 'layers'" :layers="layers" :groups="groups" :active-layer-id="activeLayerId"
-              :selected-ids="selectedShapes.map((s) => s.id)" :dark="isDarkTheme" @select-layer="selectLayer" @toggle-visible="toggleLayerVisibility"
-              @toggle-lock="toggleLayerLock" @add="addLayer" @remove="removeLayer" @rename="renameLayer" @select-element="selectElementById"
-              @select-group="selectGroupById" @delete-element="deleteElementById" @toggle-element-visible="toggleElementVisibility"
-              @toggle-element-lock="toggleElementLock" />
-          </div>
+          <q-tab-panels v-model="leftTab" animated class="bottom-panels">
+            <q-tab-panel name="library" class="q-pa-none">
+              <ComponentPalette :dark="isDarkTheme" :version="libraryVersion" @place="startPlaceComponent" @edit="openEditComponent"
+                @delete="onDeleteComponent" @create="openCreateComponent" @create-device-template="onCreateDeviceTemplate"
+                @edit-device-template="onEditDeviceTemplate" @delete-device-template="onDeleteDeviceTemplate" />
+            </q-tab-panel>
+            <q-tab-panel name="layers" class="q-pa-none">
+              <LayerPanel :layers="layers" :groups="groups" :active-layer-id="activeLayerId" :selected-ids="selectedShapes.map((s) => s.id)"
+                :selected-component-ids="syncedComponentTableSelectedIds" :dark="isDarkTheme" @select-layer="selectLayer" @toggle-visible="toggleLayerVisibility"
+                @toggle-lock="toggleLayerLock" @add="addLayer" @remove="removeLayer" @rename="renameLayer" @select-element="selectElementById"
+                @select-group="selectGroupById" @delete-element="deleteElementById" @toggle-element-visible="toggleElementVisibility"
+                @toggle-element-lock="toggleElementLock" @update:selected-component-ids="syncedComponentTableSelectedIds = $event"
+                @select-components="selectComponentsByIds" />
+            </q-tab-panel>
+          </q-tab-panels>
         </template>
         <template v-slot:after>
           <main class="canvas-main">
@@ -77,16 +82,17 @@
                         <q-separator />
                         <div class="bottom-panels-wrap">
                           <q-tab-panels v-model="bottomTab" animated class="bottom-panels">
-                            <q-tab-panel name="devices" class="q-pa-none">
-                              <DeviceTablePanel :dark="isDarkTheme" :devices="devices" :device-instances="getDeviceInstances"
-                                @create-device="onDeviceTableCreate" @delete-selected="onDeleteSelectedDevices" @delete-single="onDeleteDeviceById"
-                                @rename="onDeviceRename" @select-parts="onSelectDevicePartsById" @focus-device="onFocusDevice"
-                                @export-csv="exportDeviceTableCSV" />
+                             <q-tab-panel name="devices" class="q-pa-none">
+                               <DeviceTablePanel :dark="isDarkTheme" :devices="devices" :device-instances="getDeviceInstances"
+                                 :selected-device-ids="syncedDeviceTableSelectedIds" @create-device="onDeviceTableCreate"
+                                 @delete-selected="onDeleteSelectedDevices" @delete-single="onDeleteDeviceById" @rename="onDeviceRename"
+                                 @select-parts="onSelectDevicePartsById" @focus-device="onFocusDevice" @select-devices="selectDevicesByIds"
+                                 @update:selected-device-ids="syncedDeviceTableSelectedIds = $event" @export-csv="exportDeviceTableCSV" />
                             </q-tab-panel>
                             <q-tab-panel name="wires" class="q-pa-none">
                               <WireTablePanel :dark="isDarkTheme" :groups="wireTableData.groups" :columns="wireTableData.columns"
                                 :stats="wireTableData.stats" :table-state="wireNumbering.table" :common-nodes="wireNumbering.commonNodes"
-                                :selected-ids="tableSelectedIds" @update:selected-ids="tableSelectedIds = $event"
+                                :selected-ids="syncedWireTableSelectedIds" @update:selected-ids="syncedWireTableSelectedIds = $event"
                                 @update:table-state="onTableStateUpdate" @update-number="onTableNumberUpdate" @update-field="onTableFieldUpdate"
                                 @toggle-lock="onTableToggleLock" @clear="onTableClearNumbers" @renumber="onTableRenumber"
                                 @merge="onTableMergeCommonNode" @split="onTableSplitCommonNode" @focus-wire="focusWire"
@@ -459,6 +465,99 @@ const deviceNumbering = ref(createDeviceNumberingState());
 const bottomTab = ref('devices');
 const bottomTabsRef = ref(null);
 const tableSelectedIds = ref([]);
+
+// Синхронизированное выделение для таблицы проводов:
+// при изменении selectedShapes → обновляем tableSelectedIds (только провода)
+const syncedWireTableSelectedIds = computed({
+  get: () => tableSelectedIds.value,
+  set: (value) => {
+    tableSelectedIds.value = value;
+    // Обновляем выделение на холсте
+    const list = (value || [])
+      .map((id) => layerManager.getShapeById(id))
+      .filter((s) => s && s.type === 'wire');
+    setSelection(list);
+  },
+});
+
+// Наблюдатель: выделение на холсте → таблица проводов (только провода)
+let _syncingSelection = false;
+watch(selectedShapes, () => {
+  if (_syncingSelection) return;
+  _syncingSelection = true;
+  const wireIds = selectedShapes.value
+    .filter((s) => s.type === 'wire')
+    .map((s) => s.id);
+  tableSelectedIds.value = wireIds;
+  setTimeout(() => { _syncingSelection = false; }, 0);
+}, { deep: false });
+
+// ===========================================================================
+// Синхронизация выделения компонентов (shape-level) между холстом и таблицей слоёв
+// ===========================================================================
+const tableSelectedComponentIds = ref([]);
+
+const syncedComponentTableSelectedIds = computed({
+  get: () => tableSelectedComponentIds.value,
+  set: (value) => {
+    tableSelectedComponentIds.value = value;
+    // Обновляем выделение на холсте
+    const list = (value || [])
+      .map((id) => layerManager.getShapeById(id))
+      .filter((s) => s && s.type === 'component');
+    setSelection(list);
+  },
+});
+
+// Наблюдатель: выделение на холсте → таблица компонентов (в слое)
+let _syncingComponentSelection = false;
+watch(selectedShapes, () => {
+  if (_syncingComponentSelection) return;
+  _syncingComponentSelection = true;
+  const compIds = selectedShapes.value
+    .filter((s) => s.type === 'component')
+    .map((s) => s.id);
+  tableSelectedComponentIds.value = compIds;
+  setTimeout(() => { _syncingComponentSelection = false; }, 0);
+}, { deep: false });
+
+function selectComponentsByIds(ids) {
+  const list = (ids || [])
+    .map((id) => layerManager.getShapeById(id))
+    .filter((s) => s && s.type === 'component');
+  setSelection(list);
+}
+
+// Наблюдатель: выделение на холсте → таблица аппаратов
+const tableSelectedDeviceIds = ref([]);
+
+const syncedDeviceTableSelectedIds = computed({
+  get: () => tableSelectedDeviceIds.value,
+  set: (value) => {
+    tableSelectedDeviceIds.value = value;
+    // Обновляем выделение на холсте
+    const deviceIds = new Set(value || []);
+    if (!deviceIds.size) {
+      setSelection([]);
+      return;
+    }
+    const list = layerManager
+      .getAllShapes()
+      .filter((s) => s && s.type === 'component' && deviceIds.has(s.deviceId));
+    setSelection(list);
+  },
+});
+
+let _syncingDeviceSelection = false;
+watch(selectedShapes, () => {
+  if (_syncingDeviceSelection) return;
+  _syncingDeviceSelection = true;
+  const deviceIds = [...new Set(
+    selectedShapes.value.filter((s) => s?.deviceId).map((s) => s.deviceId)
+  )];
+  tableSelectedDeviceIds.value = deviceIds;
+  setTimeout(() => { _syncingDeviceSelection = false; }, 0);
+}, { deep: false });
 
 // q-tabs внутри панели q-splitter при монтировании получает нулевую ширину
 // и рисует пустую полосу. Форсируем пересчёт раскладки вкладок после layout.
@@ -1278,6 +1377,20 @@ function onSelectDevicePartsById(deviceRows) {
   if (!deviceRows?.length) return;
   const shapes = [];
   for (const row of deviceRows) {
+    shapes.push(...getDeviceInstances(row.deviceId));
+  }
+  setSelection(shapes);
+}
+
+function onDeviceTableSelectParts(rows) {
+  // Синхронизация выделения: таблица аппаратов ↔ холст
+  deviceTableSelectedRows.value = rows || [];
+  if (!rows?.length) {
+    setSelection([]);
+    return;
+  }
+  const shapes = [];
+  for (const row of rows) {
     shapes.push(...getDeviceInstances(row.deviceId));
   }
   setSelection(shapes);
@@ -2575,6 +2688,18 @@ function selectWiresByIds(ids) {
   setSelection(list);
 }
 
+function selectDevicesByIds(ids) {
+  const deviceIds = new Set(ids || []);
+  if (!deviceIds.size) {
+    setSelection([]);
+    return;
+  }
+  const list = layerManager
+    .getAllShapes()
+    .filter((s) => s && s.type === 'component' && deviceIds.has(s.deviceId));
+  setSelection(list);
+}
+
 function openNumberEditDialog(wire) {
   if (!wire || wire.type !== 'wire') return;
   numberEditWireId.value = wire.id;
@@ -3819,6 +3944,14 @@ body,
   overflow: hidden;
   padding: 0;
   height: 100%;
+}
+
+.bottom-panels-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .theme-dark .area-canvas {

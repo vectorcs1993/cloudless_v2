@@ -1,52 +1,32 @@
 <template>
   <div class="device-table-panel" :class="{ 'theme-dark': dark }">
-    <q-table :dark="dark" :rows="filtered" :columns="visibleColumns" row-key="deviceId" dense flat
+    <q-table :dark="dark" :rows="rows" :columns="columns" row-key="deviceId" dense flat
       virtual-scroll :virtual-scroll-item-size="32" :virtual-scroll-sticky-size-start="32"
       :pagination="{ rowsPerPage: 0 }" :rows-per-page-options="[0]" hide-pagination
-      selection="multiple" :selected="selectedRows" @update:selected="onTableSelection" class="device-table">
+      selection="multiple" :selected="selectedRows" @update:selected="onTableSelection"
+      @row-click="onRowClick" class="device-table">
 
       <template v-slot:top>
         <div class="table-toolbar">
           <div class="toolbar-row">
-            <PanelInput :dark="dark" v-model="search" label="Поиск по БЦО / названию" class="search-input" clearable>
-              <template #prepend><q-icon name="search" /></template>
-            </PanelInput>
-            <PanelSelect :dark="dark" v-model="activeFilter" :options="categoryOptions" option-label="label" option-value="value"
-              emit-value map-options label="Категория" class="filter-select" />
-          </div>
-          <div class="toolbar-actions">
             <PanelButton icon="add" label="Добавить" @click="$emit('create-device')" />
-            <PanelButton icon="delete" label="Удалить" color="secondary" :disable="!selected.length"
-              @click="$emit('delete-selected', selected)" />
-            <PanelButton icon="content_copy" label="Части" color="info" :disable="!selected.length"
-              @click="$emit('select-parts', selected)" />
-            <PanelButton icon="file_download" label="CSV" @click="exportCSV" />
-            <q-btn dense flat icon="view_column" title="Колонки">
-              <q-menu>
-                <q-list dense style="min-width: 180px">
-                  <q-item v-for="col in columns" :key="col.key" clickable @click="toggleColumn(col.key)">
-                    <q-item-section avatar>
-                      <q-checkbox :dark="dark" :model-value="!hiddenColumns.includes(col.key)" @click.stop="toggleColumn(col.key)" />
-                    </q-item-section>
-                    <q-item-section>{{ col.label }}</q-item-section>
-                  </q-item>
-                </q-list>
-              </q-menu>
-            </q-btn>
+            <PanelButton icon="delete" label="Удалить" color="secondary" :disable="!selectedRows.length"
+              @click="$emit('delete-selected', selectedRows)" />
+            <PanelButton icon="content_copy" label="Части" color="info" :disable="!selectedRows.length"
+              @click="$emit('select-parts', selectedRows)" />
           </div>
         </div>
       </template>
 
       <template v-slot:top-right>
         <div class="table-foot row items-center">
-          <span class="selection-info">Всего: {{ devices.length }} · Выбрано: {{ selected.length }}</span>
+          <span class="selection-info">Всего: {{ devices.length }} · Выбрано: {{ selectedRows.length }}</span>
         </div>
       </template>
 
       <template v-slot:header-cell="headerProps">
         <q-th :props="headerProps" class="col-head" @click.stop="sortBy(headerProps.col.name)">
           {{ headerProps.col.label }}
-          <q-icon v-if="sortKey === headerProps.col.name" :name="sortDesc ? 'arrow_downward' : 'arrow_upward'" size="12px" />
         </q-th>
       </template>
 
@@ -86,8 +66,8 @@
         <q-td :props="cellProps" class="actions-col">
           <q-btn dense flat size="sm" icon="my_location" title="Найти на холсте"
             @click.stop="$emit('focus-device', cellProps.row.deviceId)" />
-          <q-btn dense flat size="sm" icon="select_all" title="Выделить все части"
-            @click.stop="$emit('select-parts', [cellProps.row])" />
+          <q-btn dense flat size="sm" icon="select_all" title="Выделить на холсте"
+            @click.stop="$emit('select-devices', [cellProps.row.deviceId])" />
           <q-btn dense flat size="sm" icon="edit" title="Переименовать"
             @click.stop="$emit('rename', { deviceId: cellProps.row.deviceId, bco: cellProps.row.bco, name: cellProps.row.name })" />
           <q-btn dense flat size="sm" icon="delete" color="negative" title="Удалить"
@@ -99,16 +79,15 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { computed } from 'vue';
 import { getAllDeviceTemplates } from '../pages/DeviceLibrary.js';
 import PanelButton from './PanelButton.vue';
-import PanelInput from './PanelInput.vue';
-import PanelSelect from './PanelSelect.vue';
 
 const props = defineProps({
   dark: { type: Boolean, default: false },
   devices: { type: Array, default: () => [] },
   deviceInstances: { type: Function, default: () => () => [] },
+  selectedDeviceIds: { type: Array, default: () => [] },
 });
 
 const emit = defineEmits([
@@ -117,39 +96,10 @@ const emit = defineEmits([
   'delete-single',
   'rename',
   'select-parts',
+  'select-devices',
   'focus-device',
-  'export-csv',
+  'update:selected-device-ids',
 ]);
-
-const search = ref('');
-const activeFilter = ref('all');
-const sortKey = ref('');
-const sortDesc = ref(false);
-const hiddenColumns = ref([]);
-const selected = ref([]);
-
-watch(() => props.devices, () => { selected.value = []; });
-
-const columns = [
-  { name: 'bco', label: 'БЦО', field: 'bco', align: 'left', sortable: true, visible: true },
-  { name: 'name', label: 'Название', field: 'name', align: 'left', sortable: true, visible: true },
-  { name: 'template', label: 'Шаблон', field: 'templateName', align: 'left', sortable: true, visible: true },
-  { name: 'category', label: 'Категория', field: 'category', align: 'center', sortable: true, visible: true },
-  { name: 'partsCount', label: 'Части', field: 'partsCount', align: 'center', sortable: true, visible: true },
-  { name: 'createdAt', label: 'Создан', field: 'createdAt', align: 'center', sortable: true, visible: false },
-  { name: 'actions', label: 'Действия', align: 'center', sortable: false, visible: true },
-];
-
-const visibleColumns = computed(() => columns.filter((c) => !hiddenColumns.value.includes(c.name)));
-
-const categoryOptions = computed(() => {
-  const templates = getAllDeviceTemplates();
-  const cats = [...new Set(props.devices.map((d) => templates.find((t) => t.templateId === d.templateId)?.category || 'power'))];
-  return [
-    { value: 'all', label: 'Все' },
-    ...cats.map((c) => ({ value: c, label: c === 'power' ? 'Силовые' : c === 'control' ? 'Управление' : c })),
-  ];
-});
 
 const deviceMap = computed(() => {
   const map = {};
@@ -157,55 +107,91 @@ const deviceMap = computed(() => {
   return map;
 });
 
-const tableRows = computed(() => props.devices.map((device) => {
-  const tpl = deviceMap.value[device.templateId];
-  return {
-    deviceId: device.deviceId,
-    bco: device.bco || '',
-    name: device.name || '',
-    templateId: device.templateId || '',
-    templateName: tpl?.name || 'Неизвестный шаблон',
-    category: tpl?.category || 'power',
-    partsCount: props.deviceInstances(device.deviceId)?.length || 0,
-    createdAt: device.createdAt || 0,
-  };
-}));
-
-const filtered = computed(() => {
-  const q = search.value.trim().toLowerCase();
-  const cat = activeFilter.value;
-  let rows = tableRows.value;
-  if (q) {
-    rows = rows.filter((r) =>
-      (r.bco || '').toLowerCase().includes(q) ||
-      (r.name || '').toLowerCase().includes(q) ||
-      (r.templateName || '').toLowerCase().includes(q)
-    );
-  }
-  if (cat && cat !== 'all') rows = rows.filter((r) => r.category === cat);
-  if (sortKey.value) {
-    const key = sortKey.value;
-    const dir = sortDesc.value ? -1 : 1;
-    rows = [...rows].sort((a, b) => {
-      const va = a[key];
-      const vb = b[key];
-      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
-      return String(va || '').localeCompare(String(vb || '')) * dir;
-    });
-  }
-  return rows;
+const rows = computed(() => {
+  const map = deviceMap.value;
+  return props.devices.map((device) => {
+    const tpl = map[device.templateId];
+    return {
+      deviceId: device.deviceId,
+      bco: device.bco || '',
+      name: device.name || '',
+      templateId: device.templateId || '',
+      templateName: tpl?.name || 'Неизвестный шаблон',
+      category: tpl?.category || 'power',
+      partsCount: props.deviceInstances(device.deviceId)?.length || 0,
+      createdAt: device.createdAt || 0,
+    };
+  });
 });
 
-function sortBy(key) {
-  if (!key) return;
-  if (sortKey.value === key) sortDesc.value = !sortDesc.value;
-  else { sortKey.value = key; sortDesc.value = false; }
+const columns = [
+  { key: 'bco', label: 'БЦО', field: 'bco', sortable: true },
+  { key: 'name', label: 'Название', field: 'name', sortable: true },
+  { key: 'templateName', label: 'Шаблон', field: 'templateName', sortable: false },
+  { key: 'category', label: 'Категория', field: 'category', sortable: false },
+  { key: 'partsCount', label: 'Части', field: 'partsCount', sortable: true },
+  { key: 'actions', label: 'Действия', field: '', sortable: false },
+];
+
+// === ТОЧНО КАК В WIRETABLEPANEL ===
+const selected = computed({
+  get: () => props.selectedDeviceIds || [],
+  set: (value) => emit('update:selected-device-ids', value),
+});
+
+function isDeviceSelected(deviceId) {
+  return selected.value.includes(deviceId);
 }
 
-function toggleColumn(key) {
-  const idx = hiddenColumns.value.indexOf(key);
-  if (idx >= 0) hiddenColumns.value.splice(idx, 1);
-  else hiddenColumns.value.push(key);
+const selectedRows = computed(() => rows.value.filter((r) => isDeviceSelected(r.deviceId)));
+
+function onTableSelection(rows) {
+  const deviceIds = (rows || []).map((row) => row.deviceId);
+  selected.value = deviceIds;
+  // Emit для синхронизации с холстом
+  if (deviceIds.length) {
+    emit('select-devices', deviceIds);
+  }
+}
+
+function onRowClick(evt, row) {
+  // Клик по строке — выделяем устройство на холсте
+  const ctrl = evt.ctrlKey || evt.metaKey;
+  const shift = evt.shiftKey;
+  const deviceId = row.deviceId;
+
+  if (ctrl) {
+    // Toggle
+    const current = selected.value || [];
+    const idx = current.indexOf(deviceId);
+    if (idx >= 0) {
+      current.splice(idx, 1);
+    } else {
+      current.push(deviceId);
+    }
+    selected.value = current;
+    emit('select-devices', current);
+  } else if (shift) {
+    // Range — добавляем все от последнего до текущего
+    const allDeviceIds = rows.map((r) => r.deviceId);
+    const lastIdx = allDeviceIds.lastIndexOf(selected.value?.[selected.value.length - 1]);
+    const currIdx = allDeviceIds.indexOf(deviceId);
+    if (lastIdx >= 0) {
+      const start = Math.min(lastIdx, currIdx);
+      const end = Math.max(lastIdx, currIdx);
+      const range = allDeviceIds.slice(start, end + 1);
+      selected.value = range;
+      emit('select-devices', range);
+    }
+  } else {
+    // Single select
+    selected.value = [deviceId];
+    emit('select-devices', [deviceId]);
+  }
+}
+
+function sortBy(key) {
+  // Сортировка отключена
 }
 
 function getCategoryColor(cat) {
@@ -214,29 +200,6 @@ function getCategoryColor(cat) {
     case 'control': return 'blue';
     default: return 'grey';
   }
-}
-
-const selectedRows = computed(() => selected.value);
-
-function onTableSelection(rows) {
-  selected.value = rows;
-}
-
-function exportCSV() {
-  const rows = filtered.value;
-  if (!rows.length) return;
-  const header = 'БЦО,Название,Шаблон,Категория,Части\n';
-  const csv = header + rows.map((r) =>
-    `"${r.bco}","${r.name}","${r.templateName}","${r.category}","${r.partsCount}"`
-  ).join('\n');
-  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'devices.csv';
-  a.click();
-  URL.revokeObjectURL(url);
-  emit('export-csv');
 }
 </script>
 
@@ -289,7 +252,6 @@ function exportCSV() {
   width: 100%;
 }
 
-/* Toolbar внутри q-table top slot */
 .table-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -309,14 +271,6 @@ function exportCSV() {
 
 .toolbar-actions {
   margin-left: auto;
-}
-
-.search-input {
-  width: clamp(140px, 24vw, 260px);
-}
-
-.filter-select {
-  width: clamp(110px, 16vw, 160px);
 }
 
 .table-foot {

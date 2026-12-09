@@ -1,13 +1,13 @@
 <template>
   <div class="wire-table-panel" :class="{ 'theme-dark': dark }">
-    <q-table :dark="dark" :rows="flatRows" :columns="qColumns" row-key="id" dense flat
-      virtual-scroll :virtual-scroll-item-size="32" :virtual-scroll-sticky-size-start="32"
-      :pagination="{ rowsPerPage: 0 }" :rows-per-page-options="[0]" hide-pagination
-      selection="multiple" :selected="selectedRows" @update:selected="onTableSelection" class="wire-table">
+    <q-table :dark="dark" :rows="flatRows" :columns="qColumns" row-key="id" dense flat virtual-scroll :virtual-scroll-item-size="32"
+      :virtual-scroll-sticky-size-start="32" :pagination="{ rowsPerPage: 0 }" :rows-per-page-options="[0]" hide-pagination selection="multiple"
+      :selected="selectedRows" @update:selected="onTableSelection" class="wire-table">
 
       <template v-slot:header-default="props">
         <q-tr :props="props">
-          <q-th v-for="col in props.cols" :key="col.name" :props="props" :class="{ 'col-head': col.sortable !== false }" @click.stop="col.sortable !== false && sortBy(col.name)">
+          <q-th v-for="col in props.cols" :key="col.name" :props="props" :class="{ 'col-head': col.sortable !== false }"
+            @click.stop="col.sortable !== false && sortBy(col.name)">
             {{ col.label }}
             <q-icon v-if="col.sortable !== false && sortKey === col.name" :name="sortDesc ? 'arrow_downward' : 'arrow_upward'" size="12px" />
           </q-th>
@@ -32,8 +32,8 @@
               <span class="color-dot" :style="{ background: rowProps.row.color || '#0f172a' }"></span>
             </template>
             <template v-else-if="col.name === 'locked'">
-              <q-btn dense flat size="sm" :icon="rowProps.row.locked ? 'lock' : 'lock_open'"
-                :color="rowProps.row.locked ? 'warning' : undefined" @click.stop="$emit('toggle-lock', rowProps.row.wireId)" />
+              <q-btn dense flat size="sm" :icon="rowProps.row.locked ? 'lock' : 'lock_open'" :color="rowProps.row.locked ? 'warning' : undefined"
+                @click.stop="$emit('toggle-lock', rowProps.row.wireId)" />
             </template>
             <template v-else-if="col.name === 'status'">
               <span class="status" :class="'status-' + rowProps.row.status">{{ statusLabel(rowProps.row.status) }}</span>
@@ -46,18 +46,12 @@
               <q-input :dark="dark" dense borderless class="cell-input" :model-value="rowProps.row.section"
                 @change="(v) => $emit('update-field', { wireId: rowProps.row.wireId, field: 'section', value: v })" />
             </template>
-            <template v-else-if="col.name === 'phase'">
-              <q-input :dark="dark" dense borderless class="cell-input" :model-value="rowProps.row.phase"
-                @change="(v) => $emit('update-field', { wireId: rowProps.row.wireId, field: 'phase', value: v })" />
-            </template>
             <template v-else-if="col.name === 'commonNode'">
               {{ rowProps.row.commonNodeName || '—' }}
             </template>
             <template v-else-if="col.name === 'actions'">
-              <q-btn dense flat size="sm" icon="my_location" title="Перейти к проводу"
-                @click.stop="$emit('focus-wire', rowProps.row.wireId)" />
-              <q-btn dense flat size="sm" icon="select_all" title="Выделить на холсте"
-                @click.stop="$emit('select-wires', [rowProps.row.wireId])" />
+              <q-btn dense flat size="sm" icon="my_location" title="Перейти к проводу" @click.stop="$emit('focus-wire', rowProps.row.wireId)" />
+              <q-btn dense flat size="sm" icon="select_all" title="Выделить на холсте" @click.stop="$emit('select-wires', [rowProps.row.wireId])" />
             </template>
             <template v-else>
               {{ col.field(rowProps.row) }}
@@ -73,12 +67,11 @@
               @update:model-value="(v) => updateTable({ search: v || '' })">
               <template v-slot:prepend><q-icon name="search" /></template>
             </PanelInput>
-            <PanelSelect :dark="dark" v-model="status" :options="statusOptions" option-label="label" option-value="value"
-              emit-value map-options label="Статус" class="filter-select"
+            <PanelSelect :dark="dark" v-model="status" :options="statusOptions" option-label="label" option-value="value" emit-value map-options
+              label="Статус" class="filter-select"
               @update:model-value="(v) => updateTable({ filters: { ...(tableState?.filters || {}), status: v } })" />
-            <PanelSelect :dark="dark" v-model="groupBy" :options="groupOptions" option-label="label" option-value="value"
-              emit-value map-options label="Группировка" class="filter-select"
-              @update:model-value="(v) => updateTable({ groupBy: v })" />
+            <PanelSelect :dark="dark" v-model="groupBy" :options="groupOptions" option-label="label" option-value="value" emit-value map-options
+              label="Группировка" class="filter-select" @update:model-value="(v) => updateTable({ groupBy: v })" />
           </div>
           <div class="toolbar-actions">
             <PanelButton icon="format_list_numbered" label="Нумеровать" :disable="!selected.length" @click="$emit('renumber', selected)" />
