@@ -1173,7 +1173,7 @@ export class ComponentShape extends Shape {
 
   // Переопределяем draw напрямую: компонент вращается вокруг точки установки,
   // поэтому базовая логика Shape.draw (поворот вокруг центра bounds) не подходит.
-  draw(ctx, scale, isSelected, isHovered, strokeOverride, showBcoLabel = true) {
+  draw(ctx, scale, isSelected, isHovered, strokeOverride, showBcoLabel = true, isDarkTheme = false) {
     const def = this.getDef();
     if (!def || !this.visible) return;
     const baseColor = strokeOverride || this.stroke;
@@ -1181,6 +1181,7 @@ export class ComponentShape extends Shape {
     // Единый цвет меток — как у самого компонента (включая ховер)
     const labelColor = isSelected ? SELECT_COLOR : isHovered ? HOVER_COLOR : baseColor;
     const valueColor = isSelected ? SELECT_COLOR : isHovered ? HOVER_COLOR : baseColor;
+    const isDark = isDarkTheme;
 
     // labelVisible из экземпляра приоритетнее глобального showBcoLabel
     const showLabels = this.labelVisible !== false && showBcoLabel;
@@ -1196,16 +1197,43 @@ export class ComponentShape extends Shape {
     // Терминалы рисуем В ПОВЁРНУТОЙ системе координат (иначе они «отстают»)
     const active = isSelected || isHovered;
     const pins = this.getActivePins();
-    const r = active ? 5 : 4;
     ctx.globalAlpha = active ? 1 : 0.5;
-    ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.4;
+
+    // Подключённые выводы (устанавливаются CanvasRenderer перед draw)
+    const connectedPins = new Set(this._connectedPins || []);
+
     for (const pin of pins) {
+      const isConn = connectedPins.has(pin.name);
+      const pinR = active ? 5.5 : 4.5;
+
+      // Свечение для подключённых терминалов
+      if (isConn) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(pin.x, pin.y, pinR + 3, 0, Math.PI * 2);
+        ctx.fillStyle = active
+          ? 'rgba(33, 150, 243, 0.18)'
+          : (isDark ? 'rgba(229, 231, 235, 0.08)' : 'rgba(15, 23, 42, 0.06)');
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Внешнее кольцо
       ctx.beginPath();
-      ctx.arc(pin.x, pin.y, r, 0, Math.PI * 2);
+      ctx.arc(pin.x, pin.y, pinR, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
       ctx.fill();
+      ctx.lineWidth = isConn ? 2 : 1.4;
+      ctx.strokeStyle = color;
       ctx.stroke();
+
+      // Внутренняя точка для подключённых терминалов
+      if (isConn) {
+        ctx.beginPath();
+        ctx.arc(pin.x, pin.y, 1.8, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
     }
     ctx.globalAlpha = 1;
 
@@ -1554,6 +1582,83 @@ export class WireShape extends Shape {
       }
     }
     return best;
+  }
+
+  // -------------------------------------------------------------------------
+  // Перетаскивание концов провода
+  // -------------------------------------------------------------------------
+
+  /**
+   * Проверить попадание в конец провода.
+   * @returns {{ index: 0|1, point: {x,y}, isTerminalRef: boolean, endpointRef: object|null }|null}
+   */
+  hitEndpoint(px, py, tolerance = 12) {
+    const pts = this.getPoints();
+    if (pts.length < 2) return null;
+
+    // Проверяем первую и последнюю точки маршрута
+    for (let i = 0; i <= 1; i++) {
+      const p = i === 0 ? pts[0] : pts[pts.length - 1];
+      const d = Math.hypot(p.x - px, p.y - py);
+      if (d <= tolerance) {
+        // Определяем, привязан ли этот конец к терминалу
+        const ref = i === 0 ? this.a : this.b;
+        const isTerminalRef = ref && ref.shapeId !== undefined && ref.shapeId !== null;
+        return { index: i, point: { x: p.x, y: p.y }, isTerminalRef, endpointRef: ref };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Переместить конец провода.
+   * @param {0|1} endpointIndex - 0 для начала, 1 для конца
+   * @param {{x:number, y:number}} newPoint - новая мировая позиция
+   * @returns {boolean}
+   */
+  moveEndpoint(endpointIndex, newPoint) {
+    const ref = endpointIndex === 0 ? 'a' : 'b';
+    const currentRef = this[ref];
+
+    // Если текущий конец привязан к терминалу — сначала "отцепляем"
+    if (currentRef && currentRef.shapeId !== undefined && currentRef.shapeId !== null) {
+      // Преобразуем в свободный конец
+      this[ref] = { x: newPoint.x, y: newPoint.y };
+    } else {
+      // Свободный конец — просто обновляем координаты
+      this[ref] = { x: newPoint.x, y: newPoint.y };
+    }
+
+    // Перестраиваем маршрут
+    return this.normalizeOrthogonal();
+  }
+
+  /**
+   * Привязать конец провода к терминалу компонента.
+   * @param {0|1} endpointIndex
+   * @param {{shapeId: string, terminal: number, pin?: string}} terminalRef
+   * @returns {boolean}
+   */
+  snapEndpointToTerminal(endpointIndex, terminalRef) {
+    const ref = endpointIndex === 0 ? 'a' : 'b';
+    this[ref] = {
+      shapeId: terminalRef.shapeId,
+      terminal: terminalRef.terminal,
+      pin: terminalRef.pin,
+    };
+    return this.normalizeOrthogonal();
+  }
+
+  /**
+   * Привязать конец провода к другому проводу (создать узел).
+   * @param {0|1} endpointIndex
+   * @param {{x:number, y:number}} point - точка на другом проводе
+   * @returns {boolean}
+   */
+  snapEndpointToWire(endpointIndex, point) {
+    const ref = endpointIndex === 0 ? 'a' : 'b';
+    this[ref] = { x: point.x, y: point.y };
+    return this.normalizeOrthogonal();
   }
 
   // Вставка точки изгиба на сегмент маршрута с сохранением геометрии.

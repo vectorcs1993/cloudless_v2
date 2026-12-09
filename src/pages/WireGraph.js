@@ -465,14 +465,111 @@ export function applyGraphToWires(wires, graph) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Вспомогательные функции для анализа узлов
+// ---------------------------------------------------------------------------
+
+/**
+ * Получить цвет провода (для отображения в узле).
+ */
+function getWireColor(wire) {
+  if (!wire) return '#64748b';
+  if (wire.stroke) return wire.stroke;
+  return '#64748b';
+}
+
+/**
+ * Определить тип соединения в узле по геометрии проводов.
+ * @returns {'t-junction' | 'crossing' | 'merge' | 'endpoint'}
+ */
+function classifyJunction(junctionWire, parentWire, parentSeg) {
+  // Получаем точки junction-провода
+  const jPts = typeof junctionWire.getPoints === 'function' ? junctionWire.getPoints() : [];
+  if (jPts.length < 2) return 'endpoint';
+
+  // Проверяем, является ли это концом junction-провода
+  const isStart = Math.abs(jPts[0].x - parentSeg.a.x + parentSeg.a.x - parentSeg.a.x) < 10
+    || Math.abs(jPts[0].y - parentSeg.a.y) < 10;
+
+  // Получаем точки parent-провода
+  const pPts = typeof parentWire.getPoints === 'function' ? parentWire.getPoints() : [];
+  if (pPts.length < 2) return 'endpoint';
+
+  // Определяем ориентацию parent-сегмента
+  const parentH = Math.abs(parentSeg.a.y - parentSeg.b.y) < 0.5;
+  // Определяем ориентацию junction-провода (от ближайшей вершины)
+  const jStart = jPts[0];
+  const jNext = jPts[1];
+  const jH = Math.abs(jStart.y - jNext.y) < 0.5;
+
+  if (parentH && !jH || !parentH && jH) {
+    return 't-junction';
+  }
+  if (parentH && jH) {
+    return 'crossing';
+  }
+  return 'endpoint';
+}
+
+/**
+ * Собрать все провода, проходящие через точку (включая сегменты и концы).
+ */
+function gatherWiresAtPoint(x, y, wires, segs, tolerance) {
+  const wireSet = new Set();
+  const wireEndpoints = new Map(); // wireId -> { isEndpoint, endpointIndex }
+
+  for (const wire of wires) {
+    const pts = typeof wire.getPoints === 'function' ? wire.getPoints() : [];
+    if (pts.length < 2) continue;
+
+    // Проверяем концы провода
+    for (let i = 0; i < 2; i++) {
+      const ep = i === 0 ? pts[0] : pts[pts.length - 1];
+      if (Math.hypot(ep.x - x, ep.y - y) <= tolerance) {
+        wireSet.add(wire.id);
+        wireEndpoints.set(wire.id, { isEndpoint: true, endpointIndex: i });
+        break;
+      }
+    }
+
+    // Проверяем сегменты провода
+    for (const seg of segs) {
+      if (seg.wireId !== wire.id) continue;
+      if (distToSegment(x, y, seg.a.x, seg.a.y, seg.b.x, seg.b.y) <= tolerance) {
+        wireSet.add(wire.id);
+        if (!wireEndpoints.has(wire.id)) {
+          wireEndpoints.set(wire.id, { isEndpoint: false });
+        }
+        break;
+      }
+    }
+  }
+
+  return { wireSet: [...wireSet], wireEndpoints };
+}
+
+// ---------------------------------------------------------------------------
+// Основные функции узлов
+// ---------------------------------------------------------------------------
+
 /**
  * Автоматические узлы (branch points): точки, где конец провода касается
  * другого провода. Отдельные компоненты-узлы больше не создаются.
- * @returns {Array<{x:number,y:number,wireIds:number[]}>}
+ *
+ * @returns {Array<{
+ *   x: number, y: number,
+ *   wireIds: number[],
+ *   wireColors: string[],
+ *   type: 't-junction' | 'crossing' | 'merge' | 'endpoint',
+ *   wireCount: number,
+ *   isEndpoint: boolean[]
+ * }>}
  */
 export function computeJunctionDots(shapes, tolerance = 3) {
   const list = Array.isArray(shapes) ? shapes : [];
   const wires = list.filter((s) => s && s.type === 'wire');
+
+  // Собираем все сегменты всех проводов
   const segs = [];
   for (const wire of wires) {
     const pts = typeof wire.getPoints === 'function' ? wire.getPoints() : [];
@@ -480,12 +577,15 @@ export function computeJunctionDots(shapes, tolerance = 3) {
       segs.push({ wireId: wire.id, a: pts[i], b: pts[i + 1] });
     }
   }
+
   const dots = [];
   const seen = new Set();
+
   for (const wire of wires) {
     const pts = typeof wire.getPoints === 'function' ? wire.getPoints() : [];
     if (pts.length < 2) continue;
     const endpoints = [pts[0], pts[pts.length - 1]];
+
     for (const p of endpoints) {
       for (const seg of segs) {
         if (seg.wireId === wire.id) continue;
@@ -493,11 +593,38 @@ export function computeJunctionDots(shapes, tolerance = 3) {
           const key = `${Math.round(p.x * 100) / 100}:${Math.round(p.y * 100) / 100}`;
           if (seen.has(key)) break;
           seen.add(key);
-          dots.push({ x: p.x, y: p.y, wireIds: [wire.id, seg.wireId] });
+
+          // Собираем ВСЕ провода, проходящие через эту точку
+          const { wireSet, wireEndpoints } = gatherWiresAtPoint(p.x, p.y, wires, segs, tolerance * 2);
+
+          // Определяем тип узла
+          let type = 'endpoint';
+          if (wireSet.length === 2) {
+            type = classifyJunction(wire, wires.find((w) => w.id === seg.wireId), seg);
+          } else if (wireSet.length >= 3) {
+            type = 'merge';
+          }
+
+          const wireColors = wireSet.map((wid) => {
+            const w = wires.find((ww) => ww.id === wid);
+            return getWireColor(w);
+          });
+          const isEndpointArr = wireSet.map((wid) => wireEndpoints.get(wid)?.isEndpoint ?? false);
+
+          dots.push({
+            x: p.x,
+            y: p.y,
+            wireIds: wireSet,
+            wireColors,
+            type,
+            wireCount: wireSet.length,
+            isEndpoint: isEndpointArr,
+          });
           break;
         }
       }
     }
   }
+
   return dots;
 }

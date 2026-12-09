@@ -265,6 +265,93 @@ export class InteractionManager {
     return null;
   }
 
+  // -------------------------------------------------------------------------
+  // Поиск и перетаскивание концов провода
+  // -------------------------------------------------------------------------
+
+  /**
+   * Проверка попадания в ручку конца провода (отрисованную рендерером).
+   * @returns {{ wireId: string, endpointIndex: 0|1 }|null}
+   */
+  hitEndpointHandle(world) {
+    const hit = this.renderer.hitEndpointHandle(world.x, world.y);
+    if (!hit) return null;
+    return { wireId: hit.wireId, endpointIndex: hit.endpointIndex };
+  }
+
+  /**
+   * Проверка попадания в свободный конец провода (для hover и drag).
+   * @returns {{ shape: WireShape, endpointIndex: 0|1, point: {x,y} }|null}
+   */
+  hitEndpoint(world) {
+    const tolerance = 14 / this.scale;
+    const shapes = this.deps.layerManager.getInteractiveShapes();
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const shape = shapes[i];
+      if (shape.type !== 'wire') continue;
+      for (let j = 0; j < 2; j++) {
+        const ref = j === 0 ? shape.a : shape.b;
+        // Пропускаем привязанные к терминалу
+        if (!ref || ref.shapeId !== undefined && ref.shapeId !== null) continue;
+        if (!Number.isFinite(ref?.x) || !Number.isFinite(ref?.y)) continue;
+        const pts = shape.getPoints();
+        let ep = null;
+        if (pts.length >= 2) {
+          ep = j === 0 ? pts[0] : pts[pts.length - 1];
+        } else {
+          ep = { x: ref.x, y: ref.y };
+        }
+        if (!ep) continue;
+        const d = Math.hypot(ep.x - world.x, ep.y - world.y);
+        if (d <= tolerance) {
+          return { shape, endpointIndex: j, point: { x: ep.x, y: ep.y } };
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Клик на свободный конец провода → выделяет провод и добавляет waypoint на этот конец.
+   * Waypoint уже тягается через hitWaypoint / startWaypointDrag.
+   */
+  handleFreeEndpointClick(world) {
+    const tolerance = 14 / this.scale;
+
+    // Проверяем все провода (сверху вниз)
+    const shapes = this.deps.layerManager.getInteractiveShapes();
+    for (const shape of shapes) {
+      if (shape.type !== 'wire') continue;
+
+      for (let i = 0; i < 2; i++) {
+        const ref = i === 0 ? shape.a : shape.b;
+        // Пропускаем привязанные к терминалу
+        if (!ref || ref.shapeId !== undefined && ref.shapeId !== null) continue;
+        if (!Number.isFinite(ref?.x) || !Number.isFinite(ref?.y)) continue;
+
+        // Получаем позицию конца
+        let ep = null;
+        const pts = shape.getPoints();
+        if (pts.length >= 2) {
+          ep = i === 0 ? pts[0] : pts[pts.length - 1];
+        } else {
+          ep = { x: ref.x, y: ref.y };
+        }
+
+        const d = Math.hypot(ep.x - world.x, ep.y - world.y);
+        if (d <= tolerance) {
+          // Выделяем провод
+          this.setSelection([shape]);
+          // Добавляем waypoint на конец
+          if (!shape.waypoints) shape.waypoints = [];
+          shape.waypoints.push({ x: ep.x, y: ep.y });
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   findComponentByPrefix(world) {
     if (this.deviceLabelsHidden()) return null;
     const shapes = this.deps.layerManager.getInteractiveShapes();
@@ -439,6 +526,23 @@ export class InteractionManager {
         this.startWireDraftFromTerminal(terminalHit);
         return;
       }
+      // Клик по ручке конца провода (от рендерера) — перетаскивание конца
+      const endpointHandleHit = this.hitEndpointHandle(world);
+      if (endpointHandleHit) {
+        const shape = this.deps.layerManager.getShapeById(endpointHandleHit.wireId);
+        if (shape && shape.type === 'wire') {
+          this.deps.onBeforeChange?.();
+          this.startEndpointDrag(shape, endpointHandleHit.endpointIndex, world);
+          return;
+        }
+      }
+      // Клик по свободному концу провода — перетаскивание конца
+      const endpointHit = this.hitEndpoint(world);
+      if (endpointHit) {
+        this.deps.onBeforeChange?.();
+        this.startEndpointDrag(endpointHit.shape, endpointHit.endpointIndex, world);
+        return;
+      }
       // Клик по углу провода — перетаскивание вершины
       const vertexHit = this.hitWireVertex(world);
       if (vertexHit) {
@@ -561,6 +665,11 @@ export class InteractionManager {
       return;
     }
 
+    if (this.endpointDragging) {
+      this.updateEndpointDrag(world);
+      return;
+    }
+
     if (this.wireLabelDragging) {
       this.updateWireLabelDrag(world);
       return;
@@ -593,7 +702,10 @@ export class InteractionManager {
       const terminal = this.findTerminalAt(world);
       const handle = this.hitHandle(world);
       const prefixHit = this.hitPrefix(world);
-      const vertexHit = this.hitWireVertex(world);
+      const endpointHandleHit = this.hitEndpointHandle(world);
+      const endpointHit = !endpointHandleHit ? this.hitEndpoint(world) : null;
+      const waypointHit = !endpointHit ? this.hitWaypoint(world) : null;
+      const vertexHit = !endpointHit && !waypointHit ? this.hitWireVertex(world) : null;
       const segHit = !vertexHit ? this.hitWireSegment(world) : null;
       const pinLabelHit = this.hitPinLabel(world);
       const wireLabelHit = this.hitWireLabel(world);
@@ -610,12 +722,21 @@ export class InteractionManager {
       else if (prefixShape) { cursor = 'grab'; hovered = prefixShape; }
       else if (pinLabelHit) { cursor = 'grab'; hovered = pinLabelHit.shape; }
       else if (pinLabelShape) { cursor = 'grab'; hovered = pinLabelShape.shape; }
+      else if (endpointHandleHit) { cursor = 'crosshair'; hovered = this.deps.layerManager.getShapeById(endpointHandleHit.wireId); }
+      else if (endpointHit) { cursor = 'crosshair'; hovered = endpointHit.shape; }
+      else if (waypointHit) { cursor = 'grab'; hovered = waypointHit.shape; }
       else if (vertexHit) { cursor = 'move'; hovered = vertexHit.wire; }
       else if (segHit) { cursor = 'move'; hovered = segHit.wire; hoveredSegment = segHit; }
       else if (shape) { cursor = 'move'; hovered = shape; }
       this.setCursor(cursor);
       this.renderer.setHovered(hovered);
       this.renderer.setHoveredSegment(hoveredSegment);
+      // Hover на точке изгиба
+      if (waypointHit) {
+        this.renderer.setWaypointHover({ wireId: waypointHit.shape.id, waypointIndex: waypointHit.waypointIndex });
+      } else {
+        this.renderer.setWaypointHover(null);
+      }
     }
 
     this.onChange();
@@ -703,6 +824,10 @@ export class InteractionManager {
       this.onChange();
       return;
     }
+    if (this.endpointDragging) {
+      this.endEndpointDrag();
+      return;
+    }
     if (this.dragging) {
       this.dragging = false;
       // Уведомляем о завершении перетаскивания (для перестройки проводов)
@@ -758,12 +883,17 @@ export class InteractionManager {
       this.renderer.setSnapPoint(null);
       this.deps.onWaypointDragEnd?.();
     }
+    if (this.endpointDragging) {
+      this.endpointDragging = null;
+      this.renderer.setSnapPoint(null);
+    }
     if (this.selecting) {
       this.selecting = false;
       this.renderer.endSelectionRect();
     }
     this.renderer.setHovered(null);
     this.renderer.setHoveredSegment(null);
+    this.renderer.setWaypointHover(null);
     this.setCursor('default');
     this.onChange();
   }
@@ -856,6 +986,30 @@ export class InteractionManager {
       else if (handle.name === 'p1' || handle.name === 'p2' || handle.name === 'mid')
         this.startLineDrag(handle.shape, handle.name, world);
       else this.startResize(handle.shape, handle.name);
+      return;
+    }
+
+    // Клик по ручке конца провода (от рендерера) — перетаскивание конца
+    const endpointHandleHit = this.hitEndpointHandle(world);
+    if (endpointHandleHit) {
+      const shape = this.deps.layerManager.getShapeById(endpointHandleHit.wireId);
+      if (shape && shape.type === 'wire') {
+        this.deps.onBeforeChange?.();
+        this.startEndpointDrag(shape, endpointHandleHit.endpointIndex, world);
+        return;
+      }
+    }
+
+    // Клик по свободному концу провода — перетаскивание конца
+    const endpointHit = this.hitEndpoint(world);
+    if (endpointHit) {
+      this.deps.onBeforeChange?.();
+      this.startEndpointDrag(endpointHit.shape, endpointHit.endpointIndex, world);
+      return;
+    }
+
+    // Клик по концу провода — выделяет провод и добавляет waypoint
+    if (this.handleFreeEndpointClick(world)) {
       return;
     }
 
@@ -1482,6 +1636,59 @@ export class InteractionManager {
     const x = this.snapCoord(snapped.x);
     const y = this.snapCoord(snapped.y);
     if (st.wire.moveVertex(st.vertexIndex, { x, y })) this.onChange();
+  }
+
+  // -------------------------------------------------------------------------
+  // Перетаскивание свободного конца провода
+  // -------------------------------------------------------------------------
+
+  startEndpointDrag(shape, endpointIndex, world) {
+    const pts = typeof shape.getPoints === 'function' ? shape.getPoints() : [];
+    const ref = endpointIndex === 0 ? shape.a : shape.b;
+    this.endpointDragging = {
+      shape,
+      endpointIndex,
+      startWorld: { x: world.x, y: world.y },
+      startRefX: ref.x,
+      startRefY: ref.y,
+      startPoints: pts.map((p) => ({ x: p.x, y: p.y })),
+    };
+    this.setSelection([shape]);
+    this.setCursor('crosshair');
+  }
+
+  updateEndpointDrag(world) {
+    const st = this.endpointDragging;
+    if (!st) return;
+    const { shape, endpointIndex, startWorld, startRefX, startRefY } = st;
+    // Новая позиция с привязкой к сетке
+    const dx = world.x - startWorld.x;
+    const dy = world.y - startWorld.y;
+    let newX = startRefX + dx;
+    let newY = startRefY + dy;
+    // Привязка к сетке
+    const step = this.deps.getGridStep ? this.deps.getGridStep() : (this.options.gridStep?.value || 50);
+    if (step > 0) {
+      newX = Math.round(newX / step) * step;
+      newY = Math.round(newY / step) * step;
+    }
+    // Обновляем свободный конец — НЕ вызываем normalizeOrthogonal(),
+    // чтобы не перезаписать существующие waypoints новыми точками из маршрута.
+    // Маршрут пересчитается автоматически через getPoints() → getRouteInfo().
+    const ref = endpointIndex === 0 ? 'a' : 'b';
+    shape[ref] = { x: newX, y: newY };
+    this.onChange();
+  }
+
+  endEndpointDrag() {
+    if (this.endpointDragging?.shape) {
+      this.endpointDragging.shape.manualRoute = true;
+    }
+    this.endpointDragging = null;
+    this.renderer.setSnapPoint(null);
+    this.setCursor('default');
+    this.deps.onWaypointDragEnd?.();
+    this.onChange();
   }
 
   // Перепрокладка провода с обходом препятствий

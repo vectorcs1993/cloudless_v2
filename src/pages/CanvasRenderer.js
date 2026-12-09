@@ -59,6 +59,10 @@ export class CanvasRenderer {
     this.waypointHighlight = null;
     // Подсветка сегмента провода под курсором: { shape, segIndex }
     this.hoveredSegment = null;
+    // Подсветка точки изгиба под курсором: { wireId, waypointIndex }
+    this.waypointHover = null;
+    // Ручки перетаскивания концов провода: [{ wireId, endpointIndex, worldPos, hitBox }]
+    this._endpointHandles = [];
   }
 
   // Состояние подсистемы нумерации (ref)
@@ -119,6 +123,10 @@ export class CanvasRenderer {
 
   setHoveredSegment(segment) {
     this.hoveredSegment = segment || null;
+  }
+
+  setWaypointHover(hover) {
+    this.waypointHover = hover || null;
   }
 
   startSelectionRect(x, y) {
@@ -206,7 +214,7 @@ export class CanvasRenderer {
     // Preview (рисование)
     if (this.previewShape) {
       try {
-        this.previewShape.draw(ctx, this.scale, false, false, this.getStrokeOverride(this.previewShape));
+        this.previewShape.draw(ctx, this.scale, false, false, this.getStrokeOverride(this.previewShape), true, this.isDark());
       } catch (e) { /* ignore */ }
     }
 
@@ -220,6 +228,9 @@ export class CanvasRenderer {
 
     // Ручки вершин на выделенных проводах
     this.drawWaypoints(ctx);
+
+    // Ручки перетаскивания концов провода
+    this._endpointHandles = this.drawWireEndpointHandles(ctx);
 
     // Подсветка сегмента под курсором
     this.drawHoveredSegment(ctx);
@@ -389,12 +400,39 @@ export class CanvasRenderer {
     return isDarkColor(shape.stroke) ? '#e5e7eb' : null;
   }
 
+  /**
+   * Вычислить подключённые выводы для компонента.
+   */
+  _computeConnectedPins(shape) {
+    if (!shape || shape.type !== 'component') return [];
+    const pins = [];
+    const visible = this.getVisibleShapes();
+    for (const s of visible) {
+      if (!s || s.type !== 'wire') continue;
+      for (const ref of [s.a, s.b]) {
+        if (ref && ref.shapeId === shape.id) {
+          const pinName = ref.pin !== undefined ? String(ref.pin) : ref.terminal !== undefined ? String(ref.terminal) : null;
+          if (pinName && !pins.includes(pinName)) {
+            pins.push(pinName);
+          }
+        }
+      }
+    }
+    return pins;
+  }
+
   safeDraw(ctx, shape) {
     const isSelected = this.selectedElements.some((s) => s && s.id === shape.id);
     const isHovered = this.hoveredElement && this.hoveredElement.id === shape.id;
     const showBco = shape?.type !== 'component' || this.deviceNumberingState?.settings?.showLabels !== false;
+
+    // Вычисляем подключённые выводы для компонента
+    if (shape && shape.type === 'component') {
+      shape._connectedPins = this._computeConnectedPins(shape);
+    }
+
     try {
-      shape.draw(ctx, this.scale, isSelected, isHovered, this.getStrokeOverride(shape), showBco);
+      shape.draw(ctx, this.scale, isSelected, isHovered, this.getStrokeOverride(shape), showBco, this.isDark());
     } catch (e) {
       console.warn('Ошибка отрисовки фигуры', shape?.id, e);
     }
@@ -528,6 +566,19 @@ export class CanvasRenderer {
   }
 
   drawWaypoints(ctx) {
+    // Собираем все junction dots для проверки наложения
+    let junctionDots = [];
+    try {
+      junctionDots = computeJunctionDots(this.getVisibleShapes());
+    } catch (e) {
+      junctionDots = [];
+    }
+    const WP_HIDE_TOL = 12; // расстояние, при котором waypoint скрывается
+
+    // Собираем ID выделенных проводов
+    const selectedIds = new Set(this.selectedElements.filter((s) => s && s.type === 'wire').map((s) => s.id));
+
+    // Сначала рисуем waypoints выделенных проводов
     for (const shape of this.selectedElements) {
       if (!shape || shape.type !== 'wire') continue;
       let pts = [];
@@ -541,17 +592,141 @@ export class CanvasRenderer {
       ctx.save();
       ctx.lineWidth = 1.5 / this.scale;
       for (let i = 1; i < pts.length - 1; i++) {
-        const p = pts[i];
-        const isHighlighted = this.waypointHighlight &&
-          this.waypointHighlight.shapeId === shape.id &&
-          this.waypointHighlight.waypointIndex === i - 1;
-        ctx.fillStyle = isHighlighted ? '#2196f3' : '#ffffff';
-        ctx.strokeStyle = isHighlighted ? '#1565c0' : '#ff9800';
-        ctx.fillRect(p.x - size / 2, p.y - size / 2, size, size);
-        ctx.strokeRect(p.x - size / 2, p.y - size / 2, size, size);
+        this.drawSingleWaypoint(ctx, shape.id, i, pts[i], size, junctionDots, WP_HIDE_TOL, selectedIds);
       }
       ctx.restore();
     }
+
+    // Затем рисуем hover waypoint (даже если провод не выделен)
+    if (this.waypointHover) {
+      const { wireId, waypointIndex } = this.waypointHover;
+      // Ищем провод во всех слоях
+      let shape = null;
+      for (const layer of this.layers.value) {
+        if (!layer.visible) continue;
+        for (const s of layer.elements) {
+          if (s && s.id === wireId) { shape = s; break; }
+        }
+        if (shape) break;
+      }
+      if (shape && shape.type === 'wire' && !selectedIds.has(wireId)) {
+        let pts = [];
+        try {
+          pts = shape.getPoints() || [];
+        } catch (e) {
+          pts = [];
+        }
+        if (pts.length >= 2 && waypointIndex >= 0 && waypointIndex < pts.length - 1) {
+          const size = (7 + 2) / this.scale; // чуть больше при hover
+          ctx.save();
+          ctx.lineWidth = 1.5 / this.scale;
+          this.drawSingleWaypoint(ctx, wireId, waypointIndex, pts[waypointIndex], size, junctionDots, WP_HIDE_TOL, selectedIds, true);
+          ctx.restore();
+        }
+      }
+    }
+  }
+
+  drawSingleWaypoint(ctx, wireId, pointIndex, p, size, junctionDots, WP_HIDE_TOL, selectedIds, isHover = false) {
+    // Скрываем waypoint, если он прижат к электрическому узлу
+    for (const jd of junctionDots) {
+      if (Math.hypot(jd.x - p.x, jd.y - p.y) < WP_HIDE_TOL) return;
+    }
+    const isSelected = selectedIds.has(wireId);
+    const isHighlighted = this.waypointHighlight &&
+      this.waypointHighlight.shapeId === wireId &&
+      this.waypointHighlight.waypointIndex === pointIndex - 1;
+    const isWaypointDrag = this.waypointHighlight &&
+      this.waypointHighlight.shapeId === wireId;
+
+    if (isHover && !isSelected) {
+      ctx.fillStyle = '#fff3e0';
+      ctx.strokeStyle = '#ff9800';
+      ctx.lineWidth = 2 / this.scale;
+    } else if (isHighlighted || isWaypointDrag) {
+      ctx.fillStyle = '#2196f3';
+      ctx.strokeStyle = '#1565c0';
+      ctx.lineWidth = 1.5 / this.scale;
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#ff9800';
+      ctx.lineWidth = 1.5 / this.scale;
+    }
+    ctx.fillRect(p.x - size / 2, p.y - size / 2, size, size);
+    ctx.strokeRect(p.x - size / 2, p.y - size / 2, size, size);
+  }
+
+  // -------------------------------------------------------------------------
+  // Ручки перетаскивания концов провода
+  // -------------------------------------------------------------------------
+
+  /**
+   * Нарисовать ручки для свободных концов провода (стиль waypoint — оранжевый квадрат).
+   * Возвращает массив hit-зон для тестирования кликов.
+   */
+  drawWireEndpointHandles(ctx) {
+    const selected = this.selectedElements;
+    if (!selected.length) return [];
+
+    const handleSize = 8 / this.scale;
+    const hitSize = 14 / this.scale;
+    const endpointHandles = [];
+
+    ctx.save();
+
+    for (const shape of selected) {
+      if (shape.type !== 'wire') continue;
+
+      // Проверяем оба конца провода
+      for (let i = 0; i < 2; i++) {
+        const ref = i === 0 ? shape.a : shape.b;
+        // Рисуем ручку только для свободных концов (не привязанных к терминалу)
+        if (!ref || ref.shapeId !== undefined && ref.shapeId !== null) continue;
+        if (!Number.isFinite(ref.x) || !Number.isFinite(ref.y)) continue;
+
+        // Получаем мировую позицию конца
+        const pts = shape.getPoints();
+        if (pts.length < 2) continue;
+        const ep = i === 0 ? pts[0] : pts[pts.length - 1];
+
+        // Определяем, hover-нут ли этот конец
+        const isHovered = this.hoveredElement && this.hoveredElement.id === shape.id;
+
+        // Оранжевый квадрат (как waypoint)
+        ctx.fillStyle = isHovered ? '#2196f3' : '#ffffff';
+        ctx.strokeStyle = isHovered ? '#1565c0' : '#ff9800';
+        ctx.lineWidth = 1.5 / this.scale;
+        ctx.fillRect(ep.x - handleSize / 2, ep.y - handleSize / 2, handleSize, handleSize);
+        ctx.strokeRect(ep.x - handleSize / 2, ep.y - handleSize / 2, handleSize, handleSize);
+
+        // Записываем hit-зону
+        endpointHandles.push({
+          wireId: shape.id,
+          endpointIndex: i,
+          worldPos: { x: ep.x, y: ep.y },
+          hitBox: {
+            x0: ep.x - hitSize / 2,
+            y0: ep.y - hitSize / 2,
+            x1: ep.x + hitSize / 2,
+            y1: ep.y + hitSize / 2,
+          },
+        });
+      }
+    }
+
+    ctx.restore();
+    return endpointHandles;
+  }
+
+  /** Проверить, попал ли клик в ручку конца провода. */
+  hitEndpointHandle(worldX, worldY) {
+    for (const h of this._endpointHandles || []) {
+      const b = h.hitBox;
+      if (worldX >= b.x0 && worldX <= b.x1 && worldY >= b.y0 && worldY <= b.y1) {
+        return h;
+      }
+    }
+    return null;
   }
 
   // Подсветка сегмента провода под курсором
@@ -578,7 +753,13 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  // Автоматические узлы (branch points) — залитые точки в Т-стыках
+  // -------------------------------------------------------------------------
+  // Отрисовка узлов — стиль ТЕРМИНАЛА (белый круг + цветная обводка)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Нарисовать узел в стиле терминала компонента.
+   */
   drawJunctionDots(ctx) {
     let dots = [];
     try {
@@ -587,15 +768,47 @@ export class CanvasRenderer {
       dots = [];
     }
     if (!dots.length) return;
-    const r = 3.5 / this.scale;
-    const fill = this.isDark() ? '#e5e7eb' : '#0f172a';
+
+    const scale = this.scale;
+    const hovered = this.hoveredElement;
+    const selected = this.selectedElements;
+
     ctx.save();
+
     for (const d of dots) {
+      const { x, y, wireColors, wireIds } = d;
+
+      // Определяем, затронут ли узел ховером/выделением
+      let active = false;
+      if (hovered && wireIds.includes(hovered.id)) active = true;
+      if (!active) {
+        for (const sel of selected) {
+          if (sel && sel.type === 'wire' && wireIds.includes(sel.id)) {
+            active = true;
+            break;
+          }
+        }
+      }
+
+      // Радиус как у терминала: 5 активный, 4 обычный (масштабируется вместе со схемой)
+      const r = active ? 5 : 4;
+
+      // Цвет обводки — цвет первого провода
+      const strokeColor = wireColors && wireColors.length > 0 ? wireColors[0] : (this.isDark() ? '#94a3b8' : '#64748b');
+      const selectColor = active ? '#2196f3' : strokeColor;
+
+      // Белый круг (как терминал)
       ctx.beginPath();
-      ctx.arc(d.x, d.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = fill;
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
       ctx.fill();
+
+      // Цветная обводка (как терминал)
+      ctx.lineWidth = active ? 2 : 1.4;
+      ctx.strokeStyle = selectColor;
+      ctx.stroke();
     }
+
     ctx.restore();
   }
 
