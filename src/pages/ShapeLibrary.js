@@ -1816,13 +1816,17 @@ export class WireShape extends Shape {
   // Проверка попадания в точку изгиба
   hitWaypoint(px, py, tolerance = 8) {
     if (!this.waypoints || this.waypoints.length === 0) return -1;
+    let bestIdx = -1;
+    let bestDist = tolerance;
     for (let i = 0; i < this.waypoints.length; i++) {
       const wp = this.waypoints[i];
-      if (Math.hypot(wp.x - px, wp.y - py) <= tolerance) {
-        return i;
+      const d = Math.hypot(wp.x - px, wp.y - py);
+      if (d <= bestDist) {
+        bestDist = d;
+        bestIdx = i;
       }
     }
-    return -1;
+    return bestIdx;
   }
 
   move(dx, dy) {

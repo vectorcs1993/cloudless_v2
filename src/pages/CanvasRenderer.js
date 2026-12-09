@@ -566,33 +566,19 @@ export class CanvasRenderer {
   }
 
   drawWaypoints(ctx) {
-    // Собираем все junction dots для проверки наложения
-    let junctionDots = [];
-    try {
-      junctionDots = computeJunctionDots(this.getVisibleShapes());
-    } catch (e) {
-      junctionDots = [];
-    }
-    const WP_HIDE_TOL = 12; // расстояние, при котором waypoint скрывается
-
     // Собираем ID выделенных проводов
     const selectedIds = new Set(this.selectedElements.filter((s) => s && s.type === 'wire').map((s) => s.id));
 
     // Сначала рисуем waypoints выделенных проводов
     for (const shape of this.selectedElements) {
       if (!shape || shape.type !== 'wire') continue;
-      let pts = [];
-      try {
-        pts = shape.getPoints() || [];
-      } catch (e) {
-        pts = [];
-      }
-      if (pts.length < 2) continue;
+      const waypoints = shape.waypoints || [];
+      if (waypoints.length === 0) continue;
       const size = 7 / this.scale;
       ctx.save();
       ctx.lineWidth = 1.5 / this.scale;
-      for (let i = 1; i < pts.length - 1; i++) {
-        this.drawSingleWaypoint(ctx, shape.id, i, pts[i], size, junctionDots, WP_HIDE_TOL, selectedIds);
+      for (let i = 0; i < waypoints.length; i++) {
+        this.drawSingleWaypoint(ctx, shape.id, i, waypoints[i], size, null, null, selectedIds);
       }
       ctx.restore();
     }
@@ -610,28 +596,19 @@ export class CanvasRenderer {
         if (shape) break;
       }
       if (shape && shape.type === 'wire' && !selectedIds.has(wireId)) {
-        let pts = [];
-        try {
-          pts = shape.getPoints() || [];
-        } catch (e) {
-          pts = [];
-        }
-        if (pts.length >= 2 && waypointIndex >= 0 && waypointIndex < pts.length - 1) {
+        const waypoints = shape.waypoints || [];
+        if (waypointIndex >= 0 && waypointIndex < waypoints.length) {
           const size = (7 + 2) / this.scale; // чуть больше при hover
           ctx.save();
           ctx.lineWidth = 1.5 / this.scale;
-          this.drawSingleWaypoint(ctx, wireId, waypointIndex, pts[waypointIndex], size, junctionDots, WP_HIDE_TOL, selectedIds, true);
+          this.drawSingleWaypoint(ctx, wireId, waypointIndex, waypoints[waypointIndex], size, null, null, selectedIds, true);
           ctx.restore();
         }
       }
     }
   }
 
-  drawSingleWaypoint(ctx, wireId, pointIndex, p, size, junctionDots, WP_HIDE_TOL, selectedIds, isHover = false) {
-    // Скрываем waypoint, если он прижат к электрическому узлу
-    for (const jd of junctionDots) {
-      if (Math.hypot(jd.x - p.x, jd.y - p.y) < WP_HIDE_TOL) return;
-    }
+  drawSingleWaypoint(ctx, wireId, pointIndex, p, size, _junctionDots, _WP_HIDE_TOL, selectedIds, isHover = false) {
     const isSelected = selectedIds.has(wireId);
     const isHighlighted = this.waypointHighlight &&
       this.waypointHighlight.shapeId === wireId &&
