@@ -106,7 +106,70 @@ export function closestPointOnPolyline(p, points) {
 // горизонталь, либо сначала вертикаль. Направление можно задать явно через
 // preferVertical (true — сначала вертикаль, false — сначала горизонталь,
 // null — автовыбор по соотношению Δx/Δy).
-export function routeOrthogonalPath(a, b, preferVertical = null) {
+//
+// При наличии avoidSegments выбирается путь, НЕ пересекающий другие провода.
+// ---------------------------------------------------------------------------
+
+// Проверка пересечения двух ортогональных сегментов с учётом зазора
+function segmentsIntersect(a1, a2, b1, b2, clearance = 0) {
+  const aHoriz = Math.abs(a1.y - a2.y) < 0.001;
+  const bHoriz = Math.abs(b1.y - b2.y) < 0.001;
+
+  if (aHoriz && bHoriz) {
+    if (Math.abs(a1.y - b1.y) > clearance) return false;
+    const aXMin = Math.min(a1.x, a2.x) - clearance;
+    const aXMax = Math.max(a1.x, a2.x) + clearance;
+    const bXMin = Math.min(b1.x, b2.x) - clearance;
+    const bXMax = Math.max(b1.x, b2.x) + clearance;
+    return aXMax >= bXMin && aXMin <= bXMax;
+  }
+
+  if (!aHoriz && !bHoriz) {
+    if (Math.abs(a1.x - b1.x) > clearance) return false;
+    const aYMin = Math.min(a1.y, a2.y) - clearance;
+    const aYMax = Math.max(a1.y, a2.y) + clearance;
+    const bYMin = Math.min(b1.y, b2.y) - clearance;
+    const bYMax = Math.max(b1.y, b2.y) + clearance;
+    return aYMax >= bYMin && aYMin <= bYMax;
+  }
+
+  const hSeg = aHoriz ? [a1, a2] : [b1, b2];
+  const vSeg = aHoriz ? [b1, b2] : [a1, a2];
+  const hx = hSeg[0].x;
+  const hy = hSeg[0].y;
+  const vx = vSeg[0].x;
+  const vy = vSeg[0].y;
+
+  const onHorizX = Math.abs(vx - hx) < clearance;
+  if (!onHorizX) return false;
+
+  const hYMin = hy - clearance;
+  const hYMax = hy + clearance;
+  const vYMin = Math.min(vSeg[0].y, vSeg[1].y) - clearance;
+  const vYMax = Math.max(vSeg[0].y, vSeg[1].y) + clearance;
+  const vXMin = Math.min(vSeg[0].x, vSeg[1].x) - clearance;
+  const vXMax = Math.max(vSeg[0].x, vSeg[1].x) + clearance;
+  const hXMin = Math.min(hSeg[0].x, hSeg[1].x) - clearance;
+  const hXMax = Math.max(hSeg[0].x, hSeg[1].x) + clearance;
+
+  return vYMax >= hYMin && vYMin <= hYMax && vXMax >= hXMin && vXMin <= hXMax;
+}
+
+// Проверяет, пересекает ли сегмент (p1→p2) какие-либо сегменты из avoidSegments
+function pathOverlapsSegments(p1, p2, avoidSegments, clearance = 0) {
+  if (!avoidSegments || !Array.isArray(avoidSegments) || avoidSegments.length === 0) {
+    return false;
+  }
+  for (const seg of avoidSegments) {
+    if (!seg || !seg.a || !seg.b) continue;
+    if (segmentsIntersect(p1, p2, seg.a, seg.b, clearance)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function routeOrthogonalPath(a, b, preferVertical = null, avoidSegments = null) {
   if (!a || !b) return [];
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -119,6 +182,44 @@ export function routeOrthogonalPath(a, b, preferVertical = null) {
     return [{ x: a.x, y: a.y }, { x: b.x, y: b.y }];
   }
 
+  const clearance = 3; // зазор от других проводов
+
+  // Если avoidSegments задан — проверяем обе конфигурации и выбираем чистую
+  if (avoidSegments) {
+    // Вариант 1: сначала вертикаль (a.x, a.y) → (a.x, b.y) → (b.x, b.y)
+    const vFirst = [
+      { x: a.x, y: a.y },
+      { x: a.x, y: b.y },
+      { x: b.x, y: b.y },
+    ];
+    const vOverlap = pathOverlapsSegments(vFirst[0], vFirst[1], avoidSegments, clearance) ||
+                     pathOverlapsSegments(vFirst[1], vFirst[2], avoidSegments, clearance);
+
+    // Вариант 2: сначала горизонталь (a.x, a.y) → (b.x, a.y) → (b.x, b.y)
+    const hFirst = [
+      { x: a.x, y: a.y },
+      { x: b.x, y: a.y },
+      { x: b.x, y: b.y },
+    ];
+    const hOverlap = pathOverlapsSegments(hFirst[0], hFirst[1], avoidSegments, clearance) ||
+                     pathOverlapsSegments(hFirst[1], hFirst[2], avoidSegments, clearance);
+
+    // Выбираем путь без наложения
+    if (!vOverlap && !hOverlap) {
+      // Оба чистые — используем preferVertical
+      if (preferVertical === true) return vFirst;
+      if (preferVertical === false) return hFirst;
+      return Math.abs(dy) > Math.abs(dx) ? vFirst : hFirst;
+    }
+    if (!vOverlap) return vFirst;
+    if (!hOverlap) return hFirst;
+    // Оба пересекают — используем preferVertical как последний вариант
+    if (preferVertical === true) return vFirst;
+    if (preferVertical === false) return hFirst;
+    return Math.abs(dy) > Math.abs(dx) ? vFirst : hFirst;
+  }
+
+  // Без avoidSegments — старый путь
   let vertical;
   if (preferVertical === true) vertical = true;
   else if (preferVertical === false) vertical = false;
@@ -154,7 +255,8 @@ function dedupeRoutePoints(points) {
 // Строит полный ортогональный маршрут по цепочке опорных точек.
 // Каждая опорная точка может нести preferVertical — приоритет направления
 // сегмента, ИДУЩЕГО К этой точке.
-export function buildOrthogonalRoute(anchors) {
+// При наличии avoidSegments выбираются пути, НЕ пересекающие другие провода.
+export function buildOrthogonalRoute(anchors, avoidSegments = null) {
   if (!Array.isArray(anchors)) return [];
   if (anchors.length < 2) return dedupeRoutePoints(anchors);
   const points = [];
@@ -163,7 +265,7 @@ export function buildOrthogonalRoute(anchors) {
     const to = anchors[k + 1];
     if (!from || !to) continue;
     const prefer = to.preferVertical !== undefined ? to.preferVertical : null;
-    const seg = routeOrthogonalPath(from, to, prefer);
+    const seg = routeOrthogonalPath(from, to, prefer, avoidSegments);
     for (let j = 0; j < seg.length; j++) {
       // Первую точку сегмента не дублируем (кроме самого первого сегмента)
       if (points.length && j === 0) continue;
@@ -1233,9 +1335,21 @@ export class ComponentShape extends Shape {
 // ---------------------------------------------------------------------------
 
 let _wireResolver = null;
+let _wireSegmentsResolver = null;
 
 export function setWireResolver(fn) {
   _wireResolver = fn;
+}
+
+// Резолвер для получения сегментов других проводов (для проверки наложений)
+export function setWireSegmentsResolver(fn) {
+  _wireSegmentsResolver = fn;
+}
+
+// Получить сегменты других проводов, исключая указанный wireId
+function getOtherWireSegments(excludeWireId = null) {
+  if (!_wireSegmentsResolver) return [];
+  return _wireSegmentsResolver(excludeWireId);
 }
 
 function normalizeRef(ref) {
@@ -1334,15 +1448,20 @@ export class WireShape extends Shape {
   //   points    — все вершины (включая автоматические углы)
   //   segAnchor — для сегмента i (points[i]→points[i+1]) индекс участка
   //               между опорными точками (0 — от начала к wp1 и т.д.)
+  // При наличии других проводов выбираются пути, НЕ пересекающие их.
   getRouteInfo() {
     const anchors = this.getAnchorPoints();
     if (anchors.length < 2) return { anchors, points: [], segAnchor: [] };
+    
+    // Получаем сегменты других проводов для проверки наложений
+    const avoidSegments = getOtherWireSegments(this.id);
+    
     const points = [];
     const segAnchor = [];
     for (let k = 0; k < anchors.length - 1; k++) {
       const from = anchors[k];
       const to = anchors[k + 1];
-      const seg = routeOrthogonalPath(from, to, to.preferVertical ?? null);
+      const seg = routeOrthogonalPath(from, to, to.preferVertical ?? null, avoidSegments);
       for (let j = 0; j < seg.length; j++) {
         if (points.length && j === 0) continue;
         const last = points[points.length - 1];

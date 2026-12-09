@@ -379,6 +379,75 @@ function fallbackRoute(a, b) {
 }
 
 // ---------------------------------------------------------------------------
+// Проверка пересечения сегмента с другими проводами
+// ---------------------------------------------------------------------------
+
+// Проверка пересечения двух ортогональных сегментов
+function segmentsIntersect(a1, a2, b1, b2, clearance = 0) {
+  // Горизонтальный vs горизонтальный
+  const aHoriz = Math.abs(a1.y - a2.y) < 0.001;
+  const bHoriz = Math.abs(b1.y - b2.y) < 0.001;
+
+  if (aHoriz && bHoriz) {
+    // Оба горизонтальные — проверяем совпадение по Y и пересечение по X
+    if (Math.abs(a1.y - b1.y) > clearance) return false;
+    const aXMin = Math.min(a1.x, a2.x) - clearance;
+    const aXMax = Math.max(a1.x, a2.x) + clearance;
+    const bXMin = Math.min(b1.x, b2.x) - clearance;
+    const bXMax = Math.max(b1.x, b2.x) + clearance;
+    return aXMax >= bXMin && aXMin <= bXMax;
+  }
+
+  if (!aHoriz && !bHoriz) {
+    // Оба вертикальные — проверяем совпадение по X и пересечение по Y
+    if (Math.abs(a1.x - b1.x) > clearance) return false;
+    const aYMin = Math.min(a1.y, a2.y) - clearance;
+    const aYMax = Math.max(a1.y, a2.y) + clearance;
+    const bYMin = Math.min(b1.y, b2.y) - clearance;
+    const bYMax = Math.max(b1.y, b2.y) + clearance;
+    return aYMax >= bYMin && aYMin <= bYMax;
+  }
+
+  // Один горизонтальный, другой вертикальный — проверяем пересечение в точке
+  const hSeg = aHoriz ? [a1, a2] : [b1, b2];
+  const vSeg = aHoriz ? [b1, b2] : [a1, a2];
+  const hx = hSeg[0].x;
+  const hy = hSeg[0].y;
+  const vx = vSeg[0].x;
+  const vy = vSeg[0].y;
+
+  // Проверяем, лежит ли вертикальный сегмент на горизонтальной линии
+  const onHorizX = Math.abs(vx - hx) < clearance;
+  if (!onHorizX) return false;
+
+  // Проверяем, лежит ли точка пересечения по вертикали в пределах обоих сегментов
+  const hYMin = hy - clearance;
+  const hYMax = hy + clearance;
+  const vYMin = Math.min(vSeg[0].y, vSeg[1].y) - clearance;
+  const vYMax = Math.max(vSeg[0].y, vSeg[1].y) + clearance;
+  const vXMin = Math.min(vSeg[0].x, vSeg[1].x) - clearance;
+  const vXMax = Math.max(vSeg[0].x, vSeg[1].x) + clearance;
+  const hXMin = Math.min(hSeg[0].x, hSeg[1].x) - clearance;
+  const hXMax = Math.max(hSeg[0].x, hSeg[1].x) + clearance;
+
+  return vYMax >= hYMin && vYMin <= hYMax && vXMax >= hXMin && vXMin <= hXMax;
+}
+
+// Проверяет, пересекает ли сегмент (a→b) какие-либо сегменты из avoidSegments
+function segmentOverlapsOtherWires(a, b, avoidSegments, clearance = 0) {
+  if (!avoidSegments || !Array.isArray(avoidSegments) || avoidSegments.length === 0) {
+    return false;
+  }
+  for (const seg of avoidSegments) {
+    if (!seg || !seg.a || !seg.b) continue;
+    if (segmentsIntersect(a, b, seg.a, seg.b, clearance)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------
 // Маршрут по цепочке опорных точек с обходом препятствий
 // (аналог buildOrthogonalRoute, но с A* между каждой парой опорных точек)
 // ---------------------------------------------------------------------------

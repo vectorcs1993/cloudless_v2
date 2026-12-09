@@ -705,12 +705,13 @@ export class InteractionManager {
     }
     if (this.dragging) {
       this.dragging = false;
+      // Уведомляем о завершении перетаскивания (для перестройки проводов)
+      // Передаём ВСЕ ID перемещённых фигур, а не только компоненты
+      if (this.dragIds.length > 0 && this.deps.onDragEnd) {
+        this.deps.onDragEnd(this.dragIds);
+      }
       this.dragItems = [];
       this.dragIds = [];
-      // Уведомляем о завершении перетаскивания (для перестройки проводов)
-      if (this.dragComponentIds.length > 0 && this.deps.onDragEnd) {
-        this.deps.onDragEnd(this.dragComponentIds);
-      }
       this.dragComponentIds = [];
       this.dragInSnap = false;
       this.dragSnapType = null;
@@ -1636,7 +1637,8 @@ export class InteractionManager {
       anchors.push({ x: p.x, y: p.y, preferVertical: p.preferVertical ?? null });
     }
     anchors.push({ x: cursorPoint.x, y: cursorPoint.y, preferVertical: preferVertical ?? null });
-    return buildOrthogonalRoute(anchors);
+    const avoidSegments = this.getWireSegments();
+    return buildOrthogonalRoute(anchors, avoidSegments);
   }
 
   updateWirePreview(world, shiftKey) {

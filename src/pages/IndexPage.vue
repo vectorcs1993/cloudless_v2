@@ -358,6 +358,7 @@ import {
   resetShapeIdCounter,
   setWireResolver,
   setDeviceResolver,
+  setWireSegmentsResolver,
 } from './ShapeLibrary.js';
 import {
   initComponentLibrary,
@@ -525,6 +526,18 @@ const snapper = new EndpointSnapper(
   })
 );
 setWireResolver((shapeId) => layerManager.getShapeById(shapeId));
+setWireSegmentsResolver((excludeWireId) => {
+  const shapes = layerManager.getAllShapes();
+  const segs = [];
+  for (const s of shapes) {
+    if (!s || s.type !== 'wire' || s.id === excludeWireId) continue;
+    // Используем getAnchorPoints() вместо getPoints(), чтобы избежать рекурсии
+    // (getPoints() → getRouteInfo() → getOtherWireSegments() → getPoints() → …)
+    const anchors = typeof s.getAnchorPoints === 'function' ? s.getAnchorPoints() : [];
+    for (let i = 0; i < anchors.length - 1; i++) segs.push({ a: anchors[i], b: anchors[i + 1] });
+  }
+  return segs;
+});
 
 let renderer = null;
 let interaction = null;
@@ -834,9 +847,13 @@ const interactionDeps = {
   onWaypointDragEnd: () => {
     clearWaypointHighlight();
   },
-  // Завершение перетаскивания — перестраиваем провода для всех перемещённых компонентов
-  onDragEnd: (componentIds) => {
-    updateWireRoutesForComponent(componentIds);
+  // Завершение перетаскивания — перестраиваем провода для всех перемещённых фигур
+  onDragEnd: (allDragIds) => {
+    // allDragIds содержит ВСЕ ID перемещённых фигур (из InteractionManager.dragIds)
+    const ids = Array.isArray(allDragIds) ? allDragIds : [allDragIds];
+    if (ids.length > 0) {
+      updateWireRoutesForComponent(ids);
+    }
     scheduleRender();
   },
   notify,
@@ -1393,6 +1410,9 @@ function collectWireSegments(excludeIds = []) {
   const segs = [];
   for (const s of layerManager.getInteractiveShapes()) {
     if (!s || s.type !== 'wire' || exclude.has(s.id)) continue;
+    // Используем getPoints() — возвращает ВСЕ точки маршрута (включая автоматические углы)
+    // getPoints() → getRouteInfo() → getOtherWireSegments() → getAnchorPoints() — без рекурсии,
+    // потому что getAnchorPoints() не вызывает getRouteInfo()
     const pts = typeof s.getPoints === 'function' ? s.getPoints() : [];
     for (let i = 0; i < pts.length - 1; i++) segs.push({ a: pts[i], b: pts[i + 1] });
   }
@@ -1409,6 +1429,31 @@ function updateWireRoutesForComponent(shapeIds) {
   const exclude = ids;
   const step = gridStep.value || 50;
   
+  // Собираем bounding box перемещённых фигур
+  const movedBBoxes = [];
+  for (const id of ids) {
+    const shape = layerManager.getShapeById(id);
+    if (shape && shape.getBounds) {
+      const bb = shape.getBounds();
+      movedBBoxes.push({
+        x0: bb.x, y0: bb.y,
+        x1: bb.x + bb.width,
+        y1: bb.y + bb.height,
+      });
+    }
+  }
+  
+  // Проверка: лежит ли точка внутри bounding box
+  function pointInMovedBBox(pt) {
+    if (!pt) return false;
+    for (const bb of movedBBoxes) {
+      if (pt.x >= bb.x0 && pt.x <= bb.x1 && pt.y >= bb.y0 && pt.y <= bb.y1) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // Привязываем препятствия (компоненты) к сетке
   const rawObstacles = collectObstacles(exclude);
   const obstacles = rawObstacles.map((r) => ({
@@ -1417,6 +1462,16 @@ function updateWireRoutesForComponent(shapeIds) {
     width: Math.round(r.width / step) * step,
     height: Math.round(r.height / step) * step,
   }));
+  
+  // Добавляем перемещённые фигуры как препятствия (не только компоненты, но и другие фигуры)
+  for (const bb of movedBBoxes) {
+    obstacles.push({
+      x: Math.round(bb.x0 / step) * step,
+      y: Math.round(bb.y0 / step) * step,
+      width: Math.round((bb.x1 - bb.x0) / step) * step,
+      height: Math.round((bb.y1 - bb.y0) / step) * step,
+    });
+  }
   
   // Привязываем сегменты существующих проводов к сетке (для запрета точек сгиба)
   const rawAvoidSegments = collectWireSegments(exclude);
@@ -1428,19 +1483,37 @@ function updateWireRoutesForComponent(shapeIds) {
   // Собираем ID всех проводов, которые будут перестраиваться
   const toReroute = [];
   for (const wire of wires) {
+    // 1. Провод привязан к перемещённой фигуре
     const isLinked = ids.some((id) =>
       (wire.a && wire.a.shapeId === id) || (wire.b && wire.b.shapeId === id)
     );
     if (isLinked && !wire.manualRoute) {
       toReroute.push(wire);
+      continue;
+    }
+    
+    // 2. Провод НЕ привязан, но его waypoints лежат на перемещённой фигуре
+    //    (точки сгиба между концами провода — нужно перестроить)
+    if (!wire.manualRoute && wire.waypoints && wire.waypoints.length > 0) {
+      let hasOverlap = false;
+      for (const wp of wire.waypoints) {
+        if (wp && pointInMovedBBox(wp)) {
+          hasOverlap = true;
+          break;
+        }
+      }
+      if (hasOverlap) {
+        toReroute.push(wire);
+      }
     }
   }
 
   // Препятствия от других проводов (не перестраиваемых)
-  const wireClearance = 8;
+  const wireClearance = 20; // увеличенный зазор между проводами
   const staticWireObstacles = [];
   for (const other of wires) {
     if (toReroute.some((w) => w.id === other.id)) continue;
+    // Используем getPoints() — возвращает ВСЕ точки маршрута (включая автоматические углы)
     const pts = typeof other.getPoints === 'function' ? other.getPoints() : [];
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i];
@@ -1473,23 +1546,210 @@ function updateWireRoutesForComponent(shapeIds) {
   // Перестраиваем по очереди, добавляя уже перестроенные в препятствия
   const builtObstacles = [...obstacles, ...staticWireObstacles];
   
+  // Проверка пересечения двух ортогональных сегментов
+  function segmentsOverlap(s1a, s1b, s2a, s2b) {
+    const h1 = Math.abs(s1a.y - s1b.y) < 0.5;
+    const h2 = Math.abs(s2a.y - s2b.y) < 0.5;
+    
+    // Параллельные — проверяем совпадение линии
+    if (h1 && h2) {
+      return Math.abs(s1a.y - s2a.y) < 0.5;
+    }
+    if (!h1 && !h2) {
+      return Math.abs(s1a.x - s2a.x) < 0.5;
+    }
+    
+    // Перпендикулярные — проверяем пересечение
+    const h = h1 ? [s1a, s1b] : [s2a, s2b];
+    const v = h1 ? [s2a, s2b] : [s1a, s1b];
+    
+    // Точка пересечения
+    const ix = v[0].x;
+    const iy = h[0].y;
+    
+    // Проверка, что точка пересечения лежит на обоих сегментах
+    const hMinX = Math.min(h[0].x, h[1].x);
+    const hMaxX = Math.max(h[0].x, h[1].x);
+    const vMinY = Math.min(v[0].y, v[1].y);
+    const vMaxY = Math.max(v[0].y, v[1].y);
+    
+    return ix >= hMinX && ix <= hMaxX && iy >= vMinY && iy <= vMaxY;
+  }
+  
+  // Проверка: пересекает ли провод wire какие-либо сегменты из checkSegs
+  function wireOverlapsSegments(wire, checkSegs) {
+    const pts = wire.getPoints();
+    for (let i = 0; i < pts.length - 1; i++) {
+      for (const seg of checkSegs) {
+        if (segmentsOverlap(pts[i], pts[i + 1], seg.a, seg.b)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // Дополнительно: проверяем ВСЕ провода на наложение сегментов друг на друга
+  // (не только те, что привязаны к перемещённым компонентам)
+  const allWireSegments = [];
+  for (const wire of wires) {
+    if (wire.manualRoute) continue;
+    const pts = typeof wire.getPoints === 'function' ? wire.getPoints() : [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      allWireSegments.push({ wireId: wire.id, a: pts[i], b: pts[i + 1] });
+    }
+  }
+  
+  // Проверяем пересечение сегментов
+  const wiresToRerouteFromOverlap = new Set();
+  for (let i = 0; i < allWireSegments.length; i++) {
+    for (let j = i + 1; j < allWireSegments.length; j++) {
+      const seg1 = allWireSegments[i];
+      const seg2 = allWireSegments[j];
+      // Пропускаем сегменты одного провода
+      if (seg1.wireId === seg2.wireId) continue;
+      // Проверяем пересечение
+      if (segmentsOverlap(seg1.a, seg1.b, seg2.a, seg2.b)) {
+        wiresToRerouteFromOverlap.add(seg1.wireId);
+        wiresToRerouteFromOverlap.add(seg2.wireId);
+      }
+    }
+  }
+  
+  // Добавляем провода с наложением в список перестроения
+  for (const wire of wires) {
+    if (wiresToRerouteFromOverlap.has(wire.id) && !toReroute.includes(wire) && !wire.manualRoute) {
+      toReroute.push(wire);
+    }
+  }
+
   for (const wire of toReroute) {
     const pa = wire.getEndpoint(wire.a);
     const pb = wire.getEndpoint(wire.b);
     if (!pa || !pb) continue;
 
+    // Сохраняем СТАРЫЕ сегменты провода — новый маршрут не должен на них накладываться
+    const oldSegments = [];
+    if (!wire.manualRoute) {
+      const oldPts = typeof wire.getPoints === 'function' ? wire.getPoints() : [];
+      for (let i = 0; i < oldPts.length - 1; i++) {
+        oldSegments.push({ a: oldPts[i], b: oldPts[i + 1] });
+      }
+    }
+
     // Привязываем терминалы к сетке
     const snappedA = { x: Math.round(pa.x / step) * step, y: Math.round(pa.y / step) * step };
     const snappedB = { x: Math.round(pb.x / step) * step, y: Math.round(pb.y / step) * step };
 
-    const route = routeOrthogonal(snappedA, snappedB, builtObstacles, { avoidSegments });
+    // Многократное перестроение: если сегменты накладываются на другие провода ИЛИ на СВОИ старые сегменты,
+    // добавляем их в препятствия и пробуем снова (до 3 попыток)
+    let maxAttempts = 3;
+    let route = null;
+    
+    while (maxAttempts-- > 0) {
+      route = routeOrthogonal(snappedA, snappedB, builtObstacles, { avoidSegments });
+      if (route.length < 2) break;
+      
+      // Проверяем наложение на статические провода (не перестраиваемые)
+      const wireSegs = [];
+      for (let i = 0; i < route.length - 1; i++) {
+        wireSegs.push({ a: route[i], b: route[i + 1] });
+      }
+      
+      // Собираем сегменты всех проводов, которые НЕ перестраиваются
+      const staticSegs = [];
+      for (const other of wires) {
+        if (toReroute.some((w) => w.id === other.id)) continue;
+        const otherPts = typeof other.getPoints === 'function' ? other.getPoints() : [];
+        for (let i = 0; i < otherPts.length - 1; i++) {
+          staticSegs.push({ a: otherPts[i], b: otherPts[i + 1] });
+        }
+      }
+      
+      // Проверяем пересечение
+      let hasOverlap = false;
+      for (const ws of wireSegs) {
+        // 1. Проверяем наложение на другие провода
+        for (const ss of staticSegs) {
+          if (segmentsOverlap(ws.a, ws.b, ss.a, ss.b)) {
+            hasOverlap = true;
+            // Добавляем пересекаемый сегмент как препятствие
+            const sa = ss.a, sb = ss.b;
+            const h = Math.abs(sa.y - sb.y) < 0.5;
+            if (h) {
+              const minX = Math.round(Math.min(sa.x, sb.x) / step) * step;
+              const maxX = Math.round(Math.max(sa.x, sb.x) / step) * step;
+              const midY = Math.round((sa.y + sb.y) / 2 / step) * step;
+              builtObstacles.push({
+                x: minX, y: midY - wireClearance,
+                width: Math.max(step * 2, maxX - minX),
+                height: wireClearance * 2,
+              });
+            } else {
+              const midX = Math.round((sa.x + sb.x) / 2 / step) * step;
+              const minY = Math.round(Math.min(sa.y, sb.y) / step) * step;
+              const maxY = Math.round(Math.max(sa.y, sb.y) / step) * step;
+              builtObstacles.push({
+                x: midX - wireClearance, y: minY,
+                width: wireClearance * 2,
+                height: Math.max(step * 2, maxY - minY),
+              });
+            }
+            break;
+          }
+        }
+        if (hasOverlap) break;
+        
+        // 2. Проверяем наложение на СВОИ же старые сегменты
+        if (!hasOverlap && oldSegments.length > 0) {
+          for (const os of oldSegments) {
+            if (segmentsOverlap(ws.a, ws.b, os.a, os.b)) {
+              hasOverlap = true;
+              // Добавляем старый сегмент как препятствие
+              const sa = os.a, sb = os.b;
+              const h = Math.abs(sa.y - sb.y) < 0.5;
+              if (h) {
+                const minX = Math.round(Math.min(sa.x, sb.x) / step) * step;
+                const maxX = Math.round(Math.max(sa.x, sb.x) / step) * step;
+                const midY = Math.round((sa.y + sb.y) / 2 / step) * step;
+                builtObstacles.push({
+                  x: minX, y: midY - wireClearance,
+                  width: Math.max(step * 2, maxX - minX),
+                  height: wireClearance * 2,
+                });
+              } else {
+                const midX = Math.round((sa.x + sb.x) / 2 / step) * step;
+                const minY = Math.round(Math.min(sa.y, sb.y) / step) * step;
+                const maxY = Math.round(Math.max(sa.y, sb.y) / step) * step;
+                builtObstacles.push({
+                  x: midX - wireClearance, y: minY,
+                  width: wireClearance * 2,
+                  height: Math.max(step * 2, maxY - minY),
+                });
+              }
+              break;
+            }
+          }
+        }
+        if (hasOverlap) break;
+      }
+      
+      if (!hasOverlap) break; // Нет наложений — выходим
+    }
+    
+    if (!route) route = [{ x: snappedA.x, y: snappedA.y }, { x: snappedB.x, y: snappedB.y }];
+    
     wire.setRoutePoints(route);
+    
+    // Очищаем waypoints — маршрут перестроен автоматически
+    if (wire.waypoints && wire.waypoints.length > 0) {
+      wire.waypoints = [];
+    }
 
     // Добавляем перестроенный провод в препятствия для следующих
-    const newPts = wire.getPoints();
-    for (let i = 0; i < newPts.length - 1; i++) {
-      const a = newPts[i];
-      const b = newPts[i + 1];
+    for (let i = 0; i < route.length - 1; i++) {
+      const a = route[i];
+      const b = route[i + 1];
       const horizontal = Math.abs(a.y - b.y) < 0.5;
       if (horizontal) {
         const minX = Math.round(Math.min(a.x, b.x) / step) * step;
