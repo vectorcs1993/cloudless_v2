@@ -722,8 +722,8 @@ export class InteractionManager {
       else if (prefixShape) { cursor = 'grab'; hovered = prefixShape; }
       else if (pinLabelHit) { cursor = 'grab'; hovered = pinLabelHit.shape; }
       else if (pinLabelShape) { cursor = 'grab'; hovered = pinLabelShape.shape; }
-      else if (endpointHandleHit) { cursor = 'crosshair'; hovered = this.deps.layerManager.getShapeById(endpointHandleHit.wireId); }
-      else if (endpointHit) { cursor = 'crosshair'; hovered = endpointHit.shape; }
+      else if (endpointHandleHit) { cursor = 'grab'; hovered = this.deps.layerManager.getShapeById(endpointHandleHit.wireId); }
+      else if (endpointHit) { cursor = 'grab'; hovered = endpointHit.shape; }
       else if (waypointHit) { cursor = 'grab'; hovered = waypointHit.shape; }
       else if (vertexHit) { cursor = 'move'; hovered = vertexHit.wire; }
       else if (segHit) { cursor = 'move'; hovered = segHit.wire; hoveredSegment = segHit; }
@@ -1654,7 +1654,7 @@ export class InteractionManager {
       startPoints: pts.map((p) => ({ x: p.x, y: p.y })),
     };
     this.setSelection([shape]);
-    this.setCursor('crosshair');
+    this.setCursor('grabbing');
   }
 
   updateEndpointDrag(world) {
@@ -1851,7 +1851,26 @@ export class InteractionManager {
   updateWirePreview(world, shiftKey) {
     const draft = this.wireDraft;
     if (!draft) return;
-    const anchor = this.resolveWireAnchor(world);
+    let anchor = this.resolveWireAnchor(world);
+
+    // Magnetic snap к сетке: если конечная точка не привязана к терминалу/проводу,
+    // примагничиваем её к ближайшему узлу сетки для удобного визуального контроля.
+    if (!anchor || anchor.kind === 'grid') {
+      const step = this.deps.getGridStep ? this.deps.getGridStep() : (this.options.gridStep?.value || 50);
+      if (step > 0) {
+        const gx = Math.round(world.x / step) * step;
+        const gy = Math.round(world.y / step) * step;
+        const distToGrid = Math.hypot(gx - world.x, gy - world.y);
+        const snapTolerance = (this.options.snapDistance !== undefined ? this.options.snapDistance : 10) / this.scale;
+        if (distToGrid < snapTolerance) {
+          anchor = {
+            kind: 'grid',
+            point: { x: gx, y: gy },
+            ref: { x: gx, y: gy },
+          };
+        }
+      }
+    }
 
     // Маршрут с обходом препятствий (A*)
     const anchors = [{ x: draft.startPoint.x, y: draft.startPoint.y }];
@@ -1873,6 +1892,12 @@ export class InteractionManager {
       snapKind: anchor.kind,
       commitPoints: draft.points.map((p) => ({ x: p.x, y: p.y })),
     });
+    // Показываем snap-индикатор при прокладке провода
+    if (anchor.kind === 'grid') {
+      this.renderer.setSnapPoint({ x: anchor.point.x, y: anchor.point.y, snapped: true, type: 'grid' });
+    } else {
+      this.renderer.setSnapPoint(null);
+    }
   }
 
   // Переключение приоритета направления (пробел / Shift)
@@ -1912,9 +1937,24 @@ export class InteractionManager {
       return;
     }
 
-    // Иначе — фиксация точки изгиба
-    const snapped = this.snap(world);
-    const point = { x: snapped.x, y: snapped.y };
+    // Иначе — фиксация точки изгиба с магнитным примагничиванием к сетке
+    const step = this.deps.getGridStep ? this.deps.getGridStep() : (this.options.gridStep?.value || 50);
+    const snapTolerance = (this.options.snapDistance !== undefined ? this.options.snapDistance : 10) / this.scale;
+    
+    let point;
+    if (step > 0) {
+      const gx = Math.round(world.x / step) * step;
+      const gy = Math.round(world.y / step) * step;
+      const distToGrid = Math.hypot(gx - world.x, gy - world.y);
+      if (distToGrid < snapTolerance) {
+        point = { x: gx, y: gy };
+      } else {
+        point = { x: Math.round(world.x / step) * step, y: Math.round(world.y / step) * step };
+      }
+    } else {
+      const snapped = this.snap(world);
+      point = { x: snapped.x, y: snapped.y };
+    }
     const last = this.lastDraftPoint();
     if (last && Math.hypot(last.x - point.x, last.y - point.y) < 1 / this.scale) return;
 
