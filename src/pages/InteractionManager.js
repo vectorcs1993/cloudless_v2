@@ -53,6 +53,7 @@ export class InteractionManager {
     this.dragStartWorld = null;
     this.dragItems = [];
     this.dragIds = [];
+    this.dragComponentIds = []; // component IDs, перемещённые в текущем drag
 
     this.panning = false;
     this.panStartClient = null;
@@ -678,6 +679,10 @@ export class InteractionManager {
       return;
     }
     if (this.segmentDragging) {
+      // Помечаем провод как вручную модифицированный
+      if (this.segmentDragging.wire) {
+        this.segmentDragging.wire.manualRoute = true;
+      }
       this.segmentDragging = null;
       this.renderer.setSnapPoint(null);
       this.renderer.setHoveredSegment(null);
@@ -687,6 +692,10 @@ export class InteractionManager {
       return;
     }
     if (this.vertexDragging) {
+      // Помечаем провод как вручную модифицированный
+      if (this.vertexDragging.wire) {
+        this.vertexDragging.wire.manualRoute = true;
+      }
       this.vertexDragging = null;
       this.renderer.setSnapPoint(null);
       this.setCursor('default');
@@ -698,6 +707,11 @@ export class InteractionManager {
       this.dragging = false;
       this.dragItems = [];
       this.dragIds = [];
+      // Уведомляем о завершении перетаскивания (для перестройки проводов)
+      if (this.dragComponentIds.length > 0 && this.deps.onDragEnd) {
+        this.deps.onDragEnd(this.dragComponentIds);
+      }
+      this.dragComponentIds = [];
       this.dragInSnap = false;
       this.dragSnapType = null;
       this.setCursor('default');
@@ -720,6 +734,7 @@ export class InteractionManager {
       this.dragging = false;
       this.dragItems = [];
       this.dragIds = [];
+      this.dragComponentIds = [];
       this.dragInSnap = false;
       this.dragSnapType = null;
     }
@@ -930,6 +945,10 @@ export class InteractionManager {
     this.dragging = true;
     this.dragStartWorld = { x: world.x, y: world.y };
     this.dragIds = selected.map((s) => s.id);
+    // Собираем component IDs для перестройки проводов после drag
+    this.dragComponentIds = selected
+      .filter((s) => s.type === 'component')
+      .map((s) => s.id);
     this.dragItems = selected.map((shape) => {
       const json = shape.toJSON();
       const bounds = shape.getAABB ? shape.getAABB() : shape.getBounds();
@@ -2051,6 +2070,7 @@ export class InteractionManager {
     this.dragging = false;
     this.dragItems = [];
     this.dragIds = [];
+    this.dragComponentIds = [];
     this.selecting = false;
     this.selectionStartClient = null;
     this.renderer.setPreviewShape(null);

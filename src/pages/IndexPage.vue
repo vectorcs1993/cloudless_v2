@@ -591,6 +591,7 @@ function addWaypointAt(index) {
     wps.push(wp);
   }
   wire.waypoints = wps.map(normalizeWaypoint);
+  wire.manualRoute = true;
   scheduleRender();
 }
 
@@ -600,6 +601,7 @@ function removeWaypointAt(index) {
   pushHistory();
   const removed = wire.removeWaypoint(index);
   if (removed) {
+    wire.manualRoute = true;
     if (waypointSubSelected.value?.waypointIndex === index) {
       waypointSubSelected.value = null;
       renderer?.setWaypointHighlight(null);
@@ -619,6 +621,7 @@ function moveWaypoint(index, direction) {
   pushHistory();
   [wps[index], wps[targetIndex]] = [wps[targetIndex], wps[index]];
   wire.waypoints = wps.map(normalizeWaypoint);
+  wire.manualRoute = true;
   if (waypointSubSelected.value?.waypointIndex === index) {
     waypointSubSelected.value.waypointIndex = targetIndex;
     renderer?.setWaypointHighlight({ shapeId: wire.id, waypointIndex: targetIndex });
@@ -830,6 +833,11 @@ const interactionDeps = {
   },
   onWaypointDragEnd: () => {
     clearWaypointHighlight();
+  },
+  // Завершение перетаскивания — перестраиваем провода для всех перемещённых компонентов
+  onDragEnd: (componentIds) => {
+    updateWireRoutesForComponent(componentIds);
+    scheduleRender();
   },
   notify,
   requestText: (world, cb) => openTextDialog(cb),
@@ -1389,6 +1397,123 @@ function collectWireSegments(excludeIds = []) {
     for (let i = 0; i < pts.length - 1; i++) segs.push({ a: pts[i], b: pts[i + 1] });
   }
   return segs;
+}
+
+// Обновление маршрутов проводов, привязанных к компонентам
+function updateWireRoutesForComponent(shapeIds) {
+  // shapeIds может быть числом или массивом
+  const ids = Array.isArray(shapeIds) ? shapeIds : [shapeIds];
+  
+  const allShapes = layerManager.getAllShapes();
+  const wires = allShapes.filter((s) => s.type === 'wire');
+  const exclude = ids;
+  const step = gridStep.value || 50;
+  
+  // Привязываем препятствия (компоненты) к сетке
+  const rawObstacles = collectObstacles(exclude);
+  const obstacles = rawObstacles.map((r) => ({
+    x: Math.round(r.x / step) * step,
+    y: Math.round(r.y / step) * step,
+    width: Math.round(r.width / step) * step,
+    height: Math.round(r.height / step) * step,
+  }));
+  
+  // Привязываем сегменты существующих проводов к сетке (для запрета точек сгиба)
+  const rawAvoidSegments = collectWireSegments(exclude);
+  const avoidSegments = rawAvoidSegments.map((s) => ({
+    a: { x: Math.round(s.a.x / step) * step, y: Math.round(s.a.y / step) * step },
+    b: { x: Math.round(s.b.x / step) * step, y: Math.round(s.b.y / step) * step },
+  }));
+
+  // Собираем ID всех проводов, которые будут перестраиваться
+  const toReroute = [];
+  for (const wire of wires) {
+    const isLinked = ids.some((id) =>
+      (wire.a && wire.a.shapeId === id) || (wire.b && wire.b.shapeId === id)
+    );
+    if (isLinked && !wire.manualRoute) {
+      toReroute.push(wire);
+    }
+  }
+
+  // Препятствия от других проводов (не перестраиваемых)
+  const wireClearance = 8;
+  const staticWireObstacles = [];
+  for (const other of wires) {
+    if (toReroute.some((w) => w.id === other.id)) continue;
+    const pts = typeof other.getPoints === 'function' ? other.getPoints() : [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const horizontal = Math.abs(a.y - b.y) < 0.5;
+      if (horizontal) {
+        const minX = Math.round(Math.min(a.x, b.x) / step) * step;
+        const maxX = Math.round(Math.max(a.x, b.x) / step) * step;
+        const midY = Math.round((a.y + b.y) / 2 / step) * step;
+        staticWireObstacles.push({
+          x: minX,
+          y: midY - wireClearance / 2,
+          width: Math.max(step, maxX - minX),
+          height: wireClearance,
+        });
+      } else {
+        const midX = Math.round((a.x + b.x) / 2 / step) * step;
+        const minY = Math.round(Math.min(a.y, b.y) / step) * step;
+        const maxY = Math.round(Math.max(a.y, b.y) / step) * step;
+        staticWireObstacles.push({
+          x: midX - wireClearance / 2,
+          y: minY,
+          width: wireClearance,
+          height: Math.max(step, maxY - minY),
+        });
+      }
+    }
+  }
+
+  // Перестраиваем по очереди, добавляя уже перестроенные в препятствия
+  const builtObstacles = [...obstacles, ...staticWireObstacles];
+  
+  for (const wire of toReroute) {
+    const pa = wire.getEndpoint(wire.a);
+    const pb = wire.getEndpoint(wire.b);
+    if (!pa || !pb) continue;
+
+    // Привязываем терминалы к сетке
+    const snappedA = { x: Math.round(pa.x / step) * step, y: Math.round(pa.y / step) * step };
+    const snappedB = { x: Math.round(pb.x / step) * step, y: Math.round(pb.y / step) * step };
+
+    const route = routeOrthogonal(snappedA, snappedB, builtObstacles, { avoidSegments });
+    wire.setRoutePoints(route);
+
+    // Добавляем перестроенный провод в препятствия для следующих
+    const newPts = wire.getPoints();
+    for (let i = 0; i < newPts.length - 1; i++) {
+      const a = newPts[i];
+      const b = newPts[i + 1];
+      const horizontal = Math.abs(a.y - b.y) < 0.5;
+      if (horizontal) {
+        const minX = Math.round(Math.min(a.x, b.x) / step) * step;
+        const maxX = Math.round(Math.max(a.x, b.x) / step) * step;
+        const midY = Math.round((a.y + b.y) / 2 / step) * step;
+        builtObstacles.push({
+          x: minX,
+          y: midY - wireClearance / 2,
+          width: Math.max(step, maxX - minX),
+          height: wireClearance,
+        });
+      } else {
+        const midX = Math.round((a.x + b.x) / 2 / step) * step;
+        const minY = Math.round(Math.min(a.y, b.y) / step) * step;
+        const maxY = Math.round(Math.max(a.y, b.y) / step) * step;
+        builtObstacles.push({
+          x: midX - wireClearance / 2,
+          y: minY,
+          width: wireClearance,
+          height: Math.max(step, maxY - minY),
+        });
+      }
+    }
+  }
 }
 
 // Создание провода: refA → refB.

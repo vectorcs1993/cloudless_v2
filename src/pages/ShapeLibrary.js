@@ -1173,6 +1173,10 @@ export class ComponentShape extends Shape {
   move(dx, dy) {
     this.x += dx;
     this.y += dy;
+    // Уведомляем внешний код о перемещении компонента
+    if (typeof this.onMove === 'function') {
+      this.onMove(dx, dy);
+    }
   }
 
   scaleGeometry() {
@@ -1270,6 +1274,8 @@ export class WireShape extends Shape {
     this.waypoints = Array.isArray(data.waypoints)
       ? data.waypoints.map(normalizeWaypoint)
       : [];
+    // Флаг: провод был вручную модифицирован пользователем (drag сегмента/вершины)
+    this.manualRoute = data.manualRoute === true;
     // --- Аддитивные поля нумерации и подписи (миграция старых проектов) ---
     this.number = data.number !== undefined && data.number !== null ? String(data.number) : '';
     // Пользовательский префикс номера (например, L1, L2, L3)
@@ -1623,6 +1629,7 @@ export class WireShape extends Shape {
         ? data.waypoints.map(normalizeWaypoint)
         : [];
     }
+    this.manualRoute = data.manualRoute === true;
     this.number = data.number !== undefined && data.number !== null ? String(data.number) : '';
     this.numberPrefix = data.numberPrefix !== undefined && data.numberPrefix !== null
       ? String(data.numberPrefix)
@@ -1657,6 +1664,7 @@ export class WireShape extends Shape {
         if (wp.preferVertical === true || wp.preferVertical === false) out.preferVertical = wp.preferVertical;
         return out;
       }),
+      manualRoute: this.manualRoute === true,
       number: this.number,
       numberPrefix: this.numberPrefix,
       numberLocked: this.numberLocked,
