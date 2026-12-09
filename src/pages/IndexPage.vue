@@ -35,7 +35,7 @@
         </q-tabs>
         <div class="left-content">
           <ComponentPalette v-show="leftTab === 'library'" :dark="isDarkTheme" :version="libraryVersion" @place="startPlaceComponent"
-            @edit="openEditComponent" @delete="onDeleteComponent" @create="openCreateComponent" @place-device="onPlaceDevice"
+            @edit="openEditComponent" @delete="onDeleteComponent" @create="openCreateComponent"
             @create-device-template="onCreateDeviceTemplate" @edit-device-template="onEditDeviceTemplate"
             @delete-device-template="onDeleteDeviceTemplate" />
           <LayerPanel v-show="leftTab === 'layers'" :layers="layers" :groups="groups" :active-layer-id="activeLayerId"
@@ -93,7 +93,7 @@
     <ComponentEditorDialog v-model="editorOpen" :mode="editorMode" :component-data="editorData" :builtin-type="editorBuiltinType"
       :can-reset="editorCanReset" :dark="isDarkTheme" @save="onEditorSave" @reset="onEditorReset" />
 
-    <DeviceDialog v-model="deviceDialogOpen" :mode="deviceDialogMode" :initial="deviceDraft" :dark="isDarkTheme" @save="onDeviceDialogSave" />
+    <DeviceDialog v-model="deviceDialogOpen" :mode="deviceDialogMode" :initial="deviceDraft" :dark="isDarkTheme" @save="onDeviceDialogSave" @cancel="onDeviceDialogCancel" />
 
     <DeviceTemplateDialog v-model="deviceTemplateDialogOpen" :template-id="editingDeviceTemplateId" :dark="isDarkTheme"
       @saved="onDeviceTemplateSaved" />
@@ -496,6 +496,7 @@ const addPartDialogOpen = ref(false);
 const addPartDeviceId = ref('');
 let pendingDeviceTemplateId = null;
 let pendingDevicePart = null;
+let pendingDeviceCreate = null; // { templateId, bco, name, partId, x, y } — после диалога, ждёт клика на канвас
 
 function makeLayer(id, name) {
   return { id, name, visible: true, locked: false, color: '#3f51b5', elements: [] };
@@ -857,6 +858,8 @@ const interactionDeps = {
   notify,
   requestText: (world, cb) => openTextDialog(cb),
   placeComponent,
+  placeDevice,
+  getDeviceTemplate,
   createWire,
   toggleSwitch,
   editText,
@@ -922,10 +925,12 @@ function syncDeviceToInstances(device) {
   }
 }
 
-function openCreateDeviceDialog(templateId, x, y) {
+function openCreateDeviceDialog(templateId, x, y, preselectedPartId) {
   const template = getDeviceTemplate(templateId);
   if (!template) return;
-  const part = getDefaultDevicePart(template);
+  const part = preselectedPartId
+    ? template.parts?.find((p) => p.partId === preselectedPartId)
+    : getDefaultDevicePart(template);
   deviceDraft.value = {
     templateId,
     bco: deviceManager.nextBco(template.defaultBcoPrefix),
@@ -933,7 +938,6 @@ function openCreateDeviceDialog(templateId, x, y) {
     x,
     y,
     partId: part ? part.partId : '',
-    placeAll: false,
   };
   deviceDialogMode.value = 'create';
   deviceDialogOpen.value = true;
@@ -953,6 +957,31 @@ function onPlaceDevice(templateId) {
   leftTab.value = 'library';
 }
 
+// Размещение устройства на канвасе (из InteractionManager)
+function placeDevice(templateId, partId, x, y) {
+  openCreateDeviceDialog(templateId, x, y, partId);
+}
+
+// Начало размещения устройства (mousedown из палитры) — для ghost preview
+function onPlaceDeviceStart(templateId) {
+  const template = getDeviceTemplate(templateId);
+  if (!template) return;
+  const part = getDefaultDevicePart(template);
+  if (!part) {
+    notify('В шаблоне нет частей', 'warning');
+    return;
+  }
+  leftTab.value = 'library';
+  interaction?.startDevicePlacement(templateId, part.partId);
+}
+
+function onDeviceDialogCancel() {
+  pendingDeviceCreate = null;
+  deviceDraft.value = null;
+  deviceDialogMode.value = 'create';
+  interaction?.cancel();
+}
+
 function onDeviceDialogSave(payload = {}) {
   const draft = deviceDraft.value;
   if (!draft) return;
@@ -968,7 +997,6 @@ function onDeviceDialogSave(payload = {}) {
       x: draft.x || 400,
       y: draft.y || 300,
       partId: '',
-      placeAll: false,
     };
     deviceDialogMode.value = 'create';
     // Диалог остаётся открытым — пользователь заполняет БЦО
@@ -991,7 +1019,8 @@ function onDeviceDialogSave(payload = {}) {
 
   const template = getDeviceTemplate(draft.templateId);
   if (!template) return;
-  pushHistory();
+
+  // Создаём устройство, но НЕ размещаем сразу — запускаем ghost placement
   const result = deviceManager.create({
     templateId: draft.templateId,
     bco: payload.bco,
@@ -1003,22 +1032,29 @@ function onDeviceDialogSave(payload = {}) {
     return;
   }
 
-  const parts = payload.placeAll
-    ? template.parts
-    : template.parts.filter((p) => p.partId === draft.partId);
-  const list = parts.length ? parts : [getDefaultDevicePart(template)].filter(Boolean);
-  let offset = 0;
-  let firstShape = null;
-  for (const part of list) {
-    const shape = createDevicePartInstance(result.device, part, draft.x + offset, draft.y);
-    if (shape && !firstShape) firstShape = shape;
-    offset += 90;
+  // Используем partId из диалога (выбор пользователем)
+  const selectedPartId = payload.partId || draft.partId;
+  const part = selectedPartId
+    ? template.parts.find((p) => p.partId === selectedPartId)
+    : getDefaultDevicePart(template);
+  if (!part) {
+    notify('Часть не выбрана', 'warning');
+    return;
   }
+
+  // Сохраняем данные для размещения по клику на канвас
+  pendingDeviceCreate = {
+    deviceId: result.device.deviceId,
+    part,
+    x: draft.x || 400,
+    y: draft.y || 300,
+  };
 
   deviceDialogOpen.value = false;
   deviceDraft.value = null;
-  if (firstShape) setSelection([firstShape]);
-  scheduleRender();
+
+  // Запускаем ghost placement — пользователь кликает на канвас
+  interaction?.startComponentPlacement(part.ugoCode);
 }
 
 function onDeviceUpdate(patch = {}) {
@@ -1290,6 +1326,20 @@ function focusWireOrShape(shape) {
 
 function placeComponent(type, x, y) {
   if (!getDefinition(type)) return;
+
+  // Размещение части аппарата после диалога — ghost placement
+  if (pendingDeviceCreate) {
+    const ctx = pendingDeviceCreate;
+    pendingDeviceCreate = null;
+    const shape = createDevicePartInstance(ctx.deviceId, ctx.part, x, y);
+    if (!shape) {
+      notify('Слой заблокирован', 'warning');
+      return;
+    }
+    setSelection([shape]);
+    scheduleRender();
+    return;
+  }
 
   // Размещение аппарата: сначала создаём Device и запрашиваем БЦО
   if (pendingDeviceTemplateId) {
@@ -3082,6 +3132,7 @@ function setTool(tool) {
   interaction?.cancel();
   pendingDeviceTemplateId = null;
   pendingDevicePart = null;
+  pendingDeviceCreate = null;
   currentTool.value = tool;
   scheduleRender();
 }
@@ -3383,6 +3434,7 @@ function onKeyDown(e) {
   if (e.key === 'Escape') {
     e.preventDefault();
     interaction?.cancel();
+    pendingDeviceCreate = null;
     clearWaypointHighlight();
     setSelection([]);
     currentTool.value = 'select';

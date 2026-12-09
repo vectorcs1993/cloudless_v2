@@ -25,13 +25,22 @@
         <PanelInput v-model="name" :dark="dark" label="Наименование"
           :autofocus="mode === 'create-template-select'"
           @keyup.enter="confirm" />
-        <q-checkbox v-if="mode === 'create'" v-model="placeAll" :dark="dark"
-          label="Разместить все части шаблона" />
+        <!-- Выбор части аппарата -->
+        <div v-if="mode === 'create' && partOptions.length > 0">
+          <div class="text-subtitle2 q-mb-xs">Часть для размещения:</div>
+          <q-select :dark="dark" dense outlined v-model="selectedPartId" :options="partOptions"
+            option-label="label" option-value="value" emit-value map-options
+            label="Часть аппарата" clearable />
+          <!-- Превью УГО выбранной части -->
+          <div v-if="selectedPartId && partPreview" class="part-preview-container">
+            <div class="part-preview" v-html="partPreview"></div>
+          </div>
+        </div>
         <div v-if="error" class="text-caption text-negative">{{ error }}</div>
       </q-card-section>
 
       <q-card-actions align="right">
-        <PanelButton label="Отмена" v-close-popup />
+        <PanelButton label="Отмена" @click="cancel" />
         <PanelButton :label="mode === 'create-template-select' ? 'Далее' : 'OK'" @click="confirm" />
       </q-card-actions>
     </q-card>
@@ -41,6 +50,7 @@
 <script setup>
 import { ref, watch, computed } from 'vue';
 import { getAllDeviceTemplates } from '../pages/DeviceLibrary.js';
+import { getDefinition, getPreviewSVG } from '../pages/ComponentLibrary.js';
 import PanelButton from './PanelButton.vue';
 import PanelInput from './PanelInput.vue';
 import PanelSelect from './PanelSelect.vue';
@@ -52,19 +62,40 @@ const props = defineProps({
   dark: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['update:modelValue', 'save']);
+const emit = defineEmits(['update:modelValue', 'save', 'cancel']);
 
 const bco = ref('');
 const name = ref('');
-const placeAll = ref(false);
 const error = ref('');
 const selectedTemplateId = ref('');
+const selectedPartId = ref('');
 
 const templateOptions = computed(() => {
   return getAllDeviceTemplates().map((t) => ({
     value: t.templateId,
     label: t.name,
   }));
+});
+
+const partOptions = computed(() => {
+  if (props.mode !== 'create' || !props.initial?.templateId) return [];
+  const template = getAllDeviceTemplates().find((t) => t.templateId === props.initial.templateId);
+  if (!template || !Array.isArray(template.parts)) return [];
+  return template.parts.map((p) => ({
+    value: p.partId,
+    label: p.name,
+  }));
+});
+
+const partPreview = computed(() => {
+  if (!selectedPartId.value || props.mode !== 'create' || !props.initial?.templateId) return '';
+  const template = getAllDeviceTemplates().find((t) => t.templateId === props.initial.templateId);
+  if (!template || !Array.isArray(template.parts)) return '';
+  const part = template.parts.find((p) => p.partId === selectedPartId.value);
+  if (!part) return '';
+  const def = getDefinition(part.ugoCode);
+  if (!def) return '';
+  return getPreviewSVG(part.ugoCode);
 });
 
 const dialogTitle = computed(() => {
@@ -83,7 +114,7 @@ function getTemplateName(templateId) {
 function load() {
   bco.value = props.initial?.bco || '';
   name.value = props.initial?.name || '';
-  placeAll.value = props.initial?.placeAll === true;
+  selectedPartId.value = props.initial?.partId || '';
   selectedTemplateId.value = props.initial?.templateId || '';
   error.value = '';
 }
@@ -108,7 +139,7 @@ function confirm() {
       templateId: selectedTemplateId.value,
       bco: '',
       name: '',
-      placeAll: false,
+      partId: '',
       step: 'template-selected',
     });
     return;
@@ -119,11 +150,52 @@ function confirm() {
     error.value = 'БЦО не может быть пустым';
     return;
   }
+  if (props.mode === 'create' && !selectedPartId.value && partOptions.value.length > 0) {
+    error.value = 'Выберите часть аппарата';
+    return;
+  }
   error.value = '';
   emit('save', {
     bco: safeBco,
     name: String(name.value || '').trim(),
-    placeAll: placeAll.value,
+    partId: selectedPartId.value,
   });
 }
+
+function cancel() {
+  emit('cancel');
+  emit('update:modelValue', false);
+}
 </script>
+
+<style scoped>
+.part-preview-container {
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+  display: flex;
+  justify-content: center;
+}
+.theme-dark .part-preview-container {
+  background: #1e293b;
+  border-color: #334155;
+}
+.part-preview {
+  width: 80px;
+  height: 50px;
+}
+.part-preview :deep(svg) {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #0f172a;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.theme-dark .part-preview :deep(svg) {
+  stroke: #e2e8f0;
+}
+</style>

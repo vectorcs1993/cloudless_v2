@@ -1,8 +1,8 @@
 <template>
   <div class="component-palette" :class="{ 'theme-dark': dark }">
     <q-tabs v-model="paletteMode" dense align="left" no-caps :dark="dark" class="palette-tabs" active-color="primary" indicator-color="primary">
-      <q-tab name="symbols" label="УГО" />
       <q-tab name="devices" label="Аппараты" />
+      <q-tab name="symbols" label="УГО" />
     </q-tabs>
     <div class="palette-head">
       <PanelButton icon="add" :label="paletteMode === 'symbols' ? 'Создать УГО' : 'Создать аппарат'" :title="getPaletteTooltip('create')"
@@ -25,8 +25,7 @@
 
     <div v-if="paletteMode === 'symbols'" class="palette-grid">
       <div v-for="item in filteredItems" :key="item.type" class="palette-item" :class="{ overridden: item.overridden, custom: item.isCustom }"
-        :title="item.name + (item.isCustom ? ' (свой)' : '')" draggable="true" @dragstart="onDragStart($event, item.type)"
-        @dblclick="$emit('place', item.type)">
+        :title="item.name + (item.isCustom ? ' (свой)' : '')">
         <div class="item-actions">
           <button class="action-btn edit" :title="getPaletteTooltip('edit')" @click.stop="$emit('edit', item.type)">
             ✎
@@ -43,7 +42,7 @@
 
     <div v-else class="palette-grid">
       <div v-for="item in filteredDevices" :key="item.templateId" class="palette-item device" :class="{ custom: !item.isBuiltin }" :title="item.name"
-        draggable="true" @dragstart="onDragDevice($event, item.templateId)" @dblclick="$emit('place-device', item.templateId)">
+        draggable="true" @dragstart="onDragDevice($event, item.templateId)">
         <div class="item-actions">
           <button class="action-btn edit" title="Редактировать шаблон" @click.stop="$emit('edit-device-template', item.templateId)">
             ✎
@@ -61,17 +60,14 @@
 
     <div v-if="!hasVisibleItems" class="empty-hint">Ничего не найдено</div>
 
-    <div class="palette-help" :title="getPaletteTooltip('help')">
-      <template v-if="paletteMode === 'symbols'">
-        <b>Двойной клик</b> — разместить компонент.<br>
-        <b>Провод:</b> клик по холсту/терминалу — начало, второй клик — конец.<br>
-        <b>Тяните сегмент провода</b> — сдвиг по X или Y без лишних точек.
-      </template>
-      <template v-else>
-        <b>Двойной клик</b> — создать аппарат и разместить его катушку.<br>
-        <b>Добавить часть</b> — выделите часть аппарата и используйте панель свойств.<br>
-        Все части аппарата получают общее БЦО автоматически.
-      </template>
+    <div v-if="paletteMode === 'symbols'" class="palette-help" :title="getPaletteTooltip('help')">
+      УГО нельзя размещать на холсте.<br>
+      Провода рисуйте инструментом «Провод» на холсте.
+    </div>
+    <div v-else class="palette-help" :title="getPaletteTooltip('help')">
+      <b>Перетащите</b> элемент на холст — начнётся размещение.<br>
+      <b>Добавить часть</b> — выделите часть аппарата и используйте панель свойств.<br>
+      Все части аппарата получают общее БЦО автоматически.
     </div>
   </div>
 </template>
@@ -99,7 +95,7 @@ const emit = defineEmits(['place', 'edit', 'delete', 'create', 'place-device',
 
 const search = ref('');
 const activeCat = ref('all');
-const paletteMode = ref('symbols');
+const paletteMode = ref('devices');
 const deviceVersion = ref(0);
 
 let unsubscribeDevices = null;

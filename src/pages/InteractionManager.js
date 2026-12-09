@@ -78,6 +78,7 @@ export class InteractionManager {
     this.wireDraft = null;
 
     this.pendingComponentType = null;
+    this.pendingDevicePlacement = null; // { templateId, part }
 
     // Состояние перетаскивания точки изгиба (legacy, не используется)
     this.waypointDragging = null;
@@ -489,6 +490,40 @@ export class InteractionManager {
   }
 
   // -------------------------------------------------------------------------
+  // Размещение устройств
+  // -------------------------------------------------------------------------
+  startDevicePlacement(templateId, partId) {
+    this.cancel();
+    const template = this.deps.getDeviceTemplate?.(templateId);
+    if (!template) return;
+    const part = partId
+      ? template.parts?.find((p) => p.partId === partId)
+      : template.parts?.[0];
+    if (!part) return;
+    this.pendingDevicePlacement = { templateId, part };
+    this.setCursor('copy');
+    // Ghost preview — используем ugoCode части
+    const def = this.deps.getDefinition?.(part.ugoCode);
+    const terminals = def ? def.terminals : [];
+    const snapped = this.deps.snapper.snapComponentToTerminal(0, 0, terminals, [], this.scale);
+    this.renderer.setGhost({ type: part.ugoCode, x: snapped.x, y: snapped.y });
+    this.onChange();
+  }
+
+  placePendingDevice(world) {
+    const placement = this.pendingDevicePlacement;
+    this.pendingDevicePlacement = null;
+    this.renderer.setGhost(null);
+    this.setCursor('default');
+    if (!placement) return;
+    const def = this.deps.getDefinition?.(placement.part.ugoCode);
+    const terminals = def ? def.terminals : [];
+    const snapped = this.deps.snapper.snapComponentToTerminal(world.x, world.y, terminals, [], this.scale);
+    this.deps.placeDevice?.(placement.templateId, placement.part.partId, snapped.x, snapped.y);
+    this.onChange();
+  }
+
+  // -------------------------------------------------------------------------
   // Мышь
   // -------------------------------------------------------------------------
   onMouseDown(e) {
@@ -502,8 +537,29 @@ export class InteractionManager {
 
     const world = this.world(e);
 
+    // Панорамирование по средней кнопке мыши — даже при активном ghost
+    if (e.button === 1) {
+      this._middleButtonPressed = true;
+      e.preventDefault();
+      this.startPan(e);
+      return;
+    }
+
     if (this.pendingComponentType) {
+      if (e.shiftKey) {
+        this.startPan(e);
+        return;
+      }
       this.placePendingComponent(world);
+      return;
+    }
+
+    if (this.pendingDevicePlacement) {
+      if (e.shiftKey) {
+        this.startPan(e);
+        return;
+      }
+      this.placePendingDevice(world);
       return;
     }
 
@@ -605,7 +661,22 @@ export class InteractionManager {
     const world = this.world(e);
     this.deps.onCursorMove?.(world);
 
+    // Панорамирование по средней кнопке мыши — даже при активном ghost
+    if (e.buttons === 4) {
+      if (!this._middleButtonPressed) {
+        this._middleButtonPressed = true;
+        this.startPan(e);
+      } else {
+        this.updatePan(e);
+      }
+      return;
+    }
+
     if (this.pendingComponentType) {
+      if (e.shiftKey) {
+        this.startPan(e);
+        return;
+      }
       const def = this.deps.getDefinition?.(this.pendingComponentType);
       const terminals = def ? def.terminals : [];
       const snapped = this.deps.snapper.snapComponentToTerminal(world.x, world.y, terminals, [], this.scale);
@@ -614,6 +685,19 @@ export class InteractionManager {
         x: snapped.x,
         y: snapped.y,
       });
+      this.onChange();
+      return;
+    }
+
+    if (this.pendingDevicePlacement) {
+      if (e.shiftKey) {
+        this.startPan(e);
+        return;
+      }
+      const def = this.deps.getDefinition?.(this.pendingDevicePlacement.part.ugoCode);
+      const terminals = def ? def.terminals : [];
+      const snapped = this.deps.snapper.snapComponentToTerminal(world.x, world.y, terminals, [], this.scale);
+      this.renderer.setGhost({ type: this.pendingDevicePlacement.part.ugoCode, x: snapped.x, y: snapped.y });
       this.onChange();
       return;
     }
@@ -1940,7 +2024,7 @@ export class InteractionManager {
     // Иначе — фиксация точки изгиба с магнитным примагничиванием к сетке
     const step = this.deps.getGridStep ? this.deps.getGridStep() : (this.options.gridStep?.value || 50);
     const snapTolerance = (this.options.snapDistance !== undefined ? this.options.snapDistance : 10) / this.scale;
-    
+
     let point;
     if (step > 0) {
       const gx = Math.round(world.x / step) * step;
@@ -2305,6 +2389,8 @@ export class InteractionManager {
     this.polylinePoints = null;
     this.wireDraft = null;
     this.pendingComponentType = null;
+    this.pendingDevicePlacement = null;
+    this.deps?.onCancelPlacement?.();
     this.resizing = null;
     this.lineDragging = null;
     this.rotating = null;
