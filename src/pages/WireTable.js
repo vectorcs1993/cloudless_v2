@@ -8,20 +8,25 @@
 import { getRefPinName, getWireFullNumber } from './WireGraph.js';
 
 export const DEFAULT_COLUMNS = [
-  { key: 'number', label: 'Номер', width: 90, editable: true },
-  { key: 'prefix', label: 'Префикс', width: 80, editable: true },
-  { key: 'netId', label: 'Цепь', width: 90 },
-  { key: 'commonNode', label: 'Общий узел', width: 120 },
+  // Идентификатор
+  { key: 'fullNumber', label: 'Маркировка', width: 110, editable: true },
+  // Соединение
   { key: 'start', label: 'Начало', width: 150 },
   { key: 'end', label: 'Конец', width: 150 },
+  // Потенциал / цепь
+  { key: 'netNumber', label: '№ цепи', width: 80 },
+  { key: 'netId', label: 'Цепь', width: 100 },
+  { key: 'commonNode', label: 'Общий узел', width: 120 },
+  // Электрические параметры
+  { key: 'phase', label: 'Фаза', width: 70, editable: true },
   { key: 'layer', label: 'Слой', width: 100 },
-  { key: 'section', label: 'Сечение', width: 90, editable: true },
+  { key: 'section', label: 'Сечение', width: 80, editable: true },
   { key: 'color', label: 'Цвет', width: 80 },
-  { key: 'phase', label: 'Фаза', width: 80, editable: true },
-  { key: 'length', label: 'Длина', width: 80 },
+  // Метаданные
+  { key: 'length', label: 'Длина, мм', width: 90 },
   { key: 'note', label: 'Примечание', width: 150, editable: true },
-  { key: 'locked', label: 'Блок.', width: 70 },
-  { key: 'status', label: 'Статус', width: 100 },
+  { key: 'locked', label: 'Блок', width: 60 },
+  { key: 'status', label: 'Статус', width: 90 },
 ];
 
 export const STATUS_LABELS = {
@@ -140,7 +145,7 @@ export function computeStats(rows, nets = []) {
   let duplicates = 0;
   let locked = 0;
   for (const row of rows) {
-    if (!String(row.number || '').trim()) noNumber += 1;
+    if (!String(row.fullNumber || '').trim()) noNumber += 1;
     if (row.status === 'duplicate') duplicates += 1;
     if (row.locked) locked += 1;
   }
@@ -161,14 +166,15 @@ export function filterRows(rows, tableState = {}) {
   return (rows || []).filter((row) => {
     if (filters.status && filters.status !== 'all' && row.status !== filters.status) return false;
     if (filters.layerId && row.layerId !== filters.layerId) return false;
-    if (filters.hasNumber === true && !String(row.number || '').trim()) return false;
-    if (filters.hasNumber === false && String(row.number || '').trim()) return false;
+    if (filters.hasNumber === true && !String(row.fullNumber || '').trim()) return false;
+    if (filters.hasNumber === false && String(row.fullNumber || '').trim()) return false;
     if (filters.locked === true && !row.locked) return false;
     if (filters.locked === false && row.locked) return false;
     if (search) {
       const haystack = [
-        row.number, row.fullNumber, row.prefix, row.netId, row.commonNodeName, row.start, row.end,
-        row.startDevice, row.endDevice, row.layerName, row.note,
+        row.fullNumber, row.number, row.prefix, row.netId, row.netNumber, row.commonNodeName,
+        row.start, row.end, row.startDevice, row.endDevice, row.layerName, row.section,
+        row.phase, row.note,
       ].join(' ').toLowerCase();
       if (!haystack.includes(search)) return false;
     }
@@ -177,7 +183,7 @@ export function filterRows(rows, tableState = {}) {
 }
 
 export function sortRows(rows, sort = {}) {
-  const key = sort.key || 'number';
+  const key = sort.key || 'fullNumber';
   const dir = sort.descending ? -1 : 1;
   const value = (row) => {
     if (key === 'length') return Number(row.length) || 0;
@@ -221,7 +227,7 @@ export function groupRows(rows, groupBy = 'net', commonNodes = [], nets = []) {
     } else {
       key = row.netId || '__none__';
       const net = netById.get(row.netId);
-      const number = net && net.number ? ` · ${net.number}` : '';
+      const number = net && net.number ? ` · №${net.number}` : '';
       label = row.netId ? `Цепь ${row.netId}${number}` : 'Без цепи';
     }
     if (!groups.has(key)) {
@@ -239,9 +245,9 @@ export function groupRows(rows, groupBy = 'net', commonNodes = [], nets = []) {
   const list = Array.from(groups.values());
   for (const group of list) {
     group.stats = computeStats(group.rows, nets);
-    const withNumbers = group.rows.filter((r) => String(r.number || '').trim());
+    const withNumbers = group.rows.filter((r) => String(r.fullNumber || '').trim());
     if (groupBy === 'net' && withNumbers.length) {
-      group.label = `Цепь ${group.netId || ''} · ${withNumbers[0].number}`.replace('  ', ' ');
+      group.label = `Цепь ${group.netId || ''} · ${withNumbers[0].fullNumber}`.replace('  ', ' ');
     }
   }
   return list.sort((a, b) => String(a.key).localeCompare(String(b.key), 'ru', { numeric: true }));
@@ -280,7 +286,7 @@ export function rowsToCSV(rows, columns = DEFAULT_COLUMNS, options = {}) {
           value = STATUS_LABELS[row.status] || row.status;
           break;
         default:
-          value = row[col.key];
+          value = row[col.key] ?? '';
       }
       return csvEscape(value, delimiter);
     });

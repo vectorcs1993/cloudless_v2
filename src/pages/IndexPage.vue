@@ -2053,6 +2053,8 @@ function applyWireNumbering(payload = {}) {
   }
   pushHistory();
   wireNumbering.value.settings = settings;
+  // Пересчитываем граф соединений перед нумерацией
+  recomputeWireNets();
   const result = numberWires({
     wires,
     nets: wireNumbering.value.nets,
@@ -2090,6 +2092,8 @@ function applyNumberingToWires(wireIds) {
   const allShapes = layerManager.getAllShapes();
   const wires = allShapes.filter((s) => s.type === 'wire');
   pushHistory();
+  // Пересчитываем граф перед нумерацией выделенных
+  recomputeWireNets();
   const result = numberWires({
     wires,
     nets: wireNumbering.value.nets,

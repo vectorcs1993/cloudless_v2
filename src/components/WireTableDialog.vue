@@ -64,6 +64,11 @@
             </q-th>
           </template>
 
+          <template v-slot:body-cell-fullNumber="cellProps">
+            <q-td :props="cellProps">
+              <span :class="{ 'text-muted': !cellProps.row.fullNumber }">{{ cellProps.row.fullNumber || '—' }}</span>
+            </q-td>
+          </template>
           <template v-slot:body-cell-number="cellProps">
             <q-td :props="cellProps">
               <q-input :dark="dark" dense borderless class="cell-input" :model-value="cellProps.row.number"

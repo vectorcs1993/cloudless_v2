@@ -56,7 +56,7 @@ export function createDefaultSettings() {
     template: '{number}',
     reset: 'none',
     order: 'leftRight',
-    preserveExisting: true,
+    preserveExisting: false,
     fillGaps: false,
     conflictPolicy: 'nextFree',
     showLabels: true,
@@ -128,11 +128,11 @@ export function normalizeCommonNode(raw, index = 0) {
 export function createDefaultTableState() {
   return {
     columns: [
-      'number', 'netId', 'commonNode', 'start', 'end', 'layer',
-      'section', 'color', 'phase', 'length', 'note', 'locked', 'status',
+      'fullNumber', 'start', 'end', 'netNumber', 'netId', 'commonNode',
+      'phase', 'layer', 'section', 'color', 'length', 'note', 'locked', 'status',
     ],
     hiddenColumns: [],
-    sort: { key: 'number', descending: false },
+    sort: { key: 'fullNumber', descending: false },
     filters: { status: 'all', layerId: null, hasNumber: null, locked: null },
     groupBy: 'net',
     search: '',
@@ -221,6 +221,7 @@ function netContext(net, wire, extra = {}) {
 
 /**
  * Основная функция нумерации.
+ * Нумерует ВСЕ провода (не заблокированные) — старые номера перезаписываются.
  *
  * @returns {{ assignments: Array, netNumbers: Array, conflicts: Array, duplicates: Array, processed: number }}
  */
@@ -236,188 +237,117 @@ export function numberWires({
 } = {}) {
   const settings = normalizeSettings(rawSettings);
   const effectiveScope = scope || settings.scope || 'all';
-  const wireById = new Map((wires || []).map((w) => [w.id, w]));
   const selected = new Set(selectedIds || []);
-  const list = (Array.isArray(nets) ? nets : []).filter((net) => (net.wireIds || []).length);
+  const baseTemplate = effectiveTemplate(settings.template, settings.prefix, settings.suffix);
 
-  const scopeNets = list.filter((net) => {
-    if (effectiveScope === 'selection') {
-      return net.wireIds.some((id) => selected.has(id));
-    }
-    if (effectiveScope === 'layer') {
-      if (activeLayerId) {
-        return net.wireIds.some((id) => {
-          const wire = wireById.get(id);
-          return wire && wire.layerId === activeLayerId;
-        });
-      }
-    }
-    return true;
-  });
+  // ---------------------------------------------------------------------------
+  // 1. Фильтрация проводов по scope
+  // ---------------------------------------------------------------------------
+  let targetWires = Array.from(wires || []);
 
+  if (effectiveScope === 'selection') {
+    targetWires = targetWires.filter((w) => selected.has(w.id));
+  } else if (effectiveScope === 'layer' && activeLayerId) {
+    targetWires = targetWires.filter((w) => w.layerId === activeLayerId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. Группировка проводов по netId (для perNet) или по слоям (для reset)
+  // ---------------------------------------------------------------------------
+  const netById = new Map((nets || []).map((n) => [n.netId, n]));
+  const used = new Set();
+  const counters = new Map();
   const assignments = [];
   const netNumbers = [];
   const conflicts = [];
-  const numberNets = new Map();
-  const used = new Set();
-  const counters = new Map();
-  const targetWires = new Set();
-  for (const net of scopeNets) for (const id of net.wireIds) targetWires.add(id);
 
-  // Резервируем заблокированные номера и (при сохранении) существующие.
-  // Уникальность — по полному имени (префикс + номер).
-  // Провода одной цепи/узла не считаются дубликатами.
-  for (const id of targetWires) {
-    const wire = wireById.get(id);
-    if (!wire) continue;
-    const value = getWireFullNumber(wire).trim();
-    if (!value) continue;
-    if (!(wire.numberLocked || settings.preserveExisting)) continue;
-    used.add(value);
-    const netKey = wire.netId ? `net:${wire.netId}` : `wire:${wire.id}`;
-    if (!numberNets.has(value)) numberNets.set(value, new Set());
-    numberNets.get(value).add(netKey);
+  // Резервируем номера заблокированных проводов (чтобы не дублировать)
+  for (const wire of targetWires) {
+    if (wire.numberLocked) {
+      const val = getWireFullNumber(wire).trim();
+      if (val) used.add(val);
+    }
   }
 
-  const sortedNets = [...scopeNets].sort(compareNets(settings.order));
+  const mode = settings.mode || 'perNet';
 
-  for (const net of sortedNets) {
-    const netWires = (net.wireIds || []).map((id) => wireById.get(id)).filter(Boolean);
-    if (!netWires.length) continue;
-    const firstWire = netWires[0];
-    const context = netContext(net, firstWire, { componentPrefixes: netPrefixes.get(net.netId) || [] });
-    const mode = settings.mode || 'perNet';
-    const groupKey = resetKey(settings, net, firstWire);
-    const count = netWires.length;
-    const baseTemplate = effectiveTemplate(settings.template, settings.prefix, settings.suffix);
+  // ---------------------------------------------------------------------------
+  // perNet: группируем провода по netId, всем проводам цепи — ОДИН номер
+  // ---------------------------------------------------------------------------
+  if (mode === 'perNet') {
+    // Группируем провода по netId
+    const netsMap = new Map(); // netId -> [wires]
+    for (const wire of targetWires) {
+      const key = wire.netId || '__noNet__';
+      if (!netsMap.has(key)) netsMap.set(key, []);
+      netsMap.get(key).push(wire);
+    }
 
-    // Режим perNet: вся цепь (все провода на одном узле/потенциале) — ОДИН номер.
-    // Если у проводов цепи разные существующие номера, они объединяются в один.
-    if (mode === 'perNet') {
+    // Сортируем группы: сначала с netId, затем без
+    const sortedKeys = [...netsMap.keys()].sort((a, b) => {
+      if (a === '__noNet__') return 1;
+      if (b === '__noNet__') return -1;
+      const wiresA = netsMap.get(a);
+      const wiresB = netsMap.get(b);
+      // Получаем bounds из первого провода каждой группы
+      const boundsA = typeof wiresA[0].getBounds === 'function' ? wiresA[0].getBounds() : {};
+      const boundsB = typeof wiresB[0].getBounds === 'function' ? wiresB[0].getBounds() : {};
+      return compareNets(settings.order)({ bounds: boundsA }, { bounds: boundsB });
+    });
+
+    for (const netId of sortedKeys) {
+      const netWires = netsMap.get(netId);
+      if (!netWires.length) continue;
+
+      const net = netId !== '__noNet__' ? netById.get(netId) : null;
+      const firstWire = netWires[0];
+      const context = netContext(net || {}, firstWire, {
+        componentPrefixes: netPrefixes.get(netId) || [],
+      });
+      const groupKey = resetKey(settings, net || {}, firstWire);
+      const count = netWires.length;
+
+      // Конфликт: заблокированные провода цепи имеют разные номера
       const lockedWires = netWires.filter((w) => w.numberLocked && getWireFullNumber(w).trim());
-      const existing = new Set(
-        netWires
-          .filter((w) => !w.numberLocked)
-          .map((w) => getWireFullNumber(w).trim())
-          .filter(Boolean)
-      );
-      let netNumber = lockedWires.length ? getWireFullNumber(lockedWires[0]).trim() : '';
-
-      if (!netNumber) {
-        if (settings.preserveExisting && existing.size === 1) {
-          netNumber = [...existing][0];
-        } else {
-          const wire = firstWire;
-          const wirePrefix = String(wire.numberPrefix || '');
-          const effectivePrefix = wirePrefix || settings.prefix || '';
-          const effectiveSuffix = settings.suffix || '';
-          const ctx = {
-            ...context,
-            number: 0,
-            prefix: effectivePrefix,
-            suffix: effectiveSuffix,
-            layer: layerNames[context.layerId] || context.layerId || '',
-            section: (net.attributes && net.attributes.section) || wire.section || '',
-            net: net.netId,
-            device: '',
-            pin: '',
-            phase: (net.attributes && net.attributes.phase) || wire.phase || '',
-            potential: wire.potential || '',
-            index: 1,
-            count,
-            custom: wire.customTags && typeof wire.customTags === 'object' ? wire.customTags : {},
-          };
-          let value = counters.has(groupKey) ? counters.get(groupKey) : settings.start;
-          if (settings.fillGaps) value = Math.min(value, settings.start);
-          for (let guard = 0; guard < 100000; guard++) {
-            ctx.number = value;
-            let candidate = formatTemplate(baseTemplate, ctx);
-            if (!candidate) {
-              candidate = `${effectivePrefix}${formatNumberValue(value, settings.padding)}${effectiveSuffix}`;
-            }
-            if (!used.has(candidate)) {
-              netNumber = candidate;
-              counters.set(groupKey, value + settings.step);
-              break;
-            }
-            if (settings.conflictPolicy === 'suffix') {
-              let n = 2;
-              let suffixed = `${candidate}-${n}`;
-              while (used.has(suffixed) && n < 10000) {
-                n += 1;
-                suffixed = `${candidate}-${n}`;
-              }
-              netNumber = suffixed;
-              counters.set(groupKey, value + settings.step);
-              break;
-            }
-            if (settings.conflictPolicy === 'error') {
-              conflicts.push({ type: 'duplicate', number: candidate, netId: net.netId, wireId: firstWire.id });
-              counters.set(groupKey, value + settings.step);
-              break;
-            }
-            value += settings.step;
-          }
-          if (netNumber) {
-            used.add(netNumber);
-            assignments.push({
-              wireId: firstWire.id,
-              netId: net.netId,
-              number: netNumber,
-              locked: false,
-              perNet: true,
-            });
-          }
+      if (lockedWires.length > 1) {
+        const lockedNumbers = new Set(lockedWires.map((w) => getWireFullNumber(w).trim()));
+        if (lockedNumbers.size > 1) {
+          conflicts.push({
+            type: 'locked_conflict',
+            number: lockedWires.map((w) => getWireFullNumber(w).trim()).join(', '),
+            netId: netId === '__noNet__' ? null : netId,
+          });
         }
       }
 
-      if (netNumber) {
-        netNumbers.push({ netId: net.netId, number: netNumber });
-      }
-      continue;
-    }
+      // Определяем номер для цепи
+      let netNumber = lockedWires.length ? getWireFullNumber(lockedWires[0]).trim() : '';
 
-    let netNumber = '';
-    let index = 0;
+      if (!netNumber) {
+        const wire = firstWire;
+        const wirePrefix = String(wire.numberPrefix || '');
+        const effectivePrefix = wirePrefix || settings.prefix || '';
+        const effectiveSuffix = settings.suffix || '';
+        const ctx = {
+          ...context,
+          number: 0,
+          prefix: effectivePrefix,
+          suffix: effectiveSuffix,
+          layer: layerNames[context.layerId] || context.layerId || '',
+          section: (net && net.attributes && net.attributes.section) || wire.section || '',
+          net: netId === '__noNet__' ? '' : netId,
+          device: '',
+          pin: '',
+          phase: (net && net.attributes && net.attributes.phase) || wire.phase || '',
+          potential: wire.potential || '',
+          index: 1,
+          count,
+          custom: wire.customTags && typeof wire.customTags === 'object' ? wire.customTags : {},
+        };
 
-    for (const wire of netWires) {
-      index += 1;
-      const existing = String(wire.number || '').trim();
-      if (wire.numberLocked) {
-        if (!netNumber && existing) netNumber = existing;
-        continue;
-      }
-      if (existing && settings.preserveExisting) {
-        if (!netNumber) netNumber = existing;
-        continue;
-      }
-
-      const wirePrefix = String(wire.numberPrefix || '');
-      const effectivePrefix = wirePrefix || settings.prefix || '';
-      const effectiveSuffix = settings.suffix || '';
-      const ctx = {
-        ...context,
-        number: 0,
-        prefix: effectivePrefix,
-        suffix: effectiveSuffix,
-        layer: layerNames[context.layerId] || context.layerId || '',
-        section: (net.attributes && net.attributes.section) || wire.section || '',
-        net: net.netId,
-        device: '',
-        pin: '',
-        phase: (net.attributes && net.attributes.phase) || wire.phase || '',
-        potential: wire.potential || '',
-        index,
-        count,
-        custom: wire.customTags && typeof wire.customTags === 'object' ? wire.customTags : {},
-      };
-
-      let number = '';
-      if (mode === 'perNet' && netNumber) {
-        number = netNumber;
-      } else {
         let value = counters.has(groupKey) ? counters.get(groupKey) : settings.start;
         if (settings.fillGaps) value = Math.min(value, settings.start);
+
         for (let guard = 0; guard < 100000; guard++) {
           ctx.number = value;
           let candidate = formatTemplate(baseTemplate, ctx);
@@ -425,7 +355,7 @@ export function numberWires({
             candidate = `${effectivePrefix}${formatNumberValue(value, settings.padding)}${effectiveSuffix}`;
           }
           if (!used.has(candidate)) {
-            number = candidate;
+            netNumber = candidate;
             counters.set(groupKey, value + settings.step);
             break;
           }
@@ -436,12 +366,12 @@ export function numberWires({
               n += 1;
               suffixed = `${candidate}-${n}`;
             }
-            number = suffixed;
+            netNumber = suffixed;
             counters.set(groupKey, value + settings.step);
             break;
           }
           if (settings.conflictPolicy === 'error') {
-            conflicts.push({ type: 'duplicate', number: candidate, netId: net.netId, wireId: wire.id });
+            conflicts.push({ type: 'duplicate', number: candidate, netId: netId === '__noNet__' ? null : netId, wireId: firstWire.id });
             counters.set(groupKey, value + settings.step);
             break;
           }
@@ -449,38 +379,119 @@ export function numberWires({
         }
       }
 
-      if (!number) continue;
-      used.add(number);
-      assignments.push({
-        wireId: wire.id,
-        netId: net.netId,
-        number,
-        locked: false,
-        perNet: mode === 'perNet',
-      });
-      if (!netNumber) netNumber = number;
-      if (mode === 'perNet') break;
-    }
-
-    if (netNumber) {
-      netNumbers.push({ netId: net.netId, number: netNumber });
+      if (netNumber) {
+        used.add(netNumber);
+        netNumbers.push({ netId: netId === '__noNet__' ? null : netId, number: netNumber });
+        // Присваиваем номер ВСЕМ проводам цепи (кроме заблокированных)
+        for (const wire of netWires) {
+          if (wire.numberLocked) continue;
+          assignments.push({
+            wireId: wire.id,
+            netId: netId === '__noNet__' ? null : netId,
+            number: netNumber,
+            locked: false,
+            perNet: true,
+          });
+        }
+      }
     }
   }
 
-  const duplicates = [];
-  for (const [number, netSet] of numberNets.entries()) {
-    if (netSet.size <= 1) continue;
-    const nets = Array.from(netSet);
-    duplicates.push({ number, nets });
-    conflicts.push({ type: 'duplicate', number, nets });
+  // ---------------------------------------------------------------------------
+  // Режимы perWire / perSegment / perChain — нумерация каждого провода отдельно
+  // ---------------------------------------------------------------------------
+  if (mode !== 'perNet') {
+    // Сортируем все провода
+    targetWires.sort((a, b) => {
+      const ptsA = typeof a.getPoints === 'function' ? a.getPoints() : [];
+      const ptsB = typeof b.getPoints === 'function' ? b.getPoints() : [];
+      const ax = ptsA[0]?.x ?? 0;
+      const ay = ptsA[0]?.y ?? 0;
+      const bx = ptsB[0]?.x ?? 0;
+      const by = ptsB[0]?.y ?? 0;
+      if (settings.order === 'topDown') return ay - by || ax - bx;
+      return ax - bx || ay - by;
+    });
+
+    const groupKeys = new Map(); // reset key -> counter
+    for (let i = 0; i < targetWires.length; i++) {
+      const wire = targetWires[i];
+      if (wire.numberLocked) continue;
+
+      const net = wire.netId ? netById.get(wire.netId) : null;
+      const context = netContext(net || {}, wire, {
+        componentPrefixes: netPrefixes.get(wire.netId) || [],
+      });
+      const groupKey = resetKey(settings, net || {}, wire);
+      const count = targetWires.length;
+
+      const wirePrefix = String(wire.numberPrefix || '');
+      const effectivePrefix = wirePrefix || settings.prefix || '';
+      const effectiveSuffix = settings.suffix || '';
+      const ctx = {
+        ...context,
+        number: 0,
+        prefix: effectivePrefix,
+        suffix: effectiveSuffix,
+        layer: layerNames[context.layerId] || context.layerId || '',
+        section: (net && net.attributes && net.attributes.section) || wire.section || '',
+        net: wire.netId || '',
+        device: '',
+        pin: '',
+        phase: (net && net.attributes && net.attributes.phase) || wire.phase || '',
+        potential: wire.potential || '',
+        index: i + 1,
+        count,
+        custom: wire.customTags && typeof wire.customTags === 'object' ? wire.customTags : {},
+      };
+
+      let value = groupKeys.has(groupKey) ? groupKeys.get(groupKey) : settings.start;
+      if (settings.fillGaps) value = Math.min(value, settings.start);
+
+      let number = '';
+      for (let guard = 0; guard < 100000; guard++) {
+        ctx.number = value;
+        let candidate = formatTemplate(baseTemplate, ctx);
+        if (!candidate) {
+          candidate = `${effectivePrefix}${formatNumberValue(value, settings.padding)}${effectiveSuffix}`;
+        }
+        if (!used.has(candidate)) {
+          number = candidate;
+          groupKeys.set(groupKey, value + settings.step);
+          break;
+        }
+        if (settings.conflictPolicy === 'suffix') {
+          let n = 2;
+          let suffixed = `${candidate}-${n}`;
+          while (used.has(suffixed) && n < 10000) {
+            n += 1;
+            suffixed = `${candidate}-${n}`;
+          }
+          number = suffixed;
+          groupKeys.set(groupKey, value + settings.step);
+          break;
+        }
+        if (settings.conflictPolicy === 'error') {
+          conflicts.push({ type: 'duplicate', number: candidate, netId: wire.netId, wireId: wire.id });
+          groupKeys.set(groupKey, value + settings.step);
+          break;
+        }
+        value += settings.step;
+      }
+
+      if (number) {
+        used.add(number);
+        assignments.push({ wireId: wire.id, netId: wire.netId, number, locked: false, perNet: false });
+      }
+    }
   }
 
   return {
     assignments,
     netNumbers,
     conflicts,
-    duplicates,
-    processed: scopeNets.length,
+    duplicates: [],
+    processed: targetWires.length,
   };
 }
 

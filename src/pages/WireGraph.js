@@ -301,6 +301,43 @@ export function buildWireGraph(shapes, options = {}) {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Геометрические совпадения точек: если концы/waypoints двух проводов
+  // находятся в одной точке (в пределах tolerance), они объединяются.
+  // ---------------------------------------------------------------------------
+  const POINT_TOL = 2;
+  // Собираем все точки каждого провода
+  const wirePoints = new Map(); // wireId -> [{x, y, key}]
+  for (const wire of wires) {
+    const pts = typeof wire.getPoints === 'function' ? wire.getPoints() : [];
+    const keys = [];
+    for (const p of pts) {
+      keys.push({ x: p.x, y: p.y, key: pointKey(p.x, p.y) });
+    }
+    wirePoints.set(wire.id, keys);
+  }
+  // Сравниваем все точки всех проводов между собой
+  const wireList = [...wirePoints.keys()];
+  for (let i = 0; i < wireList.length; i++) {
+    for (let j = i + 1; j < wireList.length; j++) {
+      const w1 = wireList[i];
+      const w2 = wireList[j];
+      const pts1 = wirePoints.get(w1);
+      const pts2 = wirePoints.get(w2);
+      let found = false;
+      for (const p1 of pts1) {
+        for (const p2 of pts2) {
+          if (Math.hypot(p1.x - p2.x, p1.y - p2.y) <= POINT_TOL) {
+            uf.union(`W:${w1}`, `W:${w2}`);
+            found = true;
+            break;
+          }
+        }
+        if (found) break;
+      }
+    }
+  }
+
   // Внутренние связи компонентов (клеммники, шины, земля и т.п.)
   for (const comp of components) {
     if (typeof comp.getInternalLinks !== 'function') continue;
