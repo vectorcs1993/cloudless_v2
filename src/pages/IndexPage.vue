@@ -8,9 +8,9 @@
       @zoom-out="zoomBy(1 / 1.2)" @zoom-fit="zoomFit" @show-components="showComponents" @show-layers="showLayers" @tool="setTool"
       @rotate="rotateSelected" @group="groupSelected" @ungroup="ungroupSelected" @align="alignSelected" @distribute="distributeSelected"
       @settings="settingsOpen = true" @create-component="openCreateComponent" @help="helpOpen = true" @about="aboutOpen = true"
-      @wire-numbering="applyQuickWireNumbering" @wire-table="wireTableDialogOpen = true" @renumber-selected="renumberSelected"
+      @wire-numbering="applyQuickWireNumbering" @wire-table="openWireTable" @renumber-selected="renumberSelected"
       @clear-wire-numbers="clearNumbersSelected" @toggle-wire-labels="toggleWireLabels" @merge-common-node="mergeSelectedIntoCommonNode"
-      @split-common-node="splitSelectedCommonNode" @device-table="deviceTableDialogOpen = true" @device-create="openCreateDeviceFromMenu"
+      @split-common-node="splitSelectedCommonNode" @device-table="openDeviceTable" @device-create="openCreateDeviceFromMenu"
       @device-create-template="onCreateDeviceTemplate" @device-rename-selected="onRenameSelectedDevices" @device-select-all-parts="onSelectAllParts"
       @device-numbering="applyQuickDeviceNumbering" />
 
@@ -22,68 +22,98 @@
       @duplicate="duplicateSelected" @delete="deleteSelected" @zoom-in="zoomBy(1.2)" @zoom-out="zoomBy(1 / 1.2)" @zoom-fit="zoomFit"
       @toggle-grid="toggleGrid" @toggle-snap="toggleSnap" @toggle-dark="toggleDark" @align="alignSelected" @distribute="distributeSelected"
       @group="groupSelected" @ungroup="ungroupSelected" @settings="settingsOpen = true" @wire-numbering="applyQuickWireNumbering"
-      @wire-table="wireTableDialogOpen = true" @toggle-wire-labels="toggleWireLabels" @device-table="deviceTableDialogOpen = true"
-      @device-numbering="applyQuickDeviceNumbering" @toggle-device-labels="toggleDeviceLabels" />
-
+      @wire-table="openWireTable" @toggle-wire-labels="toggleWireLabels" @device-table="openDeviceTable" @device-numbering="applyQuickDeviceNumbering"
+      @toggle-device-labels="toggleDeviceLabels" />
     <div class="workspace">
-      <!-- Левая панель: overlay поверх канваса (не двигает канвас) -->
-      <aside class="area-left" :style="{ width: splitLeft + '%' }">
-        <q-tabs v-model="leftTab" dense align="left" no-caps class="left-tabs" :dark="isDarkTheme" active-color="primary"
-          indicator-color="primary">
-          <q-tab name="library" label="Библиотека" />
-          <q-tab name="layers" label="Слои" />
-        </q-tabs>
-        <div class="left-content">
-          <ComponentPalette v-show="leftTab === 'library'" :dark="isDarkTheme" :version="libraryVersion" @place="startPlaceComponent"
-            @edit="openEditComponent" @delete="onDeleteComponent" @create="openCreateComponent"
-            @create-device-template="onCreateDeviceTemplate" @edit-device-template="onEditDeviceTemplate"
-            @delete-device-template="onDeleteDeviceTemplate" />
-          <LayerPanel v-show="leftTab === 'layers'" :layers="layers" :groups="groups" :active-layer-id="activeLayerId"
-            :selected-ids="selectedShapes.map((s) => s.id)" :dark="isDarkTheme" @select-layer="selectLayer"
-            @toggle-visible="toggleLayerVisibility" @toggle-lock="toggleLayerLock" @add="addLayer" @remove="removeLayer" @rename="renameLayer"
-            @select-element="selectElementById" @select-group="selectGroupById" @delete-element="deleteElementById"
-            @toggle-element-visible="toggleElementVisibility" @toggle-element-lock="toggleElementLock" />
-        </div>
-        <div class="area-left-resize-handle" @mousedown="onLeftResizeHandleMouseDown"></div>
-      </aside>
-
-      <!-- Сплиттер: канвас + свойства (без левой панели) -->
-      <main class="canvas-main">
-        <q-splitter v-model="splitRight" :limits="[45, 88]" :dark="isDarkTheme" class="workspace-splitter">
-          <template v-slot:before>
-            <div class="area-canvas">
-              <canvas ref="mainCanvas" class="main-canvas" @mousedown="onCanvasMouseDown" @mousemove="onCanvasMouseMove" @mouseup="onCanvasMouseUp"
-                @mouseleave="onCanvasMouseLeave" @wheel.prevent="onWheel" @dblclick="onDoubleClick" @dragover="onDragOver" @drop="onDrop"
-                tabindex="0"></canvas>
-              <div v-if="!totalShapes" class="canvas-hint">
-                <q-icon name="architecture" size="36px" />
-                <div class="hint-title">Пустой холст</div>
-                <div class="hint-text">
-                  Выберите компонент в палитре (двойной клик) и кликните на холсте.<br>
-                  Провод: инструмент «Провод» — клик по терминалу/точке, затем клик по цели.<br>
-                  Маршрут строится ортогонально и автоматически обходит компоненты.<br>
-                  Тяните сегмент провода мышью — соседние сегменты подстраиваются.<br>
-                  Тяните за угол — двигаются два примыкающих сегмента.<br>
-                  Т-стыки образуют автоматические узлы (точки).
+      <q-splitter v-model="splitLeft" :limits="[18, 78]" :dark="isDarkTheme" class="workspace-splitter">
+        <template v-slot:before>
+          <q-tabs v-model="leftTab" dense align="left" no-caps class="left-tabs" :dark="isDarkTheme" active-color="primary" indicator-color="primary">
+            <q-tab name="library" label="Библиотека" />
+            <q-tab name="layers" label="Слои" />
+          </q-tabs>
+          <div class="left-content">
+            <ComponentPalette v-show="leftTab === 'library'" :dark="isDarkTheme" :version="libraryVersion" @place="startPlaceComponent"
+              @edit="openEditComponent" @delete="onDeleteComponent" @create="openCreateComponent" @create-device-template="onCreateDeviceTemplate"
+              @edit-device-template="onEditDeviceTemplate" @delete-device-template="onDeleteDeviceTemplate" />
+            <LayerPanel v-show="leftTab === 'layers'" :layers="layers" :groups="groups" :active-layer-id="activeLayerId"
+              :selected-ids="selectedShapes.map((s) => s.id)" :dark="isDarkTheme" @select-layer="selectLayer" @toggle-visible="toggleLayerVisibility"
+              @toggle-lock="toggleLayerLock" @add="addLayer" @remove="removeLayer" @rename="renameLayer" @select-element="selectElementById"
+              @select-group="selectGroupById" @delete-element="deleteElementById" @toggle-element-visible="toggleElementVisibility"
+              @toggle-element-lock="toggleElementLock" />
+          </div>
+        </template>
+        <template v-slot:after>
+          <main class="canvas-main">
+            <q-splitter v-model="splitRight" :limits="[45, 88]" :dark="isDarkTheme" class="workspace-splitter">
+              <template v-slot:before>
+                <div class="area-canvas-wrap">
+                  <q-splitter v-model="splitBottom" horizontal :limits="[10, 70]" :dark="isDarkTheme" class="canvas-splitter">
+                    <template v-slot:before>
+                      <div class="area-canvas">
+                        <canvas ref="mainCanvas" class="main-canvas" @mousedown="onCanvasMouseDown" @mousemove="onCanvasMouseMove"
+                          @mouseup="onCanvasMouseUp" @mouseleave="onCanvasMouseLeave" @wheel.prevent="onWheel" @dblclick="onDoubleClick"
+                          @dragover="onDragOver" @drop="onDrop" tabindex="0"></canvas>
+                        <div v-if="!totalShapes" class="canvas-hint">
+                          <q-icon name="architecture" size="36px" />
+                          <div class="hint-title">Пустой холст</div>
+                          <div class="hint-text">
+                            Выберите компонент в палитре (двойной клик) и кликните на холсте.<br>
+                            Провод: инструмент «Провод» — клик по терминалу/точке, затем клик по цели.<br>
+                            Маршрут строится ортогонально и автоматически обходит компоненты.<br>
+                            Тяните сегмент провода мышью — соседние сегменты подстраиваются.<br>
+                            Тяните за угол — двигаются два примыкающих сегмента.<br>
+                            Т-стыки образуют автоматические узлы (точки).
+                          </div>
+                        </div>
+                      </div>
+                    </template>
+                    <template v-slot:after>
+                      <div class="area-bottom">
+                        <q-tabs ref="bottomTabsRef" v-model="bottomTab" dense align="left" no-caps class="bottom-tabs" :dark="isDarkTheme"
+                          active-color="primary" indicator-color="primary">
+                          <q-tab name="devices" label="Таблица аппаратов" />
+                          <q-tab name="wires" label="Таблица проводов" />
+                        </q-tabs>
+                        <q-separator />
+                        <div class="bottom-panels-wrap">
+                          <q-tab-panels v-model="bottomTab" animated class="bottom-panels">
+                            <q-tab-panel name="devices" class="q-pa-none">
+                              <DeviceTablePanel :dark="isDarkTheme" :devices="devices" :device-instances="getDeviceInstances"
+                                @create-device="onDeviceTableCreate" @delete-selected="onDeleteSelectedDevices" @delete-single="onDeleteDeviceById"
+                                @rename="onDeviceRename" @select-parts="onSelectDevicePartsById" @focus-device="onFocusDevice"
+                                @export-csv="exportDeviceTableCSV" />
+                            </q-tab-panel>
+                            <q-tab-panel name="wires" class="q-pa-none">
+                              <WireTablePanel :dark="isDarkTheme" :groups="wireTableData.groups" :columns="wireTableData.columns"
+                                :stats="wireTableData.stats" :table-state="wireNumbering.table" :common-nodes="wireNumbering.commonNodes"
+                                :selected-ids="tableSelectedIds" @update:selected-ids="tableSelectedIds = $event"
+                                @update:table-state="onTableStateUpdate" @update-number="onTableNumberUpdate" @update-field="onTableFieldUpdate"
+                                @toggle-lock="onTableToggleLock" @clear="onTableClearNumbers" @renumber="onTableRenumber"
+                                @merge="onTableMergeCommonNode" @split="onTableSplitCommonNode" @focus-wire="focusWire"
+                                @select-wires="selectWiresByIds" @export-csv="exportWireTableCSV" />
+                            </q-tab-panel>
+                          </q-tab-panels>
+                        </div>
+                      </div>
+                    </template>
+                  </q-splitter>
                 </div>
-              </div>
-            </div>
-          </template>
+              </template>
 
-          <template v-slot:after>
-            <aside class="area-props">
-              <PropertiesPanel :shape="selectedShape" :dark="isDarkTheme" :selection-count="selectedShapes.length" :device="selectedDevice"
-                :device-template="selectedDeviceTemplate" :device-instances="selectedDeviceInstances" :wire-numbering="wireNumbering"
-                :net-info="selectedWireNet" :common-node="selectedCommonNode" :wp-selected-index="waypointSubSelected?.waypointIndex"
-                @update="onShapeUpdate" @delete="deleteSelected" @duplicate="duplicateSelected" @bring-front="bringToFront" @send-back="sendToBack" @edit-symbol="openEditComponent"
-                @update-device="onDeviceUpdate" @delete-device="onDeleteDevice"
-                @add-part="onAddPartRequested" @select-device-parts="onSelectDeviceParts" @assign-number="onAssignNumber"
-                @clear-number="onClearNumber" @toggle-number-lock="onToggleNumberLock" @open-wire-table="wireTableDialogOpen = true"
-                @wp-highlight="highlightWaypoint" />
-            </aside>
-          </template>
-        </q-splitter>
-      </main>
+              <template v-slot:after>
+                <PropertiesPanel :shape="selectedShape" :dark="isDarkTheme" :selection-count="selectedShapes.length" :device="selectedDevice"
+                  :device-template="selectedDeviceTemplate" :device-instances="selectedDeviceInstances" :wire-numbering="wireNumbering"
+                  :net-info="selectedWireNet" :common-node="selectedCommonNode" :wp-selected-index="waypointSubSelected?.waypointIndex"
+                  @update="onShapeUpdate" @delete="deleteSelected" @duplicate="duplicateSelected" @bring-front="bringToFront" @send-back="sendToBack"
+                  @edit-symbol="openEditComponent" @update-device="onDeviceUpdate" @delete-device="onDeleteDevice" @add-part="onAddPartRequested"
+                  @select-device-parts="onSelectDeviceParts" @assign-number="onAssignNumber" @clear-number="onClearNumber"
+                  @toggle-number-lock="onToggleNumberLock" @open-wire-table="openWireTable" @wp-highlight="highlightWaypoint" />
+              </template>
+            </q-splitter>
+          </main>
+        </template>
+      </q-splitter>
+
     </div>
 
     <StatusBar class="area-status" :dark="isDarkTheme" :cursor="cursorWorld" :tool="currentTool" :zoom="scale" :mm-per-px="mmPerPx"
@@ -93,7 +123,8 @@
     <ComponentEditorDialog v-model="editorOpen" :mode="editorMode" :component-data="editorData" :builtin-type="editorBuiltinType"
       :can-reset="editorCanReset" :dark="isDarkTheme" @save="onEditorSave" @reset="onEditorReset" />
 
-    <DeviceDialog v-model="deviceDialogOpen" :mode="deviceDialogMode" :initial="deviceDraft" :dark="isDarkTheme" @save="onDeviceDialogSave" @cancel="onDeviceDialogCancel" />
+    <DeviceDialog v-model="deviceDialogOpen" :mode="deviceDialogMode" :initial="deviceDraft" :dark="isDarkTheme" @save="onDeviceDialogSave"
+      @cancel="onDeviceDialogCancel" />
 
     <DeviceTemplateDialog v-model="deviceTemplateDialogOpen" :template-id="editingDeviceTemplateId" :dark="isDarkTheme"
       @saved="onDeviceTemplateSaved" />
@@ -102,19 +133,6 @@
       @add="onAddPartChosen" />
 
 
-
-
-
-    <DeviceTableDialog v-model="deviceTableDialogOpen" :dark="isDarkTheme" :devices="devices" :device-instances="getDeviceInstances" @create-device="onDeviceTableCreate"
-      @delete-selected="onDeleteSelectedDevices" @delete-single="onDeleteDeviceById" @rename="onDeviceRename" @select-parts="onSelectDevicePartsById"
-      @focus-device="onFocusDevice" @export-csv="exportDeviceTableCSV" />
-
-    <WireTableDialog v-model="wireTableDialogOpen" :dark="isDarkTheme" :groups="wireTableData.groups" :columns="wireTableData.columns"
-      :stats="wireTableData.stats" :table-state="wireNumbering.table" :common-nodes="wireNumbering.commonNodes" :selected-ids="tableSelectedIds"
-      @update:selected-ids="tableSelectedIds = $event" @update:table-state="onTableStateUpdate" @update-number="onTableNumberUpdate"
-      @update-field="onTableFieldUpdate" @toggle-lock="onTableToggleLock" @clear="onTableClearNumbers" @renumber="onTableRenumber"
-      @merge="onTableMergeCommonNode" @split="onTableSplitCommonNode" @focus-wire="focusWire" @select-wires="selectWiresByIds"
-      @export-csv="exportWireTableCSV" />
 
     <q-dialog v-model="numberEditOpen">
       <q-card :dark="isDarkTheme" style="min-width: 320px">
@@ -309,7 +327,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Notify } from 'quasar';
 
 import MenuBar from 'components/MenuBar.vue';
@@ -347,8 +365,8 @@ import { buildWireTable, filterRows, sortRows, groupRows, collectNetPrefixes } f
 import { computeWorldLabelAnchors } from './WireLabelLayout.js';
 
 
-import WireTableDialog from 'components/WireTableDialog.vue';
-import DeviceTableDialog from 'components/DeviceTableDialog.vue';
+import WireTablePanel from 'components/WireTablePanel.vue';
+import DeviceTablePanel from 'components/DeviceTablePanel.vue';
 import {
   ComponentShape,
   WireShape,
@@ -437,9 +455,26 @@ const wireNumbering = ref(createWireNumberingState());
 // Подсистема маркировки аппаратов
 const deviceNumbering = ref(createDeviceNumberingState());
 
-const wireTableDialogOpen = ref(false);
-const deviceTableDialogOpen = ref(false);
+// Вкладки нижней панели: таблицы аппаратов / проводов
+const bottomTab = ref('devices');
+const bottomTabsRef = ref(null);
 const tableSelectedIds = ref([]);
+
+// q-tabs внутри панели q-splitter при монтировании получает нулевую ширину
+// и рисует пустую полосу. Форсируем пересчёт раскладки вкладок после layout.
+function refreshBottomTabs() {
+  bottomTabsRef.value?.updateLayout?.();
+}
+
+function openWireTable() {
+  bottomTab.value = 'wires';
+  nextTick(refreshBottomTabs);
+}
+
+function openDeviceTable() {
+  bottomTab.value = 'devices';
+  nextTick(refreshBottomTabs);
+}
 const numberEditOpen = ref(false);
 const numberEditValue = ref('');
 const numberEditWireId = ref(null);
@@ -465,6 +500,7 @@ const submenuOpen = ref({
 const LAYOUT_KEY = 'cad_editor_layout_v1';
 const splitLeft = ref(18);
 const splitRight = ref(78);
+const splitBottom = ref(20);
 if (typeof window !== 'undefined') {
   try {
     const rawLayout = localStorage.getItem(LAYOUT_KEY);
@@ -472,8 +508,10 @@ if (typeof window !== 'undefined') {
       const layout = JSON.parse(rawLayout);
       const left = Number(layout.splitLeft);
       const right = Number(layout.splitRight);
+      const bottom = Number(layout.splitBottom);
       if (Number.isFinite(left)) splitLeft.value = Math.min(45, Math.max(12, left));
       if (Number.isFinite(right)) splitRight.value = Math.min(88, Math.max(45, right));
+      if (Number.isFinite(bottom)) splitBottom.value = Math.min(70, Math.max(10, bottom));
     }
   } catch (e) { /* ignore */ }
 }
@@ -1464,12 +1502,12 @@ function collectWireSegments(excludeIds = []) {
 function updateWireRoutesForComponent(shapeIds) {
   // shapeIds может быть числом или массивом
   const ids = Array.isArray(shapeIds) ? shapeIds : [shapeIds];
-  
+
   const allShapes = layerManager.getAllShapes();
   const wires = allShapes.filter((s) => s.type === 'wire');
   const exclude = ids;
   const step = gridStep.value || 50;
-  
+
   // Собираем bounding box перемещённых фигур
   const movedBBoxes = [];
   for (const id of ids) {
@@ -1483,7 +1521,7 @@ function updateWireRoutesForComponent(shapeIds) {
       });
     }
   }
-  
+
   // Проверка: лежит ли точка внутри bounding box
   function pointInMovedBBox(pt) {
     if (!pt) return false;
@@ -1503,7 +1541,7 @@ function updateWireRoutesForComponent(shapeIds) {
     width: Math.round(r.width / step) * step,
     height: Math.round(r.height / step) * step,
   }));
-  
+
   // Добавляем перемещённые фигуры как препятствия (не только компоненты, но и другие фигуры)
   for (const bb of movedBBoxes) {
     obstacles.push({
@@ -1513,7 +1551,7 @@ function updateWireRoutesForComponent(shapeIds) {
       height: Math.round((bb.y1 - bb.y0) / step) * step,
     });
   }
-  
+
   // Привязываем сегменты существующих проводов к сетке (для запрета точек сгиба)
   const rawAvoidSegments = collectWireSegments(exclude);
   const avoidSegments = rawAvoidSegments.map((s) => ({
@@ -1532,7 +1570,7 @@ function updateWireRoutesForComponent(shapeIds) {
       toReroute.push(wire);
       continue;
     }
-    
+
     // 2. Провод НЕ привязан, но его waypoints лежат на перемещённой фигуре
     //    (точки сгиба между концами провода — нужно перестроить)
     if (!wire.manualRoute && wire.waypoints && wire.waypoints.length > 0) {
@@ -1586,12 +1624,12 @@ function updateWireRoutesForComponent(shapeIds) {
 
   // Перестраиваем по очереди, добавляя уже перестроенные в препятствия
   const builtObstacles = [...obstacles, ...staticWireObstacles];
-  
+
   // Проверка пересечения двух ортогональных сегментов
   function segmentsOverlap(s1a, s1b, s2a, s2b) {
     const h1 = Math.abs(s1a.y - s1b.y) < 0.5;
     const h2 = Math.abs(s2a.y - s2b.y) < 0.5;
-    
+
     // Параллельные — проверяем совпадение линии
     if (h1 && h2) {
       return Math.abs(s1a.y - s2a.y) < 0.5;
@@ -1599,24 +1637,24 @@ function updateWireRoutesForComponent(shapeIds) {
     if (!h1 && !h2) {
       return Math.abs(s1a.x - s2a.x) < 0.5;
     }
-    
+
     // Перпендикулярные — проверяем пересечение
     const h = h1 ? [s1a, s1b] : [s2a, s2b];
     const v = h1 ? [s2a, s2b] : [s1a, s1b];
-    
+
     // Точка пересечения
     const ix = v[0].x;
     const iy = h[0].y;
-    
+
     // Проверка, что точка пересечения лежит на обоих сегментах
     const hMinX = Math.min(h[0].x, h[1].x);
     const hMaxX = Math.max(h[0].x, h[1].x);
     const vMinY = Math.min(v[0].y, v[1].y);
     const vMaxY = Math.max(v[0].y, v[1].y);
-    
+
     return ix >= hMinX && ix <= hMaxX && iy >= vMinY && iy <= vMaxY;
   }
-  
+
   // Проверка: пересекает ли провод wire какие-либо сегменты из checkSegs
   function wireOverlapsSegments(wire, checkSegs) {
     const pts = wire.getPoints();
@@ -1640,7 +1678,7 @@ function updateWireRoutesForComponent(shapeIds) {
       allWireSegments.push({ wireId: wire.id, a: pts[i], b: pts[i + 1] });
     }
   }
-  
+
   // Проверяем пересечение сегментов
   const wiresToRerouteFromOverlap = new Set();
   for (let i = 0; i < allWireSegments.length; i++) {
@@ -1656,7 +1694,7 @@ function updateWireRoutesForComponent(shapeIds) {
       }
     }
   }
-  
+
   // Добавляем провода с наложением в список перестроения
   for (const wire of wires) {
     if (wiresToRerouteFromOverlap.has(wire.id) && !toReroute.includes(wire) && !wire.manualRoute) {
@@ -1686,17 +1724,17 @@ function updateWireRoutesForComponent(shapeIds) {
     // добавляем их в препятствия и пробуем снова (до 3 попыток)
     let maxAttempts = 3;
     let route = null;
-    
+
     while (maxAttempts-- > 0) {
       route = routeOrthogonal(snappedA, snappedB, builtObstacles, { avoidSegments });
       if (route.length < 2) break;
-      
+
       // Проверяем наложение на статические провода (не перестраиваемые)
       const wireSegs = [];
       for (let i = 0; i < route.length - 1; i++) {
         wireSegs.push({ a: route[i], b: route[i + 1] });
       }
-      
+
       // Собираем сегменты всех проводов, которые НЕ перестраиваются
       const staticSegs = [];
       for (const other of wires) {
@@ -1706,7 +1744,7 @@ function updateWireRoutesForComponent(shapeIds) {
           staticSegs.push({ a: otherPts[i], b: otherPts[i + 1] });
         }
       }
-      
+
       // Проверяем пересечение
       let hasOverlap = false;
       for (const ws of wireSegs) {
@@ -1740,7 +1778,7 @@ function updateWireRoutesForComponent(shapeIds) {
           }
         }
         if (hasOverlap) break;
-        
+
         // 2. Проверяем наложение на СВОИ же старые сегменты
         if (!hasOverlap && oldSegments.length > 0) {
           for (const os of oldSegments) {
@@ -1774,14 +1812,14 @@ function updateWireRoutesForComponent(shapeIds) {
         }
         if (hasOverlap) break;
       }
-      
+
       if (!hasOverlap) break; // Нет наложений — выходим
     }
-    
+
     if (!route) route = [{ x: snappedA.x, y: snappedA.y }, { x: snappedB.x, y: snappedB.y }];
-    
+
     wire.setRoutePoints(route);
-    
+
     // Очищаем waypoints — маршрут перестроен автоматически
     if (wire.waypoints && wire.waypoints.length > 0) {
       wire.waypoints = [];
@@ -2819,7 +2857,7 @@ function buildProjectData() {
     settings: {
       gridStep: gridStep.value,
       snapStep: snapStep.value,
-      layout: { splitLeft: splitLeft.value, splitRight: splitRight.value },
+      layout: { splitLeft: splitLeft.value, splitRight: splitRight.value, splitBottom: splitBottom.value },
       showGrid: showGrid.value,
       snapEnabled: snapEnabled.value,
       snapToGrid: snapToGrid.value,
@@ -2906,8 +2944,10 @@ function applyProjectData(rawData) {
   if (settings.layout) {
     const left = Number(settings.layout.splitLeft);
     const right = Number(settings.layout.splitRight);
+    const bottom = Number(settings.layout.splitBottom);
     if (Number.isFinite(left)) splitLeft.value = Math.min(45, Math.max(12, left));
     if (Number.isFinite(right)) splitRight.value = Math.min(88, Math.max(45, right));
+    if (Number.isFinite(bottom)) splitBottom.value = Math.min(70, Math.max(10, bottom));
   }
   if (settings.showGrid !== undefined) showGrid.value = !!settings.showGrid;
   if (settings.snapEnabled !== undefined) snapEnabled.value = !!settings.snapEnabled;
@@ -3006,7 +3046,6 @@ function newProject() {
   wireNumbering.value = createWireNumberingState();
   deviceNumbering.value = createDeviceNumberingState();
   tableSelectedIds.value = [];
-  deviceTableDialogOpen.value = false;
   setSelection([]);
   panX.value = 0;
   panY.value = 0;
@@ -3470,7 +3509,7 @@ function onKeyDown(e) {
   }
   if (ctrl && e.altKey && e.code === 'KeyT') {
     e.preventDefault();
-    wireTableDialogOpen.value = true;
+    openWireTable();
     return;
   }
 
@@ -3497,7 +3536,7 @@ function onKeyDown(e) {
 watch([isDarkTheme, showGrid, gridStep, snapStep, snapEnabled], () => scheduleRender());
 
 let layoutSaveTimer = null;
-watch([splitLeft, splitRight], () => {
+watch([splitLeft, splitRight, splitBottom], () => {
   if (typeof window === 'undefined') return;
   clearTimeout(layoutSaveTimer);
   layoutSaveTimer = setTimeout(() => {
@@ -3505,6 +3544,7 @@ watch([splitLeft, splitRight], () => {
       localStorage.setItem(LAYOUT_KEY, JSON.stringify({
         splitLeft: splitLeft.value,
         splitRight: splitRight.value,
+        splitBottom: splitBottom.value,
       }));
     } catch (e) { /* ignore */ }
   }, 200);
@@ -3613,7 +3653,6 @@ body,
   min-width: 0;
   display: flex;
   overflow: hidden;
-  position: relative;
 }
 
 .canvas-main {
@@ -3622,11 +3661,13 @@ body,
   min-height: 0;
   display: flex;
   overflow: hidden;
+  position: relative;
 }
 
 .workspace-splitter {
   width: 100%;
   height: 100%;
+  display: flex;
 }
 
 .workspace-splitter :deep(.q-splitter__before),
@@ -3634,20 +3675,18 @@ body,
 .workspace-splitter :deep(.q-splitter__panel) {
   height: 100%;
   min-height: 0;
-  overflow: hidden;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
 }
 
 .area-left {
-  position: absolute;
-  top: 0;
-  left: 0;
-  bottom: 0;
-  z-index: 100;
   display: flex;
   flex-direction: column;
   border-right: 1px solid #e2e8f0;
   background: #ffffff;
   box-shadow: 2px 0 8px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
 }
 
 .area-left-resize-handle {
@@ -3709,16 +3748,92 @@ body,
   background: #ffffff;
 }
 
+.area-canvas-wrap {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.canvas-splitter {
+  width: 100%;
+  height: 100%;
+  display: flex;
+}
+
+.canvas-splitter :deep(.q-splitter__before),
+.canvas-splitter :deep(.q-splitter__after),
+.canvas-splitter :deep(.q-splitter__panel) {
+  width: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.area-bottom {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-top: 1px solid #e2e8f0;
+  background: #ffffff;
+}
+
+.theme-dark .area-bottom {
+  background: #252526;
+  border-color: #3a3a3a;
+}
+
+.bottom-tabs {
+  flex-shrink: 0;
+  min-width: 0;
+  height: 36px;
+}
+
+.bottom-tabs :deep(.q-tab) {
+  min-width: 0;
+  padding: 0 12px;
+}
+
+/* Вкладка неактивна — приглушаем иконку/подпись */
+.bottom-tabs :deep(.q-tab--inactive .q-tab__label),
+.bottom-tabs :deep(.q-tab--inactive .q-icon) {
+  opacity: 0.65;
+}
+
+.bottom-panels {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.bottom-panels :deep(.q-tab-panel) {
+  display: flex !important;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  height: 100%;
+}
+
 .theme-dark .area-canvas {
   background: #1e1e1e;
 }
 
 .area-props {
   min-width: 0;
+  width: 100%;
   height: 100%;
   border-left: 1px solid #e2e8f0;
   background: #ffffff;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .theme-dark .area-props {
