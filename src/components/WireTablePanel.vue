@@ -38,14 +38,6 @@
             <template v-else-if="col.name === 'status'">
               <span class="status" :class="'status-' + rowProps.row.status">{{ statusLabel(rowProps.row.status) }}</span>
             </template>
-            <template v-else-if="col.name === 'note'">
-              <q-input :dark="dark" dense borderless class="cell-input" :model-value="rowProps.row.note"
-                @change="(v) => $emit('update-field', { wireId: rowProps.row.wireId, field: 'note', value: v })" />
-            </template>
-            <template v-else-if="col.name === 'section'">
-              <q-input :dark="dark" dense borderless class="cell-input" :model-value="rowProps.row.section"
-                @change="(v) => $emit('update-field', { wireId: rowProps.row.wireId, field: 'section', value: v })" />
-            </template>
             <template v-else-if="col.name === 'commonNode'">
               {{ rowProps.row.commonNodeName || '—' }}
             </template>

@@ -129,7 +129,7 @@ export function createDefaultTableState() {
   return {
     columns: [
       'fullNumber', 'start', 'end', 'netNumber', 'netId', 'commonNode',
-      'phase', 'layer', 'section', 'color', 'length', 'note', 'locked', 'status',
+      'layer', 'color', 'length', 'locked', 'status',
     ],
     hiddenColumns: [],
     sort: { key: 'fullNumber', descending: false },

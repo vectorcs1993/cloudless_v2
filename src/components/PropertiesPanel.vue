@@ -124,11 +124,6 @@
         </div>
         <q-toggle :dark="dark" :model-value="shape.labelVisible !== false" label="Показывать подпись"
           @update:model-value="(v) => upd('labelVisible', v)" />
-        <div class="grid2">
-          <PanelInput :dark="dark" label="Сечение" :model-value="shape.section" @update:model-value="(v) => upd('section', v)" />
-          <PanelInput :dark="dark" label="Фаза" :model-value="shape.phase" @update:model-value="(v) => upd('phase', v)" />
-        </div>
-        <PanelInput :dark="dark" label="Примечание" :model-value="shape.note" @update:model-value="(v) => upd('note', v)" />
         <div class="muted">
           Провода строятся ортогонально. Тяните сегмент или угол мышью для изменения маршрута.<br>
           Двойной клик по подписи — редактирование номера. Двойной клик по проводу — перепрокладка.

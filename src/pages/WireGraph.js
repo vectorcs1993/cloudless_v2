@@ -404,7 +404,7 @@ export function buildWireGraph(shapes, options = {}) {
     const commonNodeIds = nodeKeys
       .filter((k) => String(k).startsWith('C:'))
       .map((k) => String(k).slice(2));
-    const attributes = { layerId: null, color: null, strokeWidth: null, voltage: '', phase: '', section: '' };
+    const attributes = { layerId: null, color: null, strokeWidth: null, voltage: '' };
     for (const wire of netWires) {
       if (attributes.layerId === null && wire.layerId) attributes.layerId = wire.layerId;
       if (attributes.color === null && wire.stroke) attributes.color = wire.stroke;
@@ -412,8 +412,6 @@ export function buildWireGraph(shapes, options = {}) {
         attributes.strokeWidth = Number(wire.strokeWidth);
       }
       if (!attributes.voltage && wire.voltage) attributes.voltage = wire.voltage;
-      if (!attributes.phase && wire.phase) attributes.phase = wire.phase;
-      if (!attributes.section && wire.section) attributes.section = wire.section;
     }
     rawNets.push({
       root,

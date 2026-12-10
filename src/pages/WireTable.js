@@ -18,9 +18,7 @@ export const DEFAULT_COLUMNS = [
   { key: 'netId', label: 'Цепь', width: 100 },
   { key: 'commonNode', label: 'Общий узел', width: 120 },
   // Электрические параметры
-  { key: 'phase', label: 'Фаза', width: 70, editable: true },
   { key: 'layer', label: 'Слой', width: 100 },
-  { key: 'section', label: 'Сечение', width: 80, editable: true },
   { key: 'color', label: 'Цвет', width: 80 },
   // Метаданные
   { key: 'length', label: 'Длина, мм', width: 90 },
@@ -122,11 +120,8 @@ export function buildWireTable({
       endPin: end.pin,
       layerId,
       layerName: layer ? layer.name : '',
-      section: wire.section || '',
       color: wire.stroke || '',
-      phase: wire.phase || '',
       length: Math.round(lengthPx * (Number(mmPerPx) || 1) * 10) / 10,
-      note: wire.note || '',
       locked: wire.numberLocked === true,
       status,
       labelVisible: wire.labelVisible !== false,
@@ -173,8 +168,7 @@ export function filterRows(rows, tableState = {}) {
     if (search) {
       const haystack = [
         row.fullNumber, row.number, row.prefix, row.netId, row.netNumber, row.commonNodeName,
-        row.start, row.end, row.startDevice, row.endDevice, row.layerName, row.section,
-        row.phase, row.note,
+        row.start, row.end, row.startDevice, row.endDevice, row.layerName,
       ].join(' ').toLowerCase();
       if (!haystack.includes(search)) return false;
     }
