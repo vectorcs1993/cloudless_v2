@@ -77,19 +77,27 @@
                         <q-tabs ref="bottomTabsRef" v-model="bottomTab" dense align="left" no-caps class="bottom-tabs" :dark="isDarkTheme"
                           active-color="primary" indicator-color="primary">
                           <q-tab name="devices" label="Таблица аппаратов" />
+                          <q-tab name="parts" label="Части аппаратов" />
                           <q-tab name="wires" label="Таблица проводов" />
                         </q-tabs>
                         <q-separator />
                         <div class="bottom-panels-wrap">
                           <q-tab-panels v-model="bottomTab" animated class="bottom-panels">
                              <q-tab-panel name="devices" class="q-pa-none">
-                               <DeviceTablePanel :dark="isDarkTheme" :devices="devices" :device-instances="getDeviceInstances"
-                                 :selected-device-ids="syncedDeviceTableSelectedIds" @create-device="onDeviceTableCreate"
-                                 @delete-selected="onDeleteSelectedDevices" @delete-single="onDeleteDeviceById" @rename="onDeviceRename"
-                                 @select-parts="onSelectDevicePartsById" @focus-device="onFocusDevice" @select-devices="selectDevicesByIds"
-                                 @update:selected-device-ids="syncedDeviceTableSelectedIds = $event" @export-csv="exportDeviceTableCSV" />
-                            </q-tab-panel>
-                            <q-tab-panel name="wires" class="q-pa-none">
+                                <DeviceTablePanel :dark="isDarkTheme" :devices="devices" :device-instances="getDeviceInstances"
+                                  :selected-device-ids="syncedDeviceTableSelectedIds" @create-device="onDeviceTableCreate"
+                                  @delete-selected="onDeleteSelectedDevices" @delete-single="onDeleteDeviceById" @rename="onDeviceRename"
+                                  @select-parts="onSelectDevicePartsById" @focus-device="onFocusDevice" @select-devices="selectDevicesByIds"
+                                  @update:selected-device-ids="syncedDeviceTableSelectedIds = $event" @export-csv="exportDeviceTableCSV" />
+                             </q-tab-panel>
+                             <q-tab-panel name="parts" class="q-pa-none">
+                               <PartTablePanel :dark="isDarkTheme" :devices="devices" :device-instances="getDeviceInstances"
+                                 :all-shapes="allShapesForParts" :selected-part-ids="syncedPartTableSelectedIds"
+                                 @select-all-parts="onSelectAllPartsTable" @focus-selected="onFocusSelectedParts"
+                                 @focus-instance="onFocusPartInstance" @select-device-parts="onSelectDevicePartsById"
+                                 @update:selected-part-ids="syncedPartTableSelectedIds = $event" />
+                             </q-tab-panel>
+                             <q-tab-panel name="wires" class="q-pa-none">
                               <WireTablePanel :dark="isDarkTheme" :groups="wireTableData.groups" :columns="wireTableData.columns"
                                 :stats="wireTableData.stats" :table-state="wireNumbering.table" :common-nodes="wireNumbering.commonNodes"
                                 :selected-ids="syncedWireTableSelectedIds" @update:selected-ids="syncedWireTableSelectedIds = $event"
@@ -373,6 +381,7 @@ import { computeWorldLabelAnchors } from './WireLabelLayout.js';
 
 import WireTablePanel from 'components/WireTablePanel.vue';
 import DeviceTablePanel from 'components/DeviceTablePanel.vue';
+import PartTablePanel from 'components/PartTablePanel.vue';
 import {
   ComponentShape,
   WireShape,
@@ -530,6 +539,32 @@ function selectComponentsByIds(ids) {
 
 // Наблюдатель: выделение на холсте → таблица аппаратов
 const tableSelectedDeviceIds = ref([]);
+
+// === Таблица частей аппаратов ===
+const tableSelectedPartIds = ref([]);
+
+const syncedPartTableSelectedIds = computed({
+  get: () => tableSelectedPartIds.value,
+  set: (value) => {
+    tableSelectedPartIds.value = value;
+    // Обновляем выделение на холсте
+    const list = (value || [])
+      .map((id) => layerManager.getShapeById(id))
+      .filter((s) => s && s.type === 'component');
+    setSelection(list);
+  },
+});
+
+let _syncingPartSelection = false;
+watch(selectedShapes, () => {
+  if (_syncingPartSelection) return;
+  _syncingPartSelection = true;
+  const partIds = selectedShapes.value
+    .filter((s) => s.type === 'component' && s.deviceId && s.partId)
+    .map((s) => s.id);
+  tableSelectedPartIds.value = partIds;
+  setTimeout(() => { _syncingPartSelection = false; }, 0);
+}, { deep: false });
 
 const syncedDeviceTableSelectedIds = computed({
   get: () => tableSelectedDeviceIds.value,
@@ -821,6 +856,9 @@ const selectedDeviceTemplate = computed(() => (
 const selectedDeviceInstances = computed(() => (
   selectedDevice.value ? getDeviceInstances(selectedDevice.value.deviceId) : []
 ));
+
+// Все фигуры канваса для таблицы частей
+const allShapesForParts = computed(() => layerManager.getAllShapes());
 const addPartDevice = computed(() => deviceManager.getById(addPartDeviceId.value));
 const addPartTemplate = computed(() => (
   addPartDevice.value ? getDeviceTemplate(addPartDevice.value.templateId) : null
@@ -1401,6 +1439,33 @@ function onFocusDevice(deviceId) {
   if (!instances.length) return;
   const shape = instances[0];
   focusWireOrShape(shape);
+}
+
+// ===========================================================================
+// Обработчики таблицы частей аппаратов
+// ===========================================================================
+function onSelectAllPartsTable() {
+  const allPartIds = [];
+  for (const shape of layerManager.getAllShapes()) {
+    if (shape.type === 'component' && shape.deviceId && shape.partId) {
+      allPartIds.push(shape.id);
+    }
+  }
+  tableSelectedPartIds.value = allPartIds;
+  setSelection(
+    allPartIds.map((id) => layerManager.getShapeById(id)).filter(Boolean)
+  );
+}
+
+function onFocusSelectedParts() {
+  if (!tableSelectedPartIds.value.length) return;
+  const firstShape = layerManager.getShapeById(tableSelectedPartIds.value[0]);
+  if (firstShape) focusWireOrShape(firstShape);
+}
+
+function onFocusPartInstance(instanceId) {
+  const shape = layerManager.getShapeById(instanceId);
+  if (shape) focusWireOrShape(shape);
 }
 
 function onRenameSelectedDevices() {
