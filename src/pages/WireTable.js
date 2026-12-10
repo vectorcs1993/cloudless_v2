@@ -21,10 +21,7 @@ export const DEFAULT_COLUMNS = [
   { key: 'layer', label: 'Слой', width: 100 },
   { key: 'color', label: 'Цвет', width: 80 },
   // Метаданные
-  { key: 'length', label: 'Длина, мм', width: 90 },
-  { key: 'note', label: 'Примечание', width: 150, editable: true },
   { key: 'locked', label: 'Блок', width: 60 },
-  { key: 'status', label: 'Статус', width: 90 },
 ];
 
 export const STATUS_LABELS = {

@@ -35,9 +35,7 @@
               <q-btn dense flat size="sm" :icon="rowProps.row.locked ? 'lock' : 'lock_open'" :color="rowProps.row.locked ? 'warning' : undefined"
                 @click.stop="$emit('toggle-lock', rowProps.row.wireId)" />
             </template>
-            <template v-else-if="col.name === 'status'">
-              <span class="status" :class="'status-' + rowProps.row.status">{{ statusLabel(rowProps.row.status) }}</span>
-            </template>
+            
             <template v-else-if="col.name === 'commonNode'">
               {{ rowProps.row.commonNodeName || '—' }}
             </template>
@@ -59,9 +57,7 @@
               @update:model-value="(v) => updateTable({ search: v || '' })">
               <template v-slot:prepend><q-icon name="search" /></template>
             </PanelInput>
-            <PanelSelect :dark="dark" v-model="status" :options="statusOptions" option-label="label" option-value="value" emit-value map-options
-              label="Статус" class="filter-select"
-              @update:model-value="(v) => updateTable({ filters: { ...(tableState?.filters || {}), status: v } })" />
+            
             <PanelSelect :dark="dark" v-model="groupBy" :options="groupOptions" option-label="label" option-value="value" emit-value map-options
               label="Группировка" class="filter-select" @update:model-value="(v) => updateTable({ groupBy: v })" />
           </div>
@@ -121,13 +117,7 @@ const emit = defineEmits([
   'merge', 'split', 'focus-wire', 'select-wires', 'export-csv',
 ]);
 
-const statusOptions = [
-  { label: 'Все', value: 'all' },
-  { label: 'ОК', value: 'ok' },
-  { label: 'Пусто', value: 'empty' },
-  { label: 'Дубликат', value: 'duplicate' },
-  { label: 'Конфликт', value: 'conflict' },
-];
+
 
 const groupOptions = [
   { label: 'По цепям', value: 'net' },
@@ -136,14 +126,12 @@ const groupOptions = [
 ];
 
 const search = ref('');
-const status = ref('all');
 const groupBy = ref('net');
 const hiddenColumns = ref([]);
 
 watch(() => props.tableState, (state) => {
   if (!state) return;
   search.value = state.search || '';
-  status.value = state.filters?.status || 'all';
   groupBy.value = state.groupBy || 'net';
   hiddenColumns.value = Array.isArray(state.hiddenColumns) ? [...state.hiddenColumns] : [];
 }, { immediate: true, deep: true });
