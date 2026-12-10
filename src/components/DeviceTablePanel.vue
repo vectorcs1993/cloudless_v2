@@ -3,8 +3,7 @@
     <q-table :dark="dark" :rows="rows" :columns="columns" row-key="deviceId" dense flat
       virtual-scroll :virtual-scroll-item-size="32" :virtual-scroll-sticky-size-start="32"
       :pagination="{ rowsPerPage: 0 }" :rows-per-page-options="[0]" hide-pagination
-      selection="multiple" :selected="selectedRows" @update:selected="onTableSelection"
-      @row-click="onRowClick" class="device-table">
+      selection="multiple" :selected="selectedRows" @update:selected="onTableSelection" class="device-table">
 
       <template v-slot:top>
         <div class="table-toolbar">
@@ -143,51 +142,13 @@ function isDeviceSelected(deviceId) {
   return selected.value.includes(deviceId);
 }
 
-const selectedRows = computed(() => rows.value.filter((r) => isDeviceSelected(r.deviceId)));
+const selectedRows = computed(() => {
+  return rows.value.filter((r) => isDeviceSelected(r.deviceId));
+});
 
 function onTableSelection(rows) {
   const deviceIds = (rows || []).map((row) => row.deviceId);
   selected.value = deviceIds;
-  // Emit для синхронизации с холстом
-  if (deviceIds.length) {
-    emit('select-devices', deviceIds);
-  }
-}
-
-function onRowClick(evt, row) {
-  // Клик по строке — выделяем устройство на холсте
-  const ctrl = evt.ctrlKey || evt.metaKey;
-  const shift = evt.shiftKey;
-  const deviceId = row.deviceId;
-
-  if (ctrl) {
-    // Toggle
-    const current = selected.value || [];
-    const idx = current.indexOf(deviceId);
-    if (idx >= 0) {
-      current.splice(idx, 1);
-    } else {
-      current.push(deviceId);
-    }
-    selected.value = current;
-    emit('select-devices', current);
-  } else if (shift) {
-    // Range — добавляем все от последнего до текущего
-    const allDeviceIds = rows.map((r) => r.deviceId);
-    const lastIdx = allDeviceIds.lastIndexOf(selected.value?.[selected.value.length - 1]);
-    const currIdx = allDeviceIds.indexOf(deviceId);
-    if (lastIdx >= 0) {
-      const start = Math.min(lastIdx, currIdx);
-      const end = Math.max(lastIdx, currIdx);
-      const range = allDeviceIds.slice(start, end + 1);
-      selected.value = range;
-      emit('select-devices', range);
-    }
-  } else {
-    // Single select
-    selected.value = [deviceId];
-    emit('select-devices', [deviceId]);
-  }
 }
 
 function sortBy(key) {

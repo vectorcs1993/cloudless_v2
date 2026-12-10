@@ -84,8 +84,5 @@ const leftDrawerOpen = ref(false)
 function toggleLeftDrawer() {
   leftDrawerOpen.value = !leftDrawerOpen.value
 }
-onMounted(() => {
-  console.log(2);
-
-});
+onMounted(() => {});
 </script>

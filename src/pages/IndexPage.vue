@@ -1181,7 +1181,7 @@ function onDeviceDialogSave(payload = {}) {
 
   // Сохраняем данные для размещения по клику на канвас
   pendingDeviceCreate = {
-    deviceId: result.device.deviceId,
+    device: result.device,
     part,
     x: draft.x || 400,
     y: draft.y || 300,
@@ -1482,7 +1482,7 @@ function placeComponent(type, x, y) {
   if (pendingDeviceCreate) {
     const ctx = pendingDeviceCreate;
     pendingDeviceCreate = null;
-    const shape = createDevicePartInstance(ctx.deviceId, ctx.part, x, y);
+    const shape = createDevicePartInstance(ctx.device, ctx.part, x, y);
     if (!shape) {
       notify('Слой заблокирован', 'warning');
       return;
@@ -2066,6 +2066,19 @@ function deleteSelected() {
   layerManager.removeShapes(all);
   groupManager.removeShapesFromGroups(all.map((s) => s.id));
   recomputeWireNets();
+
+  // Удаляем устройства из таблицы, если у них не осталось частей на холсте
+  const deviceIdsWithParts = new Set();
+  for (const s of layerManager.getAllShapes()) {
+    if (s.type === 'component' && s.deviceId) {
+      deviceIdsWithParts.add(s.deviceId);
+    }
+  }
+  const devicesToRemove = devices.value.filter((d) => !deviceIdsWithParts.has(d.deviceId));
+  for (const device of devicesToRemove) {
+    deviceManager.remove(device.deviceId);
+  }
+
   setSelection([]);
   scheduleRender();
 }
@@ -2848,6 +2861,21 @@ function deleteElementById(shapeId) {
   layerManager.removeShapes([shape, ...wires]);
   groupManager.removeShapesFromGroups(Array.from(removedIds));
   recomputeWireNets();
+
+  // Удаляем устройства из таблицы, если у них не осталось частей на холсте
+  if (shape.deviceId) {
+    const deviceIdsWithParts = new Set();
+    for (const s of layerManager.getAllShapes()) {
+      if (s.type === 'component' && s.deviceId) {
+        deviceIdsWithParts.add(s.deviceId);
+      }
+    }
+    const devicesToRemove = devices.value.filter((d) => !deviceIdsWithParts.has(d.deviceId));
+    for (const device of devicesToRemove) {
+      deviceManager.remove(device.deviceId);
+    }
+  }
+
   selectedShapes.value = selectedShapes.value.filter((s) => !removedIds.has(s.id));
   renderer?.setSelectedElements(selectedShapes.value);
   scheduleRender();
@@ -3168,6 +3196,7 @@ function newProject() {
   activeLayerId.value = '\u043b\u0430\u0439\u043d_1';
   groups.value = [];
   devices.value = [];
+  deviceManager.setAll([]);
   wireNumbering.value = createWireNumberingState();
   deviceNumbering.value = createDeviceNumberingState();
   tableSelectedIds.value = [];
@@ -3442,6 +3471,21 @@ function executeWireAction(action) {
       pushHistory();
       layerManager.removeShapes([targetShape]);
       recomputeWireNets();
+
+      // Удаляем устройства из таблицы, если у них не осталось частей на холсте
+      if (targetShape.deviceId) {
+        const deviceIdsWithParts = new Set();
+        for (const s of layerManager.getAllShapes()) {
+          if (s.type === 'component' && s.deviceId) {
+            deviceIdsWithParts.add(s.deviceId);
+          }
+        }
+        const devicesToRemove = devices.value.filter((d) => !deviceIdsWithParts.has(d.deviceId));
+        for (const device of devicesToRemove) {
+          deviceManager.remove(device.deviceId);
+        }
+      }
+
       setSelection([]);
       scheduleRender();
       break;
